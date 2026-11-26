@@ -148,3 +148,9 @@ Saat damgasız sıra numarasıyla her küçük adımın sonucu, karşılaşılan
 ## Adım 14 — Kapanış A1 (%7 Pil), A7 (ADR-010 & TLV 0x05), A2 (Dal Kapsamı ≥%80)
 - **Hedef:** Mini-Beacon pil adımını %7 (`round(pct/7.0)`, ADR-011) yapmak, kaba konumda `floor` yuvarlaması, ADR-010'u 2 yollu mimari + TLV `0x05` (33 B sıkıştırılmış P-256) olarak güncellemek ve `:protocol` dal kapsamını ≥%80'e çıkarmak.
 - **Sonuç:** GEÇTİ (`:protocol:test` + `:protocol:jacocoTestReport` -> **Dal `%82.95`** [MiniBeaconCodec `%93.5`, FullPacketCodec `%85.3`], **Satır `%98.32`**).
+
+---
+
+## Adım 15 — Kapanış A3 (60 Altın Vektör) ve A4 (Bağımsız Python Çözücü)
+- **Hedef:** `docs/golden/golden_vectors.json` (15 geçerli mini-beacon + 15 geçerli tam paket + 30 geçersiz = 60 vektör) + `GoldenVectorsTest` + yalnızca `docs/PROTOCOL_V1_1.md`'ye göre yazılmış bağımsız `tools/verify_py/verify_vectors.py`.
+- **Sonuç:** GEÇTİ (`KOTLIN_EXIT=0`, `PYTHON_VERIFY_SUMMARY: passed=60 failed=0 total=60`, `PYTHON_EXIT=0`, fark sayısı = 0).
