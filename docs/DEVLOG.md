@@ -169,3 +169,10 @@ Saat damgasız sıra numarasıyla her küçük adımın sonucu, karşılaşılan
 ## Adım 17 — Faz 2 B0 (`SightingRecord` v1 Kanonik İkili Biçimi)
 - **Hedef:** `docs/PROTOCOL_V1_1.md` Bölüm 4 + `SightingRecordCodec` (observer_device_id 8 B, `kisa_id+seq` veya `message_id`, RSSI avg/max + örnek sayısı, PHY, opsiyonel gözlemci konumu µ°, `observation_age_min` [mutlak saat yok], ECDSA P-256 64 B imza, imza DIŞINDA `carrier_hop_count` 1 B) + altın vektörler + Python çapraz doğrulama.
 - **Sonuç:** GEÇTİ (`:protocol:test` geçti, `PYTHON_VERIFY_SUMMARY: passed=70 failed=0 total=70`, fark = 0). RSSI'dan mesafe hesaplanmaz.
+
+---
+
+## Adım 18 — Faz 2 B1 (`:core` Saf Kotlin Modülü, ≥%80 Dal Kapsamı ve C1–C5 Mutasyonları)
+- **Hedef:** Android bağımsız `:core` Gradle modülü (`PowerStateMachine`, `SosLifecycle`, `MessageStore`/`InMemoryMessageStore`, `SightingAggregator`, `OutboxPolicy`), JaCoCo ≥%80 dal kapsamı ve 5 zor mutasyon testi (`C1..C5`).
+- **Sonuç:** GEÇTİ (`:core:test` + `:core:jacocoTestReport` -> **Dal `%88.59`**, **Satır `%97.57`**; 5/5 mutasyon yakalandı; 10.000 sahte kimlik flood testi geçti).
+- **Denetim Notu:** `docs/phase0/AUDIT_CORE.md`.
