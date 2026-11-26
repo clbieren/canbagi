@@ -16,7 +16,7 @@
 - **Durum:** KODLANDI + DERLENDİ + BİRİM TEST GEÇTİ, CİHAZDA TEST EDİLMEDİ. Test kılavuzu: [MANUAL_TESTS_MODULE2.md](MANUAL_TESTS_MODULE2.md).
 
 ### Modül 3 — Extended Advertising ve Coded PHY (LE Long Range)
-- **Durum:** HENÜZ KODLANMADI.
+- **Durum:** KODLANDI + DERLENDİ + BİRİM TEST GEÇTİ, CİHAZDA TEST EDİLMEDİ. Test kılavuzu: [MANUAL_TESTS_MODULE3.md](MANUAL_TESTS_MODULE3.md).
 
 ### Modül 4 — Foreground Service (`connectedDevice`) ve Ekran Kapalı Süreklilik
 - **Durum:** HENÜZ KODLANMADI.

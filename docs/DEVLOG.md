@@ -45,3 +45,15 @@ Saat damgasız sıra numarasıyla her küçük adımın sonucu, karşılaşılan
   - Yasak kontrolü: Temiz.
   - Cihaz durumu: **KODLANDI + DERLENDİ + BİRİM TEST GEÇTİ, CİHAZDA TEST EDİLMEDİ**.
   - Denetim notu & test kılavuzu: `docs/phase0/AUDIT_MODULE2.md`, `docs/phase0/MANUAL_TESTS_MODULE2.md`.
+
+---
+
+## Adım 4 — Faz 0 Modül 3 (Extended Advertising ve Coded PHY / Long Range)
+- **Hedef:** BLE 5.0 Extended Advertising (`LE_1M` ve `LE_CODED`) ile Faz 1 `FullPacketCodec` (`<= 160B`, koordinatsız sentetik TEST paketi) yayını ve `setLegacy(false)` + `PHY_LE_ALL_SUPPORTED` taraması.
+- **Sonuç:** GEÇTİ (`:protocol:test`, `:app:testStandardDebugUnitTest`, `assembleStandardDebug`, `assembleNflTestDebug`, `lintStandardDebug` -> `BUILD SUCCESSFUL`).
+- **Karşılaşılan Sorunlar ve Kararlar:** Donanım desteği eksik cihazlarda çökme yerine net durum mesajı dönmesi için `ExtendedBleHelper.canUseMode` kapısı eklendi ve birim testle doğrulandı.
+- **Kendini Denetim:**
+  - Rapor/ADR uyumu: R-05 (Extended/Coded PHY donanım desteği riski), ADR-003, ADR-007 ile uyumlu.
+  - Yasak kontrolü: Temiz.
+  - Cihaz durumu: **KODLANDI + DERLENDİ + BİRİM TEST GEÇTİ, CİHAZDA TEST EDİLMEDİ**.
+  - Denetim notu & test kılavuzu: `docs/phase0/AUDIT_MODULE3.md`, `docs/phase0/MANUAL_TESTS_MODULE3.md`.
