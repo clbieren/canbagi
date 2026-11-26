@@ -30,6 +30,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,10 +42,20 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.canbagi.app.spike.BatteryBenchmarkRecorder
 import com.canbagi.app.spike.BleCapabilityFormatter
 import com.canbagi.app.spike.BleCapabilityProbe
 import com.canbagi.app.spike.BlePermissions
 import com.canbagi.app.spike.DeviceCapabilities
+import com.canbagi.app.spike.ExtendedBleStatus
+import com.canbagi.app.spike.ExtendedBleTester
+import com.canbagi.app.spike.ExtendedPhyMode
+import com.canbagi.app.spike.GattSpikeStatus
+import com.canbagi.app.spike.GattSpikeTester
+import com.canbagi.app.spike.LegacyBleStatus
+import com.canbagi.app.spike.LegacyBleTester
+import com.canbagi.app.spike.PendingIntentScanManager
+import com.canbagi.app.spike.SpikeBleForegroundService
 import com.canbagi.app.spike.SpikeConfig
 
 class MainActivity : ComponentActivity() {
@@ -70,6 +82,26 @@ private fun CanBagiSpikeScreen() {
     val context = LocalContext.current
     var missingPermissions by remember { mutableStateOf(BlePermissions.missingPermissions(context)) }
     var capabilities by remember { mutableStateOf(BleCapabilityProbe.probe(context)) }
+
+    var legacyStatus by remember { mutableStateOf(LegacyBleStatus()) }
+    var extendedStatus by remember { mutableStateOf(ExtendedBleStatus()) }
+    var gattStatus by remember { mutableStateOf(GattSpikeStatus()) }
+    var pendingSummary by remember { mutableStateOf(PendingIntentScanManager.readSummary(context)) }
+    var batteryActive by remember { mutableStateOf(BatteryBenchmarkRecorder.isSessionActive(context)) }
+    var batterySummary by remember { mutableStateOf("Ölçüm başlatılmadı") }
+    val fgsStatus by SpikeBleForegroundService.status.collectAsState()
+
+    val legacyTester = remember { LegacyBleTester(context.applicationContext) { legacyStatus = it } }
+    val extendedTester = remember { ExtendedBleTester(context.applicationContext) { extendedStatus = it } }
+    val gattTester = remember { GattSpikeTester(context.applicationContext) { gattStatus = it } }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            legacyTester.release()
+            extendedTester.release()
+            gattTester.release()
+        }
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -144,7 +176,7 @@ private fun CanBagiSpikeScreen() {
                 }
             }
 
-            // Modül 1 Kartı
+            // Modül 1
             CapabilityCard(
                 capabilities = capabilities,
                 onRefresh = {
@@ -170,20 +202,186 @@ private fun CanBagiSpikeScreen() {
                 }
             )
 
-            // Sıradaki Modüller
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = stringResource(R.string.section_upcoming),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = stringResource(R.string.upcoming_desc),
-                        style = MaterialTheme.typography.bodySmall
-                    )
+            // Modül 2 — Legacy Adv + Scan Response + NFL
+            SpikeModuleCard(title = "Modül 2 — Legacy Adv (≤31 B) ve Tarama") {
+                Text("Yayın: ${legacyStatus.lastAdvEvent}", style = MaterialTheme.typography.bodySmall)
+                Text("Tarama: ${legacyStatus.lastScanEvent}", style = MaterialTheme.typography.bodySmall)
+                Text("Görülen beacon: ${legacyStatus.seenBeaconCount}", style = MaterialTheme.typography.bodySmall)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            if (legacyStatus.isAdvertising) legacyTester.stopLegacyAdvertising()
+                            else legacyTester.startLegacyAdvertising(includeScanResponse = true)
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(if (legacyStatus.isAdvertising) "Yayını Durdur" else "Legacy Yayın")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            if (legacyStatus.isScanning) legacyTester.stopLegacyScan()
+                            else legacyTester.startLegacyScan()
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(if (legacyStatus.isScanning) "Taramayı Durdur" else "Legacy Tarama")
+                    }
                 }
             }
+
+            // Modül 3 — Extended Adv & Coded PHY
+            SpikeModuleCard(title = "Modül 3 — Extended Adv ve Coded PHY") {
+                Text("Yayın: ${extendedStatus.lastAdvEvent}", style = MaterialTheme.typography.bodySmall)
+                Text("Tarama: ${extendedStatus.lastScanEvent}", style = MaterialTheme.typography.bodySmall)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { extendedTester.startExtendedAdvertising(ExtendedPhyMode.LE_1M_EXTENDED) },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Ext 1M") }
+                    Button(
+                        onClick = { extendedTester.startExtendedAdvertising(ExtendedPhyMode.LE_CODED_LONG_RANGE) },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Coded PHY") }
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { extendedTester.stopExtendedAdvertising() },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Ext Durdur") }
+                    OutlinedButton(
+                        onClick = {
+                            if (extendedStatus.isScanning) extendedTester.stopExtendedScan()
+                            else extendedTester.startExtendedScan()
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) { Text(if (extendedStatus.isScanning) "Taramayı Durdur" else "Ext Tarama") }
+                }
+            }
+
+            // Modül 4 — Foreground Service (connectedDevice)
+            SpikeModuleCard(title = "Modül 4 — FGS (connectedDevice) Ekran Kapalı") {
+                Text("Durum: ${fgsStatus.lastEvent}", style = MaterialTheme.typography.bodySmall)
+                Text(
+                    "Pil Opt. Muafiyeti: ${boolLabel(fgsStatus.isBatteryOptimizationIgnored)}",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { SpikeBleForegroundService.start(context, SpikeBleForegroundService.MODE_ADV_AND_SCAN) },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("FGS Başlat") }
+                    OutlinedButton(
+                        onClick = { SpikeBleForegroundService.stop(context) },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("FGS Durdur") }
+                }
+            }
+
+            // Modül 5 — PendingIntent Arka Plan Taraması
+            SpikeModuleCard(title = "Modül 5 — PendingIntent Arka Plan Taraması") {
+                Text(
+                    "Kayıtlı: ${boolLabel(pendingSummary.isRegistered)} | Sayaç: ${pendingSummary.hitCount}",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Text("Son: ${pendingSummary.lastHitSummary}", style = MaterialTheme.typography.bodySmall)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            PendingIntentScanManager.startPendingScan(context)
+                            pendingSummary = PendingIntentScanManager.readSummary(context)
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Pending Başlat") }
+                    OutlinedButton(
+                        onClick = {
+                            PendingIntentScanManager.stopPendingScan(context)
+                            pendingSummary = PendingIntentScanManager.readSummary(context)
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Durdur") }
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { pendingSummary = PendingIntentScanManager.readSummary(context) },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Yenile") }
+                    OutlinedButton(
+                        onClick = {
+                            PendingIntentScanManager.resetCounter(context)
+                            pendingSummary = PendingIntentScanManager.readSummary(context)
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Sıfırla") }
+                }
+            }
+
+            // Modül 6 — GATT Bağlantı ve Hata 133/Status 8
+            SpikeModuleCard(title = "Modül 6 — GATT Testi (10 Deneme / Hata 133)") {
+                Text("Durum: ${gattStatus.lastEvent}", style = MaterialTheme.typography.bodySmall)
+                Text(
+                    "Başarı: ${gattStatus.stats.successCount}/${gattStatus.stats.totalAttempts} " +
+                        "(%${gattStatus.stats.successPercent}), 133=${gattStatus.stats.err133Count}, " +
+                        "st8=${gattStatus.stats.status8Count}, ort=${gattStatus.stats.avgSuccessMs}ms",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            if (gattStatus.isServerRunning) gattTester.stopGattServer()
+                            else gattTester.startGattServer()
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) { Text(if (gattStatus.isServerRunning) "Sunucu Kapat" else "GATT Sunucu") }
+                    OutlinedButton(
+                        onClick = {
+                            if (gattStatus.isClientRunning) gattTester.stopClientBenchmark()
+                            else gattTester.startClientBenchmark(trials = 10)
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) { Text(if (gattStatus.isClientRunning) "Testi Durdur" else "10x İstemci") }
+                }
+            }
+
+            // Modül 7 — Pil Ölçümü (1 Saat)
+            SpikeModuleCard(title = "Modül 7 — Pil Ölçümü (1 Saat, Ekran Kapalı)") {
+                Text("Durum: $batterySummary", style = MaterialTheme.typography.bodySmall)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            val start = BatteryBenchmarkRecorder.startSession(context)
+                            batteryActive = true
+                            batterySummary = "Başladı: %${start.batteryPercent}, ${start.temperatureCelsius}°C, uçak=${start.airplaneModeOn}, ağ=${start.networkSummary}"
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Ölçümü Başlat") }
+                    OutlinedButton(
+                        onClick = {
+                            val res = BatteryBenchmarkRecorder.finishSession(context)
+                            batteryActive = false
+                            batterySummary = res?.toMatrixNote() ?: "Aktif ölçüm bulunamadı"
+                        },
+                        enabled = batteryActive,
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Bitir ve Hesapla") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpikeModuleCard(
+    title: String,
+    content: @Composable () -> Unit
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            content()
         }
     }
 }

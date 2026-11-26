@@ -29,7 +29,7 @@
 - **Durum:** KODLANDI + DERLENDİ + BİRİM TEST GEÇTİ, CİHAZDA TEST EDİLMEDİ. Test kılavuzu: [MANUAL_TESTS_MODULE6.md](MANUAL_TESTS_MODULE6.md).
 
 ### Modül 7 — Pil Ölçümü (1 Saat, Ekran Kapalı Yayın)
-- **Durum:** HENÜZ KODLANMADI.
+- **Durum:** KODLANDI + DERLENDİ + BİRİM TEST GEÇTİ, CİHAZDA TEST EDİLMEDİ. Test kılavuzu: [MANUAL_TESTS_MODULE7.md](MANUAL_TESTS_MODULE7.md).
 - **Ölçüm Protokolü:** En az 2 cihazda, ekran kapalı, yayın modunda 1 saat; başlangıç/bitiş pil yüzdesi, pil sıcaklığı (°C), hücresel/Wi-Fi ağ durumu ve uçak modu açık/kapalı bilgisi kaydedilir.
 
 ## 3. Neyi Garanti Edebiliriz / Edemeyiz Listesi

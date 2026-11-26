@@ -95,3 +95,15 @@ Saat damgasız sıra numarasıyla her küçük adımın sonucu, karşılaşılan
   - Yasak kontrolü: Temiz.
   - Cihaz durumu: **KODLANDI + DERLENDİ + BİRİM TEST GEÇTİ, CİHAZDA TEST EDİLMEDİ**.
   - Denetim notu & test kılavuzu: `docs/phase0/AUDIT_MODULE6.md`, `docs/phase0/MANUAL_TESTS_MODULE6.md`.
+
+---
+
+## Adım 8 — Faz 0 Modül 7 (Pil Ölçümü) ve Spike UI Kontrol Bağlantısı
+- **Hedef:** 1 saatlik ekran kapalı yayın pil ölçümü (`BatteryBenchmarkRecorder`, `BatteryBenchmarkCalculator`) ve `MainActivity.kt` içinde Modül 2–7 için sade test kontrol kartlarının bağlanması.
+- **Sonuç:** GEÇTİ (`:protocol:test`, `:app:testStandardDebugUnitTest`, `assembleStandardDebug`, `assembleNflTestDebug`, `lintStandardDebug` -> `BUILD SUCCESSFUL`).
+- **Karşılaşılan Sorunlar ve Kararlar:** Ağ durumunu (`WIFI`/`CELL`/`NONE`) okuyabilmek için yalnızca `ACCESS_NETWORK_STATE` izni eklendi; UI süsleme yapılmadı, yalnızca cihaz testlerini çalıştıracak düğmeler ve durum metinleri eklendi.
+- **Kendini Denetim:**
+  - Rapor/ADR uyumu: R-07 (pil ölçümü ve uçak modu kıyası), kapsam sınırı ("UI süsleme YAPMA") ile uyumlu.
+  - Yasak kontrolü: Temiz.
+  - Cihaz durumu: **KODLANDI + DERLENDİ + BİRİM TEST GEÇTİ, CİHAZDA TEST EDİLMEDİ**.
+  - Denetim notu & test kılavuzu: `docs/phase0/AUDIT_MODULE7.md`, `docs/phase0/MANUAL_TESTS_MODULE7.md`.
