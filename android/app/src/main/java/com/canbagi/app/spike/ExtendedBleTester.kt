@@ -13,12 +13,12 @@ import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.util.Log
+import com.canbagi.protocol.DeviceIdDeriver
 import com.canbagi.protocol.FullPacket
 import com.canbagi.protocol.FullPacketCodec
 import com.canbagi.protocol.JvmEcdsaP256Signer
 import com.canbagi.protocol.KisaIdDeriver
 import com.canbagi.protocol.LocationPrivacyMode
-import com.canbagi.protocol.UrgencyLevel
 
 enum class ExtendedPhyMode(val label: String) {
     LE_1M_EXTENDED("Extended LE 1M"),
@@ -104,12 +104,12 @@ class ExtendedBleTester(
         val kisaId = KisaIdDeriver.derive(syntheticTestKey, syntheticMessageId)
         val packet = FullPacket(
             isTest = true,
-            urgency = UrgencyLevel.SOS_GENERAL,
+            deviceId = DeviceIdDeriver.derive(syntheticSigner.publicKeyX509()),
             messageId = syntheticMessageId,
             kisaId = kisaId,
             seq = seq,
             ageMinutes = 0,
-            createdEpochSec = System.currentTimeMillis() / 1000L,
+            createdEpochSecHint = System.currentTimeMillis() / 1000L,
             batteryPercent = 80,
             plainLocation = null, // Faz 0 spike: koordinat yayınlanmaz
             isCoarsePlain = false,

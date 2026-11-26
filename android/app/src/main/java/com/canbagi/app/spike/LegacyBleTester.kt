@@ -16,7 +16,6 @@ import com.canbagi.protocol.KisaIdDeriver
 import com.canbagi.protocol.LocationPrivacyMode
 import com.canbagi.protocol.MiniBeacon
 import com.canbagi.protocol.MiniBeaconCodec
-import com.canbagi.protocol.UrgencyLevel
 
 data class LegacyBleStatus(
     val isAdvertising: Boolean = false,
@@ -68,8 +67,9 @@ class LegacyBleTester(
         val kisaId = KisaIdDeriver.derive(syntheticTestKey, syntheticMessageId)
         val miniBeacon = MiniBeacon(
             isTest = true,
-            urgency = UrgencyLevel.SOS_GENERAL,
+            peopleCount = null,
             batteryPercent = 80,
+            accuracyMeters = null,
             kisaId = kisaId,
             seq = seq,
             ageMinutes = 0,

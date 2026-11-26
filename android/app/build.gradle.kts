@@ -82,3 +82,39 @@ dependencies {
     testImplementation(libs.junit)
     debugImplementation(libs.androidx.ui.tooling)
 }
+
+// Düzeltme Turu 1 (2h): Test amaçlı AesGcmLocationSealer üretim/main/release kaynaklarında ASLA referans edilemez.
+val verifyNoTestCryptoInRelease by tasks.registering {
+    group = "verification"
+    description = "Fails build if test-only AesGcmLocationSealer is present or referenced in main/release sources."
+    doLast {
+        val forbidden = listOf("AesGcmLocationSealer")
+        val roots = listOf(
+            file("src/main"),
+            file("src/release"),
+            rootProject.file("protocol/src/main")
+        )
+        val violations = mutableListOf<String>()
+        for (root in roots) {
+            if (!root.exists()) continue
+            root.walkTopDown().filter { it.isFile && (it.extension == "kt" || it.extension == "java") }.forEach { f ->
+                val text = f.readText(Charsets.UTF_8)
+                for (token in forbidden) {
+                    if (text.contains(token)) {
+                        violations.add("${f.relativeTo(rootProject.projectDir)} contains forbidden test-only symbol '$token'")
+                    }
+                }
+            }
+        }
+        if (violations.isNotEmpty()) {
+            throw GradleException("Release crypto guard failed:\n" + violations.joinToString("\n"))
+        }
+    }
+}
+
+tasks.named("check") {
+    dependsOn(verifyNoTestCryptoInRelease)
+}
+tasks.matching { it.name.contains("Release", ignoreCase = true) && it.name.startsWith("compile") }.configureEach {
+    dependsOn(verifyNoTestCryptoInRelease)
+}

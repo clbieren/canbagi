@@ -17,29 +17,49 @@ class MiniBeaconCodecTest {
     private val kisaId = KisaIdDeriver.derive(deviceKey, messageId)
 
     @Test
-    fun legacyAdvByteLimits_exactBoundaryAndOverflowProven() {
-        // 19B payload + 7B overhead (3B Flags + 2B AD header + 2B CompanyID) = 26B <= 26B <= 31B
-        assertEquals(26, MiniBeaconCodec.calculateLegacyAdvTotalBytes(ProtocolConstants.MINI_BEACON_PAYLOAD_BYTES, true))
-        assertTrue(MiniBeaconCodec.calculateLegacyAdvTotalBytes(ProtocolConstants.MINI_BEACON_PAYLOAD_BYTES, true) <= ProtocolConstants.MINI_BEACON_TARGET_MAX_WITH_FLAGS_BYTES)
+    fun legacyAdvByteLimits_v11Payload20BFits31BAndOverflowFails() {
+        // v1.1: 20B payload + 7B overhead (3B Flags + 2B AD + 2B CompanyID) = 27B <= 31B
+        assertEquals(27, MiniBeaconCodec.calculateLegacyAdvTotalBytes(ProtocolConstants.MINI_BEACON_PAYLOAD_BYTES, true))
         assertTrue(MiniBeaconCodec.fitsLegacyAdvLimit(ProtocolConstants.MINI_BEACON_PAYLOAD_BYTES, includeAutoFlags3B = true))
 
-        // 31B kesin sınırı: 24B payload + 7B = 31B (geçer), 25B payload + 7B = 32B (kalır)
+        // 31B kesin sınırı: 24B + 7B = 31B (geçer), 25B + 7B = 32B (kalır)
         assertEquals(31, MiniBeaconCodec.calculateLegacyAdvTotalBytes(24, includeAutoFlags3B = true))
         assertTrue(MiniBeaconCodec.fitsLegacyAdvLimit(24, includeAutoFlags3B = true))
         assertEquals(32, MiniBeaconCodec.calculateLegacyAdvTotalBytes(25, includeAutoFlags3B = true))
         assertFalse(MiniBeaconCodec.fitsLegacyAdvLimit(25, includeAutoFlags3B = true))
 
-        // Flags olmadan: 27B payload + 4B = 31B (geçer), 28B payload + 4B = 32B (kalır)
+        // Flags olmadan: 27B + 4B = 31B (geçer), 28B + 4B = 32B (kalır)
         assertTrue(MiniBeaconCodec.fitsLegacyAdvLimit(27, includeAutoFlags3B = false))
         assertFalse(MiniBeaconCodec.fitsLegacyAdvLimit(28, includeAutoFlags3B = false))
     }
 
     @Test
-    fun encodeDecode_roundTrip_withLocationAndFlags() {
+    fun accuracyLogCodec_covers1mTo10kmAndUnknown() {
+        assertEquals(ProtocolConstants.MINI_ACCURACY_UNKNOWN, AccuracyLogCodec.encode(null))
+        assertNull(AccuracyLogCodec.decode(ProtocolConstants.MINI_ACCURACY_UNKNOWN))
+
+        assertEquals(1, AccuracyLogCodec.decode(AccuracyLogCodec.encode(1)))
+        assertEquals(10_000, AccuracyLogCodec.decode(AccuracyLogCodec.encode(10_000)))
+        // 0 m -> 1 m'ye sıkıştırılır, 50_000 m -> 10_000 m'ye sıkıştırılır
+        assertEquals(1, AccuracyLogCodec.decode(AccuracyLogCodec.encode(0)))
+        assertEquals(10_000, AccuracyLogCodec.decode(AccuracyLogCodec.encode(50_000)))
+
+        for (m in listOf(5, 15, 50, 100, 500, 2500)) {
+            val decoded = AccuracyLogCodec.decode(AccuracyLogCodec.encode(m))!!
+            val relErr = abs(decoded - m).toDouble() / m.toDouble()
+            assertTrue("Doğruluk log hatası %3 altında olmalı ($m -> $decoded)", relErr < 0.03)
+        }
+        assertThrowsProtocol { AccuracyLogCodec.encode(-1) }
+        assertThrowsProtocol { AccuracyLogCodec.decode(256) }
+    }
+
+    @Test
+    fun encodeDecode_roundTrip_v11PeopleBattery6PctAndAccuracyLog() {
         val beacon = MiniBeacon(
             isTest = true,
-            urgency = UrgencyLevel.TRAPPED,
-            batteryPercent = 75,
+            peopleCount = 5,
+            batteryPercent = 74, // 74 / 6 = 12 -> decode 72%
+            accuracyMeters = 100,
             kisaId = kisaId,
             seq = 42,
             ageMinutes = 135,
@@ -52,9 +72,10 @@ class MiniBeaconCodecTest {
         assertEquals(ProtocolConstants.MINI_BEACON_PAYLOAD_BYTES, encoded.size)
 
         val decoded = MiniBeaconCodec.decode(encoded, deviceKey)
-        assertEquals(beacon.isTest, decoded.isTest)
-        assertEquals(beacon.urgency, decoded.urgency)
-        assertEquals(75, decoded.batteryPercent)
+        assertEquals(true, decoded.isTest)
+        assertEquals(5, decoded.peopleCount)
+        assertEquals(72, decoded.batteryPercent)
+        assertEquals(100, decoded.accuracyMeters)
         assertArrayEquals(kisaId, decoded.kisaId)
         assertEquals(42, decoded.seq)
         assertEquals(135, decoded.ageMinutes)
@@ -65,11 +86,12 @@ class MiniBeaconCodecTest {
     }
 
     @Test
-    fun encodeDecode_withoutLocationAndUnknownBattery() {
+    fun encodeDecode_unknownSentinelsForPeopleBatteryAccuracyAndLocation() {
         val beacon = MiniBeacon(
             isTest = true,
-            urgency = UrgencyLevel.SOS_GENERAL,
+            peopleCount = null,
             batteryPercent = null,
+            accuracyMeters = null,
             kisaId = kisaId,
             seq = 0,
             ageMinutes = 0,
@@ -78,10 +100,10 @@ class MiniBeaconCodecTest {
 
         val encoded = MiniBeaconCodec.encode(beacon, deviceKey)
         val decoded = MiniBeaconCodec.decode(encoded, deviceKey)
+        assertNull(decoded.peopleCount)
         assertNull(decoded.batteryPercent)
+        assertNull(decoded.accuracyMeters)
         assertNull(decoded.location)
-        assertEquals(0, decoded.seq)
-        assertEquals(0, decoded.ageMinutes)
     }
 
     @Test
@@ -95,8 +117,9 @@ class MiniBeaconCodecTest {
         for (pt in extremes) {
             val beacon = MiniBeacon(
                 isTest = true,
-                urgency = UrgencyLevel.MEDICAL,
-                batteryPercent = 100,
+                peopleCount = 14,
+                batteryPercent = 100, // 100 / 6 -> clamp 14 -> 84%
+                accuracyMeters = 10_000,
                 kisaId = kisaId,
                 seq = 255,
                 ageMinutes = 65_535,
@@ -104,21 +127,24 @@ class MiniBeaconCodecTest {
             )
             val bytes = MiniBeaconCodec.encode(beacon, deviceKey)
             val decoded = MiniBeaconCodec.decode(bytes, deviceKey)
+            assertEquals(14, decoded.peopleCount)
+            assertEquals(84, decoded.batteryPercent)
+            assertEquals(10_000, decoded.accuracyMeters)
             assertEquals(255, decoded.seq)
             assertEquals(65_535, decoded.ageMinutes)
-            assertEquals(100, decoded.batteryPercent)
             assertTrue(abs(decoded.location!!.latitude - pt.latitude) < 0.00015)
             assertTrue(abs(decoded.location!!.longitude - pt.longitude) < 0.00015)
         }
     }
 
     @Test
-    fun privacyMode_coarseQuantizesPlainLocationAndSetsCoarseFlag() {
+    fun privacyMode_coarseQuantizesTo0001DegApprox110m() {
         val precise = GeoPoint(37.1278, 38.5632)
         val beacon = MiniBeacon(
             isTest = true,
-            urgency = UrgencyLevel.INJURED,
-            batteryPercent = 40,
+            peopleCount = 2,
+            batteryPercent = 42,
+            accuracyMeters = 25,
             kisaId = kisaId,
             seq = 7,
             ageMinutes = 12,
@@ -127,16 +153,17 @@ class MiniBeaconCodecTest {
         val bytes = MiniBeaconCodec.encode(beacon, deviceKey, LocationPrivacyMode.COARSE_PLAIN_PRECISE_SEALED)
         val decoded = MiniBeaconCodec.decode(bytes, deviceKey)
         assertTrue(decoded.isCoarseLocation)
-        assertEquals(37.13, decoded.location!!.latitude, 0.0001)
-        assertEquals(38.56, decoded.location!!.longitude, 0.0001)
+        assertEquals(37.128, decoded.location!!.latitude, 0.0001)
+        assertEquals(38.563, decoded.location!!.longitude, 0.0001)
     }
 
     @Test
-    fun decode_rejectsWrongSizeAndTamperedBytesAndWrongKey() {
+    fun decode_rejectsWrongSizeAndEverySingleBitFlipAndWrongKey() {
         val beacon = MiniBeacon(
             isTest = true,
-            urgency = UrgencyLevel.SOS_GENERAL,
-            batteryPercent = 50,
+            peopleCount = 3,
+            batteryPercent = 60,
+            accuracyMeters = 15,
             kisaId = kisaId,
             seq = 1,
             ageMinutes = 5,
@@ -144,15 +171,15 @@ class MiniBeaconCodecTest {
         )
         val valid = MiniBeaconCodec.encode(beacon, deviceKey)
 
-        // Kısa ve uzun bayt dizileri (sınır-1, sınır+1)
-        assertThrowsProtocol { MiniBeaconCodec.decode(valid.copyOf(18), deviceKey) }
+        // Sınır-1 (19B), Sınır+1 (21B), Boş
+        assertThrowsProtocol { MiniBeaconCodec.decode(valid.copyOf(19), deviceKey) }
         assertThrowsProtocol { MiniBeaconCodec.decode(valid + byteArrayOf(0x00), deviceKey) }
         assertThrowsProtocol { MiniBeaconCodec.decode(ByteArray(0), deviceKey) }
 
         // Yanlış anahtar
         assertThrowsProtocol { MiniBeaconCodec.decode(valid, wrongKey) }
 
-        // Her baytta tek bit bozulması HMAC ile yakalanmalı
+        // Her baytta tek bit çevrilmesi HMAC tarafından yakalanmalı
         for (i in valid.indices) {
             val corrupted = valid.copyOf()
             corrupted[i] = (corrupted[i].toInt() xor 0x01).toByte()
@@ -161,11 +188,12 @@ class MiniBeaconCodecTest {
     }
 
     @Test
-    fun decode_withoutKey_stillRejectsMalformedFields() {
+    fun decode_withoutKey_stillRejectsMalformedVersionAndSentinels() {
         val beacon = MiniBeacon(
             isTest = true,
-            urgency = UrgencyLevel.SOS_GENERAL,
+            peopleCount = 1,
             batteryPercent = 50,
+            accuracyMeters = 10,
             kisaId = kisaId,
             seq = 1,
             ageMinutes = 5,
@@ -173,16 +201,10 @@ class MiniBeaconCodecTest {
         )
         val valid = MiniBeaconCodec.encode(beacon, deviceKey)
 
-        // Desteklenmeyen sürüm (v2)
         val badVer = valid.copyOf().also { it[0] = (0x20 or (it[0].toInt() and 0x0F)).toByte() }
         assertThrowsProtocol { MiniBeaconCodec.decode(badVer, deviceKey = null) }
 
-        // Geçersiz pil adımı (25)
-        val badBat = valid.copyOf().also { it[1] = 25.toByte() }
-        assertThrowsProtocol { MiniBeaconCodec.decode(badBat, deviceKey = null) }
-
-        // HAS_LOCATION=0 iken sentinel bozulmuş
-        val badNoLoc = valid.copyOf().also { it[9] = 0x00 }
+        val badNoLoc = valid.copyOf().also { it[10] = 0x00 }
         assertThrowsProtocol { MiniBeaconCodec.decode(badNoLoc, deviceKey = null) }
     }
 
@@ -195,11 +217,12 @@ class MiniBeaconCodecTest {
         assertThrowsProtocol { GeoPoint(Double.NaN, 0.0) }
         assertThrowsProtocol { GeoPoint(0.0, Double.POSITIVE_INFINITY) }
 
-        assertThrowsProtocol { MiniBeacon(isTest = true, urgency = UrgencyLevel.SOS_GENERAL, batteryPercent = 50, kisaId = kisaId, seq = -1, ageMinutes = 0, location = null) }
-        assertThrowsProtocol { MiniBeacon(isTest = true, urgency = UrgencyLevel.SOS_GENERAL, batteryPercent = 50, kisaId = kisaId, seq = 256, ageMinutes = 0, location = null) }
-        assertThrowsProtocol { MiniBeacon(isTest = true, urgency = UrgencyLevel.SOS_GENERAL, batteryPercent = 50, kisaId = kisaId, seq = 0, ageMinutes = -1, location = null) }
-        assertThrowsProtocol { MiniBeacon(isTest = true, urgency = UrgencyLevel.SOS_GENERAL, batteryPercent = 50, kisaId = kisaId, seq = 0, ageMinutes = 65_536, location = null) }
-        assertThrowsProtocol { MiniBeacon(isTest = true, urgency = UrgencyLevel.SOS_GENERAL, batteryPercent = 101, kisaId = kisaId, seq = 0, ageMinutes = 0, location = null) }
+        assertThrowsProtocol { MiniBeacon(isTest = true, peopleCount = 15, batteryPercent = 50, accuracyMeters = 10, kisaId = kisaId, seq = 0, ageMinutes = 0, location = null) }
+        assertThrowsProtocol { MiniBeacon(isTest = true, peopleCount = -1, batteryPercent = 50, accuracyMeters = 10, kisaId = kisaId, seq = 0, ageMinutes = 0, location = null) }
+        assertThrowsProtocol { MiniBeacon(isTest = true, peopleCount = 1, batteryPercent = 101, accuracyMeters = 10, kisaId = kisaId, seq = 0, ageMinutes = 0, location = null) }
+        assertThrowsProtocol { MiniBeacon(isTest = true, peopleCount = 1, batteryPercent = 50, accuracyMeters = -5, kisaId = kisaId, seq = 0, ageMinutes = 0, location = null) }
+        assertThrowsProtocol { MiniBeacon(isTest = true, peopleCount = 1, batteryPercent = 50, accuracyMeters = 10, kisaId = kisaId, seq = 256, ageMinutes = 0, location = null) }
+        assertThrowsProtocol { MiniBeacon(isTest = true, peopleCount = 1, batteryPercent = 50, accuracyMeters = 10, kisaId = kisaId, seq = 0, ageMinutes = 65_536, location = null) }
     }
 
     private fun assertThrowsProtocol(block: () -> Unit) {

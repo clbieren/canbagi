@@ -121,3 +121,10 @@ Saat damgasız sıra numarasıyla her küçük adımın sonucu, karşılaşılan
 - **Hedef:** Repoda makineye özgü yol kontrolü, `README.md` ortam kurulum belgesi, araç sürüm sapması (Gradle 8.14) ve protokol kararları (ADR-008, ADR-009, ADR-010).
 - **Sonuç:** GEÇTİ (izlenen dosyalarda makineye özgü JDK/SDK yolu 0; `README.md` ve `docs/DECISIONS.md` güncellendi).
 - **Karar:** Önceki nihai rapordaki "Rapora uyum: UYUMLU" tablosunun hatalı olduğu (tasarım belgesinden sapmaların sapma olarak yazılmadığı) kabul edildi; bu turda sözleşme v1.1'e çekilip denetim baştan dürüstçe yazılacak.
+
+---
+
+## Adım 11 — Düzeltme Turu 1 / Protokol Sözleşmesi v1.1, JaCoCo ve Release Mühür Koruması
+- **Hedef:** `docs/PROTOCOL_V1_1.md` sözleşmesi; Tam Pakette `device_id` (8 B), `sealed_key_id` (1 B), isteğe bağlı TLV (`0x01..0x04`, bilinmeyen atlama / bozuk reddi), 200 B tavanı, `createdEpochSecHint` (İPUCU); Mini-Beacon'da `urgency` kaldırılıp `people_count` (4 bit) + `pil` (4 bit %6 adım) + `accuracy_log` (1 B, 1 m–10 km) eklenmesi (20 B yük / 27 B ≤ 31 B); kaba ızgara `0.001°` (~110 m); `AesGcmLocationSealer`'ın yalnızca test kaynak setine taşınması + `verifyNoTestCryptoInRelease` görevi; 500x ECDSA stres testi; `:protocol` JaCoCo entegrasyonu.
+- **Sonuç:** GEÇTİ (`:protocol:test`, `:protocol:jacocoTestReport`, `:app:verifyNoTestCryptoInRelease`, `assembleStandardDebug`, `assembleNflTestDebug`, `testStandardDebugUnitTest`, `lintStandardDebug` -> `BUILD SUCCESSFUL`).
+- **Karar:** `AesGcmLocationSealer` tamamen `protocol/src/test/kotlin` altına taşındığı için üretim/release kodunda referans edilmesi derleme zamanında imkânsızdır; ayrıca `verifyNoTestCryptoInRelease` Gradle göreviyle ikinci katman koruma sağlanmıştır.

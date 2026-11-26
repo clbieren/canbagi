@@ -3,17 +3,18 @@ package com.canbagi.protocol
 import kotlin.math.roundToInt
 
 /**
- * Mini-Beacon ikili kodlayıcı / çözücü (19 bayt üretici verisi, 3B Flags ile toplam 26 B <= 31 B).
+ * Mini-Beacon v1.1 ikili kodlayıcı / çözücü (20 B üretici verisi, 3 B Flags ile toplam 27 B <= 31 B).
  *
- * Bayt düzeni (19 bayt, Big-Endian):
+ * Bayt düzeni (20 B, Big-Endian):
  *  0      : version_flags (üst 4 bit: sürüm=1; alt 4 bit: bit0=TEST, bit1=HAS_LOC, bit2=COARSE, bit3=FULL_AVAIL)
- *  1      : urgency_battery (üst 3 bit: urgency 0..7; alt 5 bit: pil %5 adımları 0..20, 31=bilinmiyor)
- *  2..5   : kisa_id (4 B) = HMAC-SHA256(k_cihaz, message_id)[0..3]
- *  6      : seq (1 B, uint8 0..255)
- *  7..8   : age_min (2 B, uint16 BE, 0..65535 dakika)
- *  9..11  : lat_e4 (3 B, signed int24 BE, 1e-4 derece; 0x7FFFFF = konum yok)
- *  12..14 : lon_e4 (3 B, signed int24 BE, 1e-4 derece; 0x7FFFFF = konum yok)
- *  15..18 : hmac_tag (4 B) = HMAC-SHA256(k_cihaz, bytes[0..14])[0..3]
+ *  1      : people_battery (üst 4 bit: people 0..14, 15=yok; alt 4 bit: pil %6 adım 0..14, 15=yok)
+ *  2      : accuracy_log (1 B, log ölçek 1m..10km, 0xFF=yok)
+ *  3..6   : kisa_id (4 B) = HMAC-SHA256(k_cihaz, message_id)[0..3]
+ *  7      : seq (1 B, uint8 0..255)
+ *  8..9   : age_min (2 B, uint16 BE, 0..65535 dk)
+ *  10..12 : lat_e4 (3 B, signed int24 BE, 1e-4 derece ~11m, ADR-009; 0x7FFFFF=yok)
+ *  13..15 : lon_e4 (3 B, signed int24 BE, 1e-4 derece ~11m, ADR-009; 0x7FFFFF=yok)
+ *  16..19 : hmac_tag (4 B) = HMAC-SHA256(k_cihaz, bytes[0..15])[0..3]
  */
 object MiniBeaconCodec {
 
@@ -42,14 +43,19 @@ object MiniBeaconCodec {
         if (beacon.fullPacketAvailable) flags = flags or ProtocolConstants.FLAG_FULL_PKT_AVAILABLE
         out[0] = (((beacon.version and 0x0F) shl 4) or (flags and 0x0F)).toByte()
 
-        val batteryStep = beacon.batteryPercent?.let { (it / 5).coerceIn(0, 20) }
-            ?: ProtocolConstants.BATTERY_STEP_UNKNOWN
-        out[1] = (((beacon.urgency.code and 0x07) shl 5) or (batteryStep and 0x1F)).toByte()
+        val peopleNibble = beacon.peopleCount?.coerceIn(0, ProtocolConstants.MINI_PEOPLE_MAX)
+            ?: ProtocolConstants.MINI_PEOPLE_UNKNOWN
+        val batteryNibble = beacon.batteryPercent?.let {
+            (it / ProtocolConstants.MINI_BATTERY_STEP_PERCENT).coerceIn(0, ProtocolConstants.MINI_BATTERY_STEP_MAX)
+        } ?: ProtocolConstants.MINI_BATTERY_UNKNOWN
+        out[1] = (((peopleNibble and 0x0F) shl 4) or (batteryNibble and 0x0F)).toByte()
 
-        System.arraycopy(beacon.kisaId, 0, out, 2, ProtocolConstants.KISA_ID_BYTES)
-        out[6] = (beacon.seq and 0xFF).toByte()
-        out[7] = ((beacon.ageMinutes ushr 8) and 0xFF).toByte()
-        out[8] = (beacon.ageMinutes and 0xFF).toByte()
+        out[2] = AccuracyLogCodec.encode(beacon.accuracyMeters).toByte()
+
+        System.arraycopy(beacon.kisaId, 0, out, 3, ProtocolConstants.KISA_ID_BYTES)
+        out[7] = (beacon.seq and 0xFF).toByte()
+        out[8] = ((beacon.ageMinutes ushr 8) and 0xFF).toByte()
+        out[9] = (beacon.ageMinutes and 0xFF).toByte()
 
         val latInt24 = effectiveLocation?.let {
             (it.latitude * ProtocolConstants.MINI_COORD_SCALE).roundToInt()
@@ -57,20 +63,19 @@ object MiniBeaconCodec {
         val lonInt24 = effectiveLocation?.let {
             (it.longitude * ProtocolConstants.MINI_COORD_SCALE).roundToInt()
         } ?: ProtocolConstants.MINI_COORD_SENTINEL
-        writeInt24BE(out, 9, latInt24)
-        writeInt24BE(out, 12, lonInt24)
+        writeInt24BE(out, 10, latInt24)
+        writeInt24BE(out, 13, lonInt24)
 
-        val bodyToMac = out.copyOfRange(0, 15)
+        val bodyToMac = out.copyOfRange(0, 16)
         val tag = HmacSha256.computeTruncated(deviceKey, bodyToMac, ProtocolConstants.MINI_HMAC_TAG_BYTES)
-        System.arraycopy(tag, 0, out, 15, ProtocolConstants.MINI_HMAC_TAG_BYTES)
+        System.arraycopy(tag, 0, out, 16, ProtocolConstants.MINI_HMAC_TAG_BYTES)
 
         return out
     }
 
     /**
-     * Ham 19 baytlık mini-beacon'ı çözer.
+     * Ham 20 baytlık Mini-Beacon v1.1'i çözer.
      * [deviceKey] verilirse 4 baytlık HMAC etiketi doğrulanır; eşleşmezse [ProtocolException] fırlatır.
-     * Gönüllü cihaz (anahtara sahip olmadan) sighting çıkarmak için [deviceKey] = null geçebilir.
      */
     fun decode(bytes: ByteArray, deviceKey: ByteArray? = null): MiniBeacon {
         if (bytes.size != ProtocolConstants.MINI_BEACON_PAYLOAD_BYTES) {
@@ -80,8 +85,8 @@ object MiniBeaconCodec {
         }
 
         if (deviceKey != null) {
-            val body = bytes.copyOfRange(0, 15)
-            val tag = bytes.copyOfRange(15, 19)
+            val body = bytes.copyOfRange(0, 16)
+            val tag = bytes.copyOfRange(16, 20)
             if (!HmacSha256.verifyTruncated(deviceKey, body, tag)) {
                 throw ProtocolException("Mini-Beacon HMAC etiketi doğrulanamadı")
             }
@@ -98,21 +103,23 @@ object MiniBeaconCodec {
         val isCoarse = (flags and ProtocolConstants.FLAG_IS_COARSE_LOCATION) != 0
         val fullAvailable = (flags and ProtocolConstants.FLAG_FULL_PKT_AVAILABLE) != 0
 
-        val ub = bytes[1].toInt() and 0xFF
-        val urgency = UrgencyLevel.fromCode((ub ushr 5) and 0x07)
-        val batteryStep = ub and 0x1F
-        val batteryPercent = when {
-            batteryStep == ProtocolConstants.BATTERY_STEP_UNKNOWN -> null
-            batteryStep in 0..20 -> batteryStep * 5
-            else -> throw ProtocolException("Geçersiz pil adımı değeri: $batteryStep")
+        val pb = bytes[1].toInt() and 0xFF
+        val peopleNibble = (pb ushr 4) and 0x0F
+        val peopleCount = if (peopleNibble == ProtocolConstants.MINI_PEOPLE_UNKNOWN) null else peopleNibble
+        val batteryNibble = pb and 0x0F
+        val batteryPercent = if (batteryNibble == ProtocolConstants.MINI_BATTERY_UNKNOWN) {
+            null
+        } else {
+            batteryNibble * ProtocolConstants.MINI_BATTERY_STEP_PERCENT
         }
 
-        val kisaId = bytes.copyOfRange(2, 6)
-        val seq = bytes[6].toInt() and 0xFF
-        val ageMinutes = ((bytes[7].toInt() and 0xFF) shl 8) or (bytes[8].toInt() and 0xFF)
+        val accuracyMeters = AccuracyLogCodec.decode(bytes[2].toInt() and 0xFF)
+        val kisaId = bytes.copyOfRange(3, 7)
+        val seq = bytes[7].toInt() and 0xFF
+        val ageMinutes = ((bytes[8].toInt() and 0xFF) shl 8) or (bytes[9].toInt() and 0xFF)
 
-        val latInt24 = readInt24BE(bytes, 9)
-        val lonInt24 = readInt24BE(bytes, 12)
+        val latInt24 = readInt24BE(bytes, 10)
+        val lonInt24 = readInt24BE(bytes, 13)
         val location = if (!hasLocation) {
             if (latInt24 != ProtocolConstants.MINI_COORD_SENTINEL || lonInt24 != ProtocolConstants.MINI_COORD_SENTINEL) {
                 throw ProtocolException("HAS_LOCATION=0 iken koordinat sentinel değil")
@@ -131,8 +138,9 @@ object MiniBeaconCodec {
         return MiniBeacon(
             version = version,
             isTest = isTest,
-            urgency = urgency,
+            peopleCount = peopleCount,
             batteryPercent = batteryPercent,
+            accuracyMeters = accuracyMeters,
             kisaId = kisaId,
             seq = seq,
             ageMinutes = ageMinutes,
@@ -142,9 +150,6 @@ object MiniBeaconCodec {
         )
     }
 
-    /**
-     * BLE Legacy Advertising toplam çerçeve uzunluğunu hesaplar ve 31 B sınırını doğrular.
-     */
     fun calculateLegacyAdvTotalBytes(manufacturerPayloadBytes: Int, includeAutoFlags3B: Boolean): Int {
         if (manufacturerPayloadBytes < 0) {
             throw ProtocolException("Üretici veri uzunluğu negatif olamaz: $manufacturerPayloadBytes")

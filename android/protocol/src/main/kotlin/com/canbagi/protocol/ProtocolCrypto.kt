@@ -1,17 +1,13 @@
 package com.canbagi.protocol
 
-import java.nio.ByteBuffer
 import java.security.KeyFactory
 import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.MessageDigest
-import java.security.SecureRandom
 import java.security.Signature
 import java.security.spec.ECGenParameterSpec
 import java.security.spec.X509EncodedKeySpec
-import javax.crypto.Cipher
 import javax.crypto.Mac
-import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
@@ -50,6 +46,24 @@ object HmacSha256 {
 }
 
 /**
+ * Protokol v1.1 (2a): device_id = SHA-256(publicKeyX509)[0..7] (8 bayt).
+ */
+object DeviceIdDeriver {
+    fun derive(publicKeyX509: ByteArray): ByteArray {
+        if (publicKeyX509.isEmpty()) {
+            throw ProtocolException("Açık anahtar boş olamaz")
+        }
+        val digest = MessageDigest.getInstance("SHA-256").digest(publicKeyX509)
+        return digest.copyOfRange(0, ProtocolConstants.DEVICE_ID_BYTES)
+    }
+
+    fun matches(publicKeyX509: ByteArray, candidateDeviceId: ByteArray): Boolean {
+        if (candidateDeviceId.size != ProtocolConstants.DEVICE_ID_BYTES) return false
+        return MessageDigest.isEqual(derive(publicKeyX509), candidateDeviceId)
+    }
+}
+
+/**
  * ADR-004: kısa_id = HMAC-SHA256(k_cihaz, message_id)[0..3]
  */
 object KisaIdDeriver {
@@ -83,7 +97,7 @@ interface PacketVerifier {
 }
 
 /**
- * Testler ve Android dışı JVM doğrulaması için standart JCA ECDSA P-256 imzalayıcı.
+ * Testler ve Faz 0 spike için standart JCA ECDSA P-256 imzalayıcı.
  */
 class JvmEcdsaP256Signer(
     private val keyPair: KeyPair = generateKeyPair()
@@ -209,58 +223,12 @@ internal object EcdsaSignatureFormat {
 }
 
 /**
- * ADR-005: COARSE_PLAIN_PRECISE_SEALED modunda hassas koordinat mühürleme arayüzü.
- * Üretimde yetkili sunucu açık anahtarı (ör. Tink/libsodium) ile değiştirilebilir.
+ * ADR-005 & Protokol v1.1 (2f, 2h): COARSE_PLAIN_PRECISE_SEALED modunda hassas koordinat
+ * mühürleme arayüzü. Üretim implementasyonu sunucu açık anahtarıyla (Tink/libsodium) sağlanır;
+ * test amaçlı simetrik sealer YALNIZCA test kaynak setindedir.
  */
 interface LocationSealer {
+    val keyId: Int
     fun seal(preciseLocation: GeoPoint, associatedData: ByteArray): ByteArray
     fun unseal(sealedBytes: ByteArray, associatedData: ByteArray): GeoPoint
-}
-
-/**
- * Standart AES-256-GCM kullanan referans/test LocationSealer.
- * Çıktı: 12B IV + 8B (lat_e7, lon_e7) şifreli + 16B GCM etiketi = 36 bayt.
- */
-class AesGcmLocationSealer(
-    private val aesKey: ByteArray,
-    private val random: SecureRandom = SecureRandom()
-) : LocationSealer {
-    init {
-        if (aesKey.size != 16 && aesKey.size != 32) {
-            throw ProtocolException("AES anahtarı 16 veya 32 bayt olmalıdır, gelen: ${aesKey.size}")
-        }
-    }
-
-    override fun seal(preciseLocation: GeoPoint, associatedData: ByteArray): ByteArray {
-        val iv = ByteArray(12).also { random.nextBytes(it) }
-        val plain = ByteBuffer.allocate(8)
-            .putInt(Math.round(preciseLocation.latitude * ProtocolConstants.FULL_COORD_SCALE).toInt())
-            .putInt(Math.round(preciseLocation.longitude * ProtocolConstants.FULL_COORD_SCALE).toInt())
-            .array()
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(aesKey, "AES"), GCMParameterSpec(128, iv))
-        cipher.updateAAD(associatedData)
-        val ciphertext = cipher.doFinal(plain)
-        return iv + ciphertext
-    }
-
-    override fun unseal(sealedBytes: ByteArray, associatedData: ByteArray): GeoPoint {
-        if (sealedBytes.size != 36) {
-            throw ProtocolException("Mühürlü konum 36 bayt olmalıdır, gelen: ${sealedBytes.size}")
-        }
-        val iv = sealedBytes.copyOfRange(0, 12)
-        val ciphertext = sealedBytes.copyOfRange(12, sealedBytes.size)
-        val plain = runCatching {
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(aesKey, "AES"), GCMParameterSpec(128, iv))
-            cipher.updateAAD(associatedData)
-            cipher.doFinal(ciphertext)
-        }.getOrElse {
-            throw ProtocolException("Mühürlü konum çözülemedi (etiket/anahtar uyuşmazlığı)", it)
-        }
-        val buf = ByteBuffer.wrap(plain)
-        val lat = buf.int / ProtocolConstants.FULL_COORD_SCALE
-        val lon = buf.int / ProtocolConstants.FULL_COORD_SCALE
-        return GeoPoint(lat, lon)
-    }
 }

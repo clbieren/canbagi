@@ -21,12 +21,12 @@ import android.os.Looper
 import android.os.ParcelUuid
 import android.os.SystemClock
 import android.util.Log
+import com.canbagi.protocol.DeviceIdDeriver
 import com.canbagi.protocol.FullPacket
 import com.canbagi.protocol.FullPacketCodec
 import com.canbagi.protocol.JvmEcdsaP256Signer
 import com.canbagi.protocol.KisaIdDeriver
 import com.canbagi.protocol.LocationPrivacyMode
-import com.canbagi.protocol.UrgencyLevel
 
 data class GattSpikeStatus(
     val isServerRunning: Boolean = false,
@@ -67,12 +67,12 @@ class GattSpikeTester(
         val kisaId = KisaIdDeriver.derive(syntheticTestKey, syntheticMessageId)
         val packet = FullPacket(
             isTest = true,
-            urgency = UrgencyLevel.SOS_GENERAL,
+            deviceId = DeviceIdDeriver.derive(syntheticSigner.publicKeyX509()),
             messageId = syntheticMessageId,
             kisaId = kisaId,
             seq = 1,
             ageMinutes = 0,
-            createdEpochSec = System.currentTimeMillis() / 1000L,
+            createdEpochSecHint = System.currentTimeMillis() / 1000L,
             batteryPercent = 80,
             plainLocation = null, // Faz 0 spike: koordinat yok
             isCoarsePlain = false,

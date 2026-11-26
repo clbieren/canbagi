@@ -4,7 +4,6 @@ import com.canbagi.protocol.KisaIdDeriver
 import com.canbagi.protocol.MiniBeacon
 import com.canbagi.protocol.MiniBeaconCodec
 import com.canbagi.protocol.ProtocolConstants
-import com.canbagi.protocol.UrgencyLevel
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -20,8 +19,9 @@ class ScanRecordParserTest {
         val msgId = ByteArray(16) { (it + 5).toByte() }
         val beacon = MiniBeacon(
             isTest = true,
-            urgency = UrgencyLevel.SOS_GENERAL,
+            peopleCount = 2,
             batteryPercent = 80,
+            accuracyMeters = 20,
             kisaId = KisaIdDeriver.derive(key, msgId),
             seq = 9,
             ageMinutes = 3,
@@ -30,12 +30,12 @@ class ScanRecordParserTest {
         val payload = MiniBeaconCodec.encode(beacon, key)
         assertEquals(ProtocolConstants.MINI_BEACON_PAYLOAD_BYTES, payload.size)
 
-        // 3B Flags + 23B Manufacturer Data (1B len=22, 1B type=0xFF, 2B companyId=0xFFFF, 19B payload) + trailing zeros
+        // 3B Flags + 24B Manufacturer Data (1B len=23, 1B type=0xFF, 2B companyId=0xFFFF, 20B payload) + trailing zeros
         val raw = ByteArray(62)
         raw[0] = 0x02 // Flags len
         raw[1] = 0x01 // Flags type
         raw[2] = 0x06 // LE General Discoverable + BR/EDR Not Supported
-        raw[3] = (1 + 2 + payload.size).toByte() // 22 = 0x16
+        raw[3] = (1 + 2 + payload.size).toByte() // 23 = 0x17
         raw[4] = 0xFF.toByte() // Manufacturer Specific Data
         raw[5] = 0xFF.toByte() // Company ID LSB (0xFFFF)
         raw[6] = 0xFF.toByte() // Company ID MSB
@@ -44,7 +44,7 @@ class ScanRecordParserTest {
         val parsed = ScanRecordParser.parse(raw)
         assertFalse(parsed.malformedTruncated)
         assertTrue(parsed.hasAuto3ByteFlags)
-        assertEquals(26, parsed.activeBytesLength)
+        assertEquals(27, parsed.activeBytesLength)
         assertTrue(parsed.activeBytesLength <= ProtocolConstants.LEGACY_ADV_MAX_BYTES)
         assertEquals(0xFFFF, parsed.manufacturerCompanyId)
         assertArrayEquals(payload, parsed.manufacturerPayload)
