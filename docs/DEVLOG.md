@@ -176,3 +176,11 @@ Saat damgasız sıra numarasıyla her küçük adımın sonucu, karşılaşılan
 - **Hedef:** Android bağımsız `:core` Gradle modülü (`PowerStateMachine`, `SosLifecycle`, `MessageStore`/`InMemoryMessageStore`, `SightingAggregator`, `OutboxPolicy`), JaCoCo ≥%80 dal kapsamı ve 5 zor mutasyon testi (`C1..C5`).
 - **Sonuç:** GEÇTİ (`:core:test` + `:core:jacocoTestReport` -> **Dal `%88.59`**, **Satır `%97.57`**; 5/5 mutasyon yakalandı; 10.000 sahte kimlik flood testi geçti).
 - **Denetim Notu:** `docs/phase0/AUDIT_CORE.md`.
+
+---
+
+## Adım 19 — Faz 2 B2–B5 (Soyutlama, Android Keystore/Room+SQLCipher/WorkManager/FGS/GATT, Compose UI ve Nihai Rapor 2)
+- **Hedef:** B2 soyut arayüzler + strateji (ADR-012), B3 Android uygulamaları (Keystore ECDSA, Room+SQLCipher + şema dışa aktarımı, `ProtectionModeService`, `ScanFilter` + tek-thread GATT, WorkManager + sahte `UploadApi`, 112 `ACTION_DIAL`), B4 işlevsel Compose Afetzede/Gönüllü ekranları, `SightingRecordCodec` ek dal testleri, tam doğrulama ve `docs/FINAL_REPORT_2.md`.
+- **Sonuç:** GEÇTİ (`BUILD SUCCESSFUL`, `assembleStandardDebug`, `assembleNflTestDebug`, `assembleStandardRelease` [R8], `lintStandardDebug` 0 hata, `verifyNoTestCryptoInRelease`, **64/64** birim test geçti, Python **70/70** altın vektör geçti).
+- **Karşılaşılan Sorun:** KSP, `ScanRecordParser.kt` KDoc satırındaki `[len][type][data...]` ifadesini referans link sanıp derleme hatası verdi; `` `<len><type><data...>` `` olarak düzeltildi.
+- **Denetim Notu & Nihai Rapor:** `docs/phase0/AUDIT_PHASE2.md`, `docs/FINAL_REPORT_2.md`.

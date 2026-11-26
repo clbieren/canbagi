@@ -140,7 +140,7 @@ object JvmEcdsaP256Verifier : PacketVerifier {
  * Standart ASN.1 DER <-> 64 bayt ham R||S (IEEE P1363) dönüştürücü.
  * Android API 26+ ve tüm JVM sürümlerinde tutarlı sabit 64 bayt imza boyutu sağlar.
  */
-internal object EcdsaSignatureFormat {
+object EcdsaSignatureFormat {
     fun derToRaw64(der: ByteArray): ByteArray {
         if (der.size < 8 || der[0] != 0x30.toByte()) {
             throw ProtocolException("Geçersiz DER ECDSA imza başlığı")

@@ -42,6 +42,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.canbagi.app.domain.BleHardwareProfile
+import com.canbagi.app.domain.SignerProvider
+import com.canbagi.app.domain.VictimSosController
+import com.canbagi.app.platform.AndroidBleAdvertiser
+import com.canbagi.app.platform.AndroidEmergencyDialer
+import com.canbagi.app.platform.AndroidGattServerTransport
+import com.canbagi.app.platform.PassiveNoOpLocationSource
+import com.canbagi.app.platform.ProtectionModeService
+import com.canbagi.app.platform.SystemClockImpl
 import com.canbagi.app.spike.BatteryBenchmarkRecorder
 import com.canbagi.app.spike.BleCapabilityFormatter
 import com.canbagi.app.spike.BleCapabilityProbe
@@ -57,6 +66,11 @@ import com.canbagi.app.spike.LegacyBleTester
 import com.canbagi.app.spike.PendingIntentScanManager
 import com.canbagi.app.spike.SpikeBleForegroundService
 import com.canbagi.app.spike.SpikeConfig
+import com.canbagi.app.ui.VictimSosSection
+import com.canbagi.app.ui.VolunteerNearbySection
+import com.canbagi.core.StoredMessageRecord
+import com.canbagi.protocol.JvmEcdsaP256Signer
+import com.canbagi.protocol.PacketSigner
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -80,8 +94,32 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun CanBagiSpikeScreen() {
     val context = LocalContext.current
+    var selectedTab by remember { mutableStateOf(0) } // 0=Afetzede, 1=Gönüllü, 2=Faz 0 Spike
     var missingPermissions by remember { mutableStateOf(BlePermissions.missingPermissions(context)) }
     var capabilities by remember { mutableStateOf(BleCapabilityProbe.probe(context)) }
+
+    val victimController = remember {
+        val appCtx = context.applicationContext
+        val fallbackSigner = JvmEcdsaP256Signer()
+        VictimSosController(
+            deviceKey = ByteArray(32) { (0x40 + it).toByte() }, // Faz 2 TEST anahtarı (provisioning Faz 3)
+            signerProvider = object : SignerProvider { override fun getSigner(): PacketSigner = fallbackSigner },
+            advertiser = AndroidBleAdvertiser(appCtx),
+            gattServer = AndroidGattServerTransport(appCtx),
+            locationSource = PassiveNoOpLocationSource(),
+            clock = SystemClockImpl(),
+            emergencyDialer = AndroidEmergencyDialer(appCtx),
+            hardwareProfile = BleHardwareProfile(
+                multiAdvSupported = capabilities.isMultipleAdvertisementSupported == true,
+                extendedAdvSupported = capabilities.isLeExtendedAdvertisingSupported == true,
+                codedPhySupported = capabilities.isLeCodedPhySupported == true,
+                maxAdvDataLen = capabilities.leMaximumAdvertisingDataLength ?: 31
+            ),
+            isTestBuild = true
+        )
+    }
+    var victimUiState by remember { mutableStateOf(victimController.uiState) }
+    var nearbyRecords by remember { mutableStateOf<List<StoredMessageRecord>>(emptyList()) }
 
     var legacyStatus by remember { mutableStateOf(LegacyBleStatus()) }
     var extendedStatus by remember { mutableStateOf(ExtendedBleStatus()) }
@@ -176,6 +214,41 @@ private fun CanBagiSpikeScreen() {
                 }
             }
 
+            // Sekme seçici: Afetzede / Gönüllü / Faz 0 Spike
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(
+                    0 to stringResource(R.string.tab_victim),
+                    1 to stringResource(R.string.tab_volunteer),
+                    2 to stringResource(R.string.tab_spike)
+                ).forEach { (idx, label) ->
+                    if (selectedTab == idx) {
+                        Button(onClick = { selectedTab = idx }, modifier = Modifier.weight(1f)) { Text(label) }
+                    } else {
+                        OutlinedButton(onClick = { selectedTab = idx }, modifier = Modifier.weight(1f)) { Text(label) }
+                    }
+                }
+            }
+
+            if (selectedTab == 0) {
+                VictimSosSection(
+                    state = victimUiState,
+                    onSelectPeople = { victimUiState = victimController.selectPeopleCount(it) },
+                    onTriggerSos = {
+                        ProtectionModeService.start(context)
+                        victimUiState = victimController.triggerSos()
+                    },
+                    onCall112 = { victimUiState = victimController.open112Dialer() },
+                    onMarkSafe = {
+                        victimUiState = victimController.markSafeAndStop()
+                        ProtectionModeService.stop(context)
+                    }
+                )
+            } else if (selectedTab == 1) {
+                VolunteerNearbySection(records = nearbyRecords)
+            } else {
             // Modül 1
             CapabilityCard(
                 capabilities = capabilities,
@@ -365,6 +438,7 @@ private fun CanBagiSpikeScreen() {
                     ) { Text("Bitir ve Hesapla") }
                 }
             }
+            } // end else (Faz 0 Spike tab)
         }
     }
 }

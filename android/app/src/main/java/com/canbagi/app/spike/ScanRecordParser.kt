@@ -1,7 +1,7 @@
 package com.canbagi.app.spike
 
 /**
- * Ham BLE ScanRecord.bytes (AD yapıları: [len][type][data...]) ayrıştırıcı.
+ * Ham BLE ScanRecord.bytes (AD yapıları: `<len><type><data...>`) ayrıştırıcı.
  * R-03: Android'in otomatik 3 baytlık Flags (0x02, 0x01, <flags>) ekleyip eklemediğini
  * ve toplam aktif reklam uzunluğunu gerçek cihazda kanıtlamak için kullanılır.
  */

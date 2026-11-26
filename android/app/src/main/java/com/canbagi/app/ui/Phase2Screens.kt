@@ -1,0 +1,222 @@
+package com.canbagi.app.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.canbagi.app.R
+import com.canbagi.app.domain.VictimSosUiState
+import com.canbagi.core.SosState
+import com.canbagi.core.StoredMessageRecord
+
+/**
+ * Faz 2 B4 — Afetzede Ekranı (süslemesiz, yüksek kontrast, büyük yazı, erişilebilir).
+ */
+@Composable
+fun VictimSosSection(
+    state: VictimSosUiState,
+    onSelectPeople: (Int) -> Unit,
+    onTriggerSos: () -> Unit,
+    onCall112: () -> Unit,
+    onMarkSafe: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Koruma modu rozeti + pil
+        Card(
+            colors = CardDefaults.cardColors(
+                containerColor = if (state.protectionModeActive) Color(0xFFE8F5E9) else Color(0xFFEEEEEE)
+            ),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = if (state.protectionModeActive) {
+                        stringResource(R.string.badge_protection_active)
+                    } else {
+                        stringResource(R.string.badge_protection_inactive)
+                    },
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (state.protectionModeActive) Color(0xFF1B5E20) else Color(0xFF212121)
+                )
+                Text(
+                    text = stringResource(R.string.label_battery_level, state.batteryPercent),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    text = "Durum: ${state.sosState.name} — ${state.statusNote}",
+                    fontSize = 15.sp
+                )
+            }
+        }
+
+        // Kişi sayısı hızlı seçici
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "${stringResource(R.string.label_people_count)}: ${state.peopleCount}",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(1, 2, 3, 5).forEach { count ->
+                        val selected = state.peopleCount == count
+                        Button(
+                            onClick = { onSelectPeople(count) },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (selected) Color(0xFFB71C1C) else Color(0xFF616161)
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .semantics { contentDescription = "$count kişi seç" }
+                        ) {
+                            Text(text = "$count", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Tek büyük SOS butonu
+        Button(
+            onClick = onTriggerSos,
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB71C1C), contentColor = Color.White),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 68.dp)
+                .semantics { contentDescription = "Enkazdayım yardım çağrısı oluştur" }
+        ) {
+            Text(
+                text = stringResource(R.string.btn_create_sos),
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        if (state.sosState == SosState.ACTIVE || state.sosState == SosState.PENDING_SEND) {
+            OutlinedButton(
+                onClick = onMarkSafe,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp)
+            ) {
+                Text(text = stringResource(R.string.btn_mark_safe), fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+
+        // 112'yi Ara (yalnızca ACTION_DIAL, BLE yayınından bağımsız)
+        OutlinedButton(
+            onClick = onCall112,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .semantics { contentDescription = "112 acil arama ekranını aç" }
+        ) {
+            Text(
+                text = stringResource(R.string.btn_call_112),
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFFB71C1C)
+            )
+        }
+
+        // Güç tasarrufu önerisi
+        Card(
+            colors = CardDefaults.cardColors(containerColor = Color(0xFFE3F2FD)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = stringResource(R.string.power_saving_tip),
+                modifier = Modifier.padding(12.dp),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                color = Color(0xFF0D47A1)
+            )
+        }
+    }
+}
+
+/**
+ * Faz 2 B4 — Gönüllü Ekranı (yakındaki çağrılar + iki kademeli durum rozeti + güvenlik uyarısı).
+ */
+@Composable
+fun VolunteerNearbySection(
+    records: List<StoredMessageRecord>
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF3E0)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = stringResource(R.string.volunteer_warning),
+                modifier = Modifier.padding(12.dp),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF4E2600)
+            )
+        }
+
+        Text(
+            text = stringResource(R.string.volunteer_nearby_title),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold
+        )
+
+        if (records.isEmpty()) {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = stringResource(R.string.volunteer_empty),
+                    modifier = Modifier.padding(12.dp),
+                    fontSize = 15.sp
+                )
+            }
+        } else {
+            for (rec in records) {
+                val badge = if (rec.uploadedToServer) {
+                    stringResource(R.string.badge_uploaded_server)
+                } else {
+                    stringResource(R.string.badge_stored_offline)
+                }
+                val badgeColor = if (rec.uploadedToServer) Color(0xFF1B5E20) else Color(0xFFE65100)
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "Kısa ID: ${rec.kisaIdHex} | seq=${rec.seq} | gözlem=${rec.sightingCount}",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = badge,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = badgeColor
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

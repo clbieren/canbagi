@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">CanBağı Spike</string>
-    <string name="spike_subtitle">Faz 0 — Cihaz ve BLE Fizibilite Testi</string>
-    <string name="safety_notice">Test uygulamasıdır. Gerçek 112 araması yapmaz. Kurtarıcı değilsiniz, enkaza girmeyin.</string>
+    <string name="spike_subtitle">Faz 0 + Faz 2 — BLE Çekirdek ve Fizibilite</string>
+    <string name="safety_notice">TEST uygulamasıdır. Gerçek 112/AFAD sistemine veri göndermez. Kurtarıcı değilsiniz, enkaza girmeyin.</string>
     <string name="section_permissions">İzin Durumu</string>
     <string name="btn_request_permissions">Gerekli İzinleri İste</string>
     <string name="btn_refresh_probe">Yetenekleri Yeniden Tara</string>
@@ -10,8 +10,6 @@
     <string name="btn_copy_json">JSON Kopyala</string>
     <string name="btn_logcat_dump">Logcat\'e Yaz</string>
     <string name="section_module1">Modül 1 — Donanım ve BLE Yetenekleri</string>
-    <string name="section_upcoming">Sıradaki Faz 0 Modülleri (Modül 2–7)</string>
-    <string name="upcoming_desc">Modül 1 cihazda doğrulandıktan sonra sırayla Modül 2 (Legacy Adv + NFL karşılaştırması), Modül 3 (Extended/Coded PHY), Modül 4 (FGS), Modül 5 (PendingIntent), Modül 6 (GATT) ve Modül 7 (1 saat pil ölçümü) eklenecektir.</string>
     <string name="status_all_permissions_granted">Tüm gerekli izinler verildi.</string>
     <string name="status_permissions_missing">Bazı izinler eksik. BLE sorgulaması ve sonraki testler için izin verin.</string>
     <string name="status_bt_disabled">Bluetooth kapalı görünüyor. Doğru ölçüm için Bluetooth\'u açın ve yeniden tarayın.</string>
@@ -19,4 +17,23 @@
     <string name="msg_copied_csv">CSV satırı panoya kopyalandı.</string>
     <string name="msg_copied_json">JSON çıktısı panoya kopyalandı.</string>
     <string name="msg_logged">Yetenek raporu Logcat\'e yazıldı (Tag: CANBAGI_SPIKE).</string>
+
+    <!-- Faz 2 B4: Afetzede ve Gönüllü Arayüz Metinleri -->
+    <string name="tab_victim">Afetzede</string>
+    <string name="tab_volunteer">Gönüllü</string>
+    <string name="tab_spike">Faz 0 Spike</string>
+    <string name="btn_create_sos">Enkazdayım / Yardım Çağrısı Oluştur</string>
+    <string name="btn_mark_safe">Güvendeyim (Yayını Kapat)</string>
+    <string name="btn_call_112">112\'yi Ara (Telefon Ekranını Aç)</string>
+    <string name="label_people_count">Kişi Sayısı (Hızlı Seçim)</string>
+    <string name="label_battery_level">Pil Durumu: %%%1$d</string>
+    <string name="badge_protection_active">BLE Koruma Modu: AKTİF (TEST)</string>
+    <string name="badge_protection_inactive">BLE Koruma Modu: KAPALI</string>
+    <string name="power_saving_tip">Güç Tasarrufu Önerisi: Uçak modu + Bluetooth açık tutun, ekran parlaklığını en düşüğe indirin.</string>
+    <string name="volunteer_warning">Kurtarıcı değilsiniz, enkaza girmeyin. Sinyaller yalnızca cihazda saklanır ve internet bulunduğunda iletilir.</string>
+    <string name="volunteer_nearby_title">Yakındaki Yardım Çağrıları</string>
+    <string name="volunteer_empty">Henüz yakında sinyal yakalanmadı.</string>
+    <string name="badge_stored_offline">Cihazda Saklandı (İnternet Bekleniyor)</string>
+    <string name="badge_uploaded_server">Sunucuya İletildi</string>
+    <string name="notification_protection_active">CanBağı BLE Koruma Modu Aktif (TEST)</string>
 </resources>
