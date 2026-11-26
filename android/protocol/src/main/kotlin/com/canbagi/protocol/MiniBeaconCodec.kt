@@ -46,7 +46,8 @@ object MiniBeaconCodec {
         val peopleNibble = beacon.peopleCount?.coerceIn(0, ProtocolConstants.MINI_PEOPLE_MAX)
             ?: ProtocolConstants.MINI_PEOPLE_UNKNOWN
         val batteryNibble = beacon.batteryPercent?.let {
-            (it / ProtocolConstants.MINI_BATTERY_STEP_PERCENT).coerceIn(0, ProtocolConstants.MINI_BATTERY_STEP_MAX)
+            (it.toDouble() / ProtocolConstants.MINI_BATTERY_STEP_PERCENT).roundToInt()
+                .coerceIn(0, ProtocolConstants.MINI_BATTERY_STEP_MAX)
         } ?: ProtocolConstants.MINI_BATTERY_UNKNOWN
         out[1] = (((peopleNibble and 0x0F) shl 4) or (batteryNibble and 0x0F)).toByte()
 

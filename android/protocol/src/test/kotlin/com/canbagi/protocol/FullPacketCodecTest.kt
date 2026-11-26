@@ -145,7 +145,7 @@ class FullPacketCodecTest {
         assertTrue(decoded.isCoarsePlain)
         assertEquals(7, decoded.sealedKeyId)
         assertEquals(37.575, decoded.plainLocation!!.latitude, 1e-6)
-        assertEquals(36.923, decoded.plainLocation!!.longitude, 1e-6)
+        assertEquals(36.922, decoded.plainLocation!!.longitude, 1e-6)
         assertEquals(36, decoded.sealedPreciseLocation.size)
         assertEquals("TEST-SEALED", decoded.note)
         assertEquals(1, decoded.tlvs.size)

@@ -54,11 +54,40 @@ class MiniBeaconCodecTest {
     }
 
     @Test
-    fun encodeDecode_roundTrip_v11PeopleBattery6PctAndAccuracyLog() {
+    fun battery7PercentQuantization_exactBoundariesAndRounding() {
+        // A1: %7 adım (0..14 -> %0..%98, round(pct/7.0), 15=bilinmiyor, ±3.5 puan)
+        val expected = listOf(
+            0 to 0,
+            3 to 0,
+            4 to 7,
+            49 to 49,
+            50 to 49,
+            96 to 98,
+            97 to 98,
+            100 to 98
+        )
+        for ((inputPct, expectedDecoded) in expected) {
+            val beacon = MiniBeacon(
+                isTest = true,
+                peopleCount = 1,
+                batteryPercent = inputPct,
+                accuracyMeters = 10,
+                kisaId = kisaId,
+                seq = 1,
+                ageMinutes = 1,
+                location = null
+            )
+            val decoded = MiniBeaconCodec.decode(MiniBeaconCodec.encode(beacon, deviceKey), deviceKey)
+            assertEquals("pil=$inputPct için %7 adım yuvarlaması", expectedDecoded, decoded.batteryPercent)
+        }
+    }
+
+    @Test
+    fun encodeDecode_roundTrip_v11PeopleBattery7PctAndAccuracyLog() {
         val beacon = MiniBeacon(
             isTest = true,
             peopleCount = 5,
-            batteryPercent = 74, // 74 / 6 = 12 -> decode 72%
+            batteryPercent = 74, // round(74/7.0) = 11 -> decode 77%
             accuracyMeters = 100,
             kisaId = kisaId,
             seq = 42,
@@ -74,7 +103,7 @@ class MiniBeaconCodecTest {
         val decoded = MiniBeaconCodec.decode(encoded, deviceKey)
         assertEquals(true, decoded.isTest)
         assertEquals(5, decoded.peopleCount)
-        assertEquals(72, decoded.batteryPercent)
+        assertEquals(77, decoded.batteryPercent)
         assertEquals(100, decoded.accuracyMeters)
         assertArrayEquals(kisaId, decoded.kisaId)
         assertEquals(42, decoded.seq)
@@ -128,7 +157,7 @@ class MiniBeaconCodecTest {
             val bytes = MiniBeaconCodec.encode(beacon, deviceKey)
             val decoded = MiniBeaconCodec.decode(bytes, deviceKey)
             assertEquals(14, decoded.peopleCount)
-            assertEquals(84, decoded.batteryPercent)
+            assertEquals(98, decoded.batteryPercent)
             assertEquals(10_000, decoded.accuracyMeters)
             assertEquals(255, decoded.seq)
             assertEquals(65_535, decoded.ageMinutes)
@@ -138,9 +167,9 @@ class MiniBeaconCodecTest {
     }
 
     @Test
-    fun privacyMode_coarseQuantizesTo0001DegApprox110m() {
-        val precise = GeoPoint(37.1278, 38.5632)
-        val beacon = MiniBeacon(
+    fun privacyMode_coarseQuantizesTo0001DegFloorIncludingNegatives() {
+        val positive = GeoPoint(37.1278, 38.5632)
+        val beaconPos = MiniBeacon(
             isTest = true,
             peopleCount = 2,
             batteryPercent = 42,
@@ -148,13 +177,24 @@ class MiniBeaconCodecTest {
             kisaId = kisaId,
             seq = 7,
             ageMinutes = 12,
-            location = precise
+            location = positive
         )
-        val bytes = MiniBeaconCodec.encode(beacon, deviceKey, LocationPrivacyMode.COARSE_PLAIN_PRECISE_SEALED)
-        val decoded = MiniBeaconCodec.decode(bytes, deviceKey)
-        assertTrue(decoded.isCoarseLocation)
-        assertEquals(37.128, decoded.location!!.latitude, 0.0001)
-        assertEquals(38.563, decoded.location!!.longitude, 0.0001)
+        val decodedPos = MiniBeaconCodec.decode(
+            MiniBeaconCodec.encode(beaconPos, deviceKey, LocationPrivacyMode.COARSE_PLAIN_PRECISE_SEALED),
+            deviceKey
+        )
+        assertTrue(decodedPos.isCoarseLocation)
+        assertEquals(37.127, decodedPos.location!!.latitude, 0.0001)
+        assertEquals(38.563, decodedPos.location!!.longitude, 0.0001)
+
+        // Negatif koordinatlarda floor(-37.1234 * 1000) / 1000 = -37.124 (truncate-toward-zero -37.123 olurdu)
+        val negative = GeoPoint(-37.1234, -0.0001)
+        val decodedNeg = MiniBeaconCodec.decode(
+            MiniBeaconCodec.encode(beaconPos.copy(location = negative), deviceKey, LocationPrivacyMode.COARSE_PLAIN_PRECISE_SEALED),
+            deviceKey
+        )
+        assertEquals(-37.124, decodedNeg.location!!.latitude, 0.0001)
+        assertEquals(-0.001, decodedNeg.location!!.longitude, 0.0001)
     }
 
     @Test

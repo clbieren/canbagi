@@ -1,6 +1,6 @@
 package com.canbagi.protocol
 
-import kotlin.math.roundToInt
+import kotlin.math.floor
 
 /**
  * ADR-005: Konum gizliliği politikası.
@@ -15,7 +15,8 @@ enum class TlvType(val code: Int) {
     BARO_DELTA(ProtocolConstants.TLV_TYPE_BARO_DELTA),
     STEP_COUNT(ProtocolConstants.TLV_TYPE_STEP_COUNT),
     WIFI_FINGERPRINT(ProtocolConstants.TLV_TYPE_WIFI_FINGERPRINT),
-    CELL_ID(ProtocolConstants.TLV_TYPE_CELL_ID);
+    CELL_ID(ProtocolConstants.TLV_TYPE_CELL_ID),
+    UNREGISTERED_PUBKEY(ProtocolConstants.TLV_TYPE_UNREGISTERED_PUBKEY);
 
     companion object {
         fun fromCodeOrNull(code: Int): TlvType? = entries.firstOrNull { it.code == code }
@@ -61,13 +62,13 @@ data class GeoPoint(
     }
 
     /**
-     * Kaba konum ızgarasına (~110 m, 0.001 derece — v1.1) yuvarlar.
-     * COARSE_PLAIN_PRECISE_SEALED modunda açık alana yazılacak koordinat buradan geçer.
+     * Kaba konum ızgarasına (~110 m, 0.001 derece — v1.1) taban (floor) ile yuvarlar.
+     * Negatif koordinatlarda sıfıra kesme (truncate) yerine aşağı ızgaraya yuvarlar.
      */
     fun toCoarse(): GeoPoint {
         val factor = 1.0 / ProtocolConstants.COARSE_GRID_DEGREES
-        val coarseLat = ((latitude * factor).roundToInt() / factor).coerceIn(-90.0, 90.0)
-        val coarseLon = ((longitude * factor).roundToInt() / factor).coerceIn(-180.0, 180.0)
+        val coarseLat = (floor(latitude * factor) / factor).coerceIn(-90.0, 90.0)
+        val coarseLon = (floor(longitude * factor) / factor).coerceIn(-180.0, 180.0)
         return GeoPoint(coarseLat, coarseLon)
     }
 }

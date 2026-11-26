@@ -142,3 +142,9 @@ Saat damgasız sıra numarasıyla her küçük adımın sonucu, karşılaşılan
 - **Hedef:** 4 kasıtlı protokol mutasyonu + 1 release sealer ihlali testi, `AUDIT_PROTOCOL.md` yeniden yazımı, `TEST_INVENTORY.md`, tam temiz derleme/test/JaCoCo/lint doğrulaması ve `docs/CORRECTION_REPORT_1.md`.
 - **Sonuç:** GEÇTİ (`BUILD SUCCESSFUL`, **35 / 35** birim test geçti [eski 28 -> +7], JaCoCo `:protocol` satır `%79.79` / dal `%58.33`, 5/5 mutasyon yakalandı ve geri alındı, lint 0 hata).
 - **Düzeltilen Eski Hata:** İlk rapordaki hatalı "Rapora uyum: UYUMLU" tablosu yerine her satırı kanıtlı ve sapmaları (`ADR-008`, `ADR-009`, `ADR-010`, `ADR-005`) açıkça işaretleyen yeni `AUDIT_PROTOCOL.md` yazıldı.
+
+---
+
+## Adım 14 — Kapanış A1 (%7 Pil), A7 (ADR-010 & TLV 0x05), A2 (Dal Kapsamı ≥%80)
+- **Hedef:** Mini-Beacon pil adımını %7 (`round(pct/7.0)`, ADR-011) yapmak, kaba konumda `floor` yuvarlaması, ADR-010'u 2 yollu mimari + TLV `0x05` (33 B sıkıştırılmış P-256) olarak güncellemek ve `:protocol` dal kapsamını ≥%80'e çıkarmak.
+- **Sonuç:** GEÇTİ (`:protocol:test` + `:protocol:jacocoTestReport` -> **Dal `%82.95`** [MiniBeaconCodec `%93.5`, FullPacketCodec `%85.3`], **Satır `%98.32`**).

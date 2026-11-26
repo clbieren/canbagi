@@ -5,7 +5,7 @@ Bu belge, Faz 1 saf Kotlin `:protocol` modülünün ve Faz 2/3 istemci–sunucu 
 ## 1. Genel Kurallar ve Sabitler
 - **Bayt Sırası:** Tüm çok baytlı tamsayılar **Big-Endian** (BLE Manufacturer Data başındaki 2 B Bluetooth SIG Company ID hariç; o BLE standardı gereği Little-Endian'dır).
 - **Protokol Sürümü:** `1` (`PROTOCOL_VERSION = 1`, sözleşme revizyonu v1.1).
-- **Kaba Konum Izgarası (`LOCATION_PRIVACY_MODE = COARSE_PLAIN_PRECISE_SEALED`):** **`0.001°`** (~110 m).
+- **Kaba Konum Izgarası (`LOCATION_PRIVACY_MODE = COARSE_PLAIN_PRECISE_SEALED`):** **`0.001°`** (~110 m), taban yuvarlama (`floor(coord * 1000) / 1000`, negatif koordinatlarda aşağı ızgaraya yuvarlanır).
 - **Kimlik Türetimleri:**
   - `device_id` (8 B, yalnızca Tam Paket): `SHA-256(publicKeyX509)[0..7]`
   - `kisa_id` (4 B, Mini-Beacon + Tam Paket): `HMAC-SHA256(k_cihaz, message_id)[0..3]` (ADR-004)
@@ -19,7 +19,7 @@ Bu belge, Faz 1 saf Kotlin `:protocol` modülünün ve Faz 2/3 istemci–sunucu 
 | Ofset | Alan | Boyut | Biçim ve Kural |
 |-------|------|-------|----------------|
 | `0` | `version_flags` | 1 B | Üst 4 bit: `version=1`; Alt 4 bit: bit0=`IS_TEST`, bit1=`HAS_LOC`, bit2=`IS_COARSE`, bit3=`FULL_PKT_AVAIL` |
-| `1` | `people_battery` | 1 B | Üst 4 bit: `people_count` (`0..14`, `15`=bilinmiyor); Alt 4 bit: `battery` (6% adım: `0..14` -> `0%..84%`, `14` = %84–%100, `15`=bilinmiyor) |
+| `1` | `people_battery` | 1 B | Üst 4 bit: `people_count` (`0..14`, `15`=bilinmiyor); Alt 4 bit: `battery` (%7 adım: `round(pct / 7.0).coerceIn(0, 14)` -> `%0..%98`, `±3,5` puan, `15`=bilinmiyor; bkz. ADR-011) |
 | `2` | `accuracy_log` | 1 B | Log ölçek doğruluk: `0..254` -> `1 m .. 10.000 m` (`10^(4 * code / 254)`), `0xFF`=bilinmiyor |
 | `3..6` | `kisa_id` | 4 B | `HMAC-SHA256(k_cihaz, message_id)[0..3]` |
 | `7` | `seq` | 1 B | `uint8` (`0..255`, mod-256) |
@@ -68,5 +68,6 @@ Bu belge, Faz 1 saf Kotlin `:protocol` modülünün ve Faz 2/3 istemci–sunucu 
 - `0x02`: `STEP_COUNT` (adım_sayısı)
 - `0x03`: `WIFI_FINGERPRINT` (wifi_parmak_izi)
 - `0x04`: `CELL_ID` (hücre_kimliği)
+- `0x05`: `UNREGISTERED_PUBKEY` (kayıtsız cihaz için 33 B sıkıştırılmış P-256 açık anahtar: `0x02`/`0x03` + 32 B X; bkz. ADR-010)
 - **İleri Uyumluluk:** Bilinmeyen TLV tipleri hata vermeden güvenle atlanır.
-- **Bozuk TLV Reddi:** Kesik başlık (1 B kalan) veya bölüm sonunu aşan `len` alanı `ProtocolException` ile reddedilir.
+- **Bozuk TLV Reddi:** Kesik başlık (1 B kalan) veya bölüm sonunu aşan `len` alanı `ProtocolException` ile reddedilir. 0 uzunluklu TLV (`[type, 0]`) ve aynı tipin tekrarı geçerlidir.

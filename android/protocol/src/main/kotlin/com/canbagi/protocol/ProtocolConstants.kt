@@ -48,7 +48,7 @@ object ProtocolConstants {
     const val AGE_MIN_UPPER: Int = 65_535 // uint16 (~45.5 gün)
     const val MINI_PEOPLE_MAX: Int = 14
     const val MINI_PEOPLE_UNKNOWN: Int = 15 // 4-bit sentinel
-    const val MINI_BATTERY_STEP_PERCENT: Int = 6 // %6 adımlar: 0..14 -> 0..84% (14 = %84..%100)
+    const val MINI_BATTERY_STEP_PERCENT: Int = 7 // %7 adımlar (ADR-011): 0..14 -> %0..%98 (±3.5 puan)
     const val MINI_BATTERY_STEP_MAX: Int = 14
     const val MINI_BATTERY_UNKNOWN: Int = 15 // 4-bit sentinel
     const val MINI_ACCURACY_MIN_METERS: Int = 1
@@ -79,6 +79,8 @@ object ProtocolConstants {
     const val TLV_TYPE_STEP_COUNT: Int = 0x02
     const val TLV_TYPE_WIFI_FINGERPRINT: Int = 0x03
     const val TLV_TYPE_CELL_ID: Int = 0x04
+    const val TLV_TYPE_UNREGISTERED_PUBKEY: Int = 0x05 // 33 B sıkıştırılmış P-256 açık anahtar (ADR-010)
+    const val COMPRESSED_P256_PUBKEY_BYTES: Int = 33
 }
 
 /**

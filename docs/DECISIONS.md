@@ -54,11 +54,14 @@ Her önemli teknik karar burada kısa ADR formatında belgelenir.
   - *int32 x 2 (`1e-7°`, 8 B):* Yük 22 B (çerçeve ile 29 B ≤ 31 B) olurdu; teknik olarak sığsa da 2 B pay daralır ve açık yayında gereksiz santimetre hassasiyeti ifşa edilirdi.
   - *int24 ölçek `4e4` (~2.7 m):* Ondalık dereceyle doğrudan okunabilirliği ve kaba ızgara (`0.001°` = tam 10 birim) hizalamasını bozardı; ~11 m enkaz/bina ölçeğinde ilk tespit için yeterlidir, hassas koordinat zaten Tam Paket'tedir.
 
-## ADR-010: `k_cihaz` (HMAC Anahtarı) Sağlama (Provisioning) Açık Sorusu
-- **Durum:** **KARAR BEKLİYOR — Faz 3'te karara bağlanacak** (Bu turda UYGULANMAZ)
-- **Sorun:** Protokol v1.1'de `kisa_id = HMAC-SHA256(k_cihaz, message_id)[0..3]` ve `hmac_tag` simetrik `k_cihaz` anahtarı kullanır. Sunucunun `kisa_id` eşlemesi ve HMAC doğrulaması yapabilmesi için `k_cihaz` sunucuyla paylaşılmak zorundadır. Ancak Android Keystore içinde üretilen simetrik anahtar dışa aktarılamaz; dolayısıyla cihazın afet öncesinde çevrimiçi kayıt (online provisioning) yapması gerekir. Afet anında ilk kez çevrimdışı kurulan bir cihaz sunucuyla paylaşılan geçerli bir `k_cihaz` edinemez ve ürettiği HMAC etiketini sunucu doğrulayamaz.
-- **Seçenekler:**
-  1. **Ön-Kayıt (Online Provisioning) + Çevrimdışı Fallback Bayrağı:** Uygulama kurulduğunda internet varken cihaz ECDSA açık anahtarını kaydeder ve sunucuyla paylaşılan `k_cihaz` (ECDH veya TLS üzerinden şifreli teslim + yerel Keystore-wrapped saklama) alır. İnternetsiz ilk kurulumda cihaz geçici yerel anahtar üretir, sunucu bunu "doğrulanmamış / ön-kayıtsız" olarak işaretler ancak Tam Paket'teki ECDSA imzasıyla oturum tutarlılığını korur.
-  2. **Tamamen Asimetrik / ECDSA Tabanlı Kimlik + Sunucu Açık Anahtarıyla Türetilmiş `k_cihaz`:** Cihaz tek seferlik ECDH (cihaz geçici anahtarı + gömülü sunucu açık anahtarı) ile `k_cihaz` türetir ve geçici açık anahtarı Tam Paket'te gönderir. Çevrimdışı ilk kurulumda bile sunucu `k_cihaz`'ı yeniden türetebilir; ancak Mini-Beacon tek başına (Tam Paket olmadan) sunucu tarafından çözülemez.
-  3. **Sadece Çevrimiçi Ön-Kayıt Zorunluluğu:** Afet öncesi kurulum zorunlu tutulur; çevrimdışı kurulum desteklenmez (saha gerçekliği açısından zayıf).
-- **Öneri:** **Seçenek 1** (Faz 3'te netleştirilecek): Normal akışta afet öncesi çevrimiçi kayıtla `k_cihaz` paylaşılır; çevrimdışı ilk kurulumda SOS yine engellenmez, sunucuda düşük güven dereceli (ECDSA ile kendi içinde tutarlı) kayıt olarak kabul edilir.
+## ADR-010: `k_cihaz` (HMAC Anahtarı) Sağlama (Provisioning) Politikası
+- **Durum:** **Kabul edildi (Mimari Yön — Uygulama Faz 3'te)**
+- **Sorun:** Protokol v1.1'de `kisa_id = HMAC-SHA256(k_cihaz, message_id)[0..3]` ve `hmac_tag` simetrik `k_cihaz` anahtarı kullanır. Android Keystore'da üretilen simetrik anahtar dışa aktarılamaz; çevrimdışı ilk kurulumda cihaz sunucuyla paylaşılan anahtar alamaz.
+- **Karar (İki Yollu Mimari — Bu Turda Yalnızca Belge + TLV 0x05 Tanımı, Provisioning Faz 3'te):**
+  1. **Önceden Çevrimiçi Kayıtlı Cihaz:** Uygulama kurulduğunda internet varken sunucu TLS üzerinden 32 B gizli `k_cihaz` anahtarı verir; uygulama bunu Android Keystore'a dışa aktarılamaz HMAC anahtarı olarak içe aktarır (`IMPORT_PURPOSE_SIGN`). Sunucu `kisa_id` ve HMAC etiketlerini tam doğrular.
+  2. **Kayıtsız (Çevrimdışı İlk Kurulum) Cihaz:** Tam Paket'e **TLV `0x05`** (`UNREGISTERED_PUBKEY`, 33 B sıkıştırılmış P-256 açık anahtar) eklenir. Sunucu ECDSA imzasını bu anahtarla doğrular ve paketi **`"düşük güven / kayıtsız"`** etiketiyle işler. Mini-Beacon'daki HMAC etiketi bu durumda sunucu tarafından doğrulanamaz; yalnızca yerel/caydırıcı bütünlük kontrolü işlevi görür.
+
+## ADR-011: Mini-Beacon Pil Alanının %6 Yerine %7 Adıma Çekilmesi (Sürüm Yükseltmesiz)
+- **Durum:** Kabul edildi (Kapanış A1)
+- **Karar:** Mini-Beacon 4-bit pil alanı `0..14` aralığında **`%7` adım** (`round(pct / 7.0).coerceIn(0, 14)` -> `%0..%98`, hata payı `±3,5` puan), `15` = bilinmiyor olarak güncellendi. Protokol sürümü (`version = 1`) yükseltilmedi.
+- **Gerekçe:** Önceki `%6` adım `0..14` aralığında yalnızca `%0..%84` değerlerini temsil edebiliyor, `%85..%100` aralığını `%84`'e yığıyordu. Protokol henüz hiçbir fiziksel cihaza veya sunucuya dağıtılmadığı için sürüm yükseltmeye gerek yoktur.
