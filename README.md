@@ -14,5 +14,16 @@
 
 ## Mevcut Durum
 
-- **Aktif Faz:** Faz 0 — Cihaz ve Fizibilite Spike'ı (`CanBağı Spike`)
-- **Durum:** Modül 1 kodlandı; ortam kurulumu (Android Studio / JDK / SDK) sonrası derleme ve gerçek cihaz testleri yapılacak.
+- **Aktif Faz:** Faz 0 (Cihaz ve Fizibilite Spike'ı — Modül 1–7 kodlandı, cihaz testi bekliyor) + Faz 1 (Saf Kotlin `:protocol` modülü v1.1).
+- **Araç Sürümleri:** Gradle `8.14` (bkz. ADR-008), AGP `8.7.3`, Kotlin `2.0.21`, Jetpack Compose BOM `2024.12.01`, `minSdk=26`, `compileSdk/targetSdk=35`, Java hedefi `17`.
+
+## Derleme Ortamı Kurulumu (Makineye Özgü Yollar Repoya Yazılmaz)
+
+- Depo içinde (`android/gradle.properties`) makineye özgü JDK/SDK yolu **bulunmaz** (`android/local.properties` `.gitignore` altındadır).
+- Derleme için **`jlink` içeren bir JDK 17 veya JDK 21** (ör. Android Studio gömülü JBR veya Adoptium Temurin 17/21) gereklidir. IntelliJ JBR (jlink içermeyen) veya JDK 25 (Gradle 8.14 ile uyumsuz) kullanılmamalıdır.
+- JDK yolunu yalnızca kendi makinenizde `JAVA_HOME` ortam değişkeni veya kullanıcı düzeyi `~/.gradle/gradle.properties` (`org.gradle.java.home=...`) üzerinden tanımlayın:
+  ```powershell
+  $env:JAVA_HOME = "<JDK_17_VEYA_21_YOLU>"
+  cd C:\dev\canbagi\android
+  .\gradlew.bat :protocol:test assembleStandardDebug assembleNflTestDebug testStandardDebugUnitTest lintStandardDebug
+  ```

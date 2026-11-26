@@ -114,3 +114,10 @@ Saat damgasız sıra numarasıyla her küçük adımın sonucu, karşılaşılan
 - **Hedef:** `clean` derleme (`standard` + `nflTest`), tüm birim testler (`:protocol` + `:app`), `lintStandardDebug`, `AfetMesh` ve yasak ifade taramaları, `RISKS.md` güncellemesi ve `docs/FINAL_REPORT_2026-11-26.md` üretimi.
 - **Sonuç:** GEÇTİ (`BUILD SUCCESSFUL`, 28/28 birim test geçti, lint 0 hata, `AfetMesh`=0, `ACTION_CALL`=0, `CALL_PHONE`=0 kod kullanımı, `neverForLocation` yalnızca `nflTest` manifestinde).
 - **Karar:** Gerçek cihaz kanıtı olmadan ilerlenmeyecek; cihaz testi bekleyen Faz 0 Modül 1–7 adımları nihai raporda sıralanarak teslim edildi.
+
+---
+
+## Adım 10 — Düzeltme Turu 1 / Ortam Denetimi ve ADR-008, ADR-009, ADR-010
+- **Hedef:** Repoda makineye özgü yol kontrolü, `README.md` ortam kurulum belgesi, araç sürüm sapması (Gradle 8.14) ve protokol kararları (ADR-008, ADR-009, ADR-010).
+- **Sonuç:** GEÇTİ (izlenen dosyalarda makineye özgü JDK/SDK yolu 0; `README.md` ve `docs/DECISIONS.md` güncellendi).
+- **Karar:** Önceki nihai rapordaki "Rapora uyum: UYUMLU" tablosunun hatalı olduğu (tasarım belgesinden sapmaların sapma olarak yazılmadığı) kabul edildi; bu turda sözleşme v1.1'e çekilip denetim baştan dürüstçe yazılacak.

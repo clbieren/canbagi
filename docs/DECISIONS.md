@@ -38,3 +38,27 @@ Her önemli teknik karar burada kısa ADR formatında belgelenir.
 - **Durum:** Kabul edildi (Faz 0)
 - **Karar:** Bluetooth SIG resmi Company ID kaydı yapılana kadar geçici test Company ID değeri (`0xFFFF`) iş mantığına gömülmez; `BuildConfig` / `SpikeConfig` üzerinden yapılandırma sabiti olarak okunur.
 - **Gerekçe:** Üretim öncesi tek noktadan değiştirilebilirlik ve test/üretim ayrımı.
+
+## ADR-008: Gradle Sürüm Sapması (8.9 yerine 8.14) ve Araç Zinciri Sürümleri
+- **Durum:** Kabul edildi (Düzeltme Turu 1)
+- **Karar:** Android projesi **Gradle 8.14**, **AGP 8.7.3**, **Kotlin 2.0.21** ve **Jetpack Compose BOM 2024.12.01** sürümleriyle sabitlenmiştir. İlk planlanan Gradle 8.9 yerine 8.14 kullanımı bilinçli bir sapma olarak kayda geçirilmiştir.
+- **Gerekçe:** Gradle 8.14, AGP 8.7.3 ve JDK 21 (Android Studio JBR 21.0.10) ile kararlı çalışmakta ve Gradle 8.x hattında geriye dönük uyumlu hata düzeltmeleri içermektedir. JDK 25 ile uyumsuz olduğundan geliştirici makinelerinde `JAVA_HOME` veya `~/.gradle/gradle.properties` üzerinden `jlink` içeren JDK 17/21 kullanılması zorunludur.
+
+## ADR-009: Mini-Beacon Konum Çözünürlüğünün `1e-4°` (~11 m) Olarak Tutulması
+- **Durum:** Kabul edildi (Protokol v1.1 — Düzeltme Turu 1)
+- **Karar:** Mini-Beacon içindeki `lat`/`lon` alanları `1e-4°` (~11 m, 3 B signed int24 x 2 = 6 B) çözünürlükte tutulur. Bu, tasarım belgesindeki ~1.2–2.4 m hedefinden **bilinçli bir sapmadır**; ~1.1 cm (`1e-7°`) hassas koordinat Tam Paket (Extended Adv / GATT) içinde taşınır.
+- **Gerekçe:**
+  1. **31 B Legacy Advertising Bütçesi:** 3 B otomatik `Flags` + 4 B AD/CompanyID = 7 B çerçeve yükü sonrası kalan 24 B alanda `version_flags` (1 B), `people_battery` (1 B), `accuracy_log` (1 B), `kisa_id` (4 B), `seq` (1 B), `age_min` (2 B), `hmac_tag` (4 B) = 14 B sabit alan vardır. Kalan 10 B içinde 6 B (`int24 x 2`) kullanıldığında toplam 20 B yük (çerçeve ile 27 B ≤ 31 B, 4 B güvenlik payı) elde edilir.
+  2. **Gizlilik:** Şifresiz yayınlanan Legacy Mini-Beacon'da ~11 m çözünürlük (ve `COARSE_PLAIN_PRECISE_SEALED` modunda `0.001°` ≈ 110 m kaba ızgara) sokak/bina içi tam nokta ifşasını azaltır.
+- **Değerlendirilen Alternatifler:**
+  - *int32 x 2 (`1e-7°`, 8 B):* Yük 22 B (çerçeve ile 29 B ≤ 31 B) olurdu; teknik olarak sığsa da 2 B pay daralır ve açık yayında gereksiz santimetre hassasiyeti ifşa edilirdi.
+  - *int24 ölçek `4e4` (~2.7 m):* Ondalık dereceyle doğrudan okunabilirliği ve kaba ızgara (`0.001°` = tam 10 birim) hizalamasını bozardı; ~11 m enkaz/bina ölçeğinde ilk tespit için yeterlidir, hassas koordinat zaten Tam Paket'tedir.
+
+## ADR-010: `k_cihaz` (HMAC Anahtarı) Sağlama (Provisioning) Açık Sorusu
+- **Durum:** **KARAR BEKLİYOR — Faz 3'te karara bağlanacak** (Bu turda UYGULANMAZ)
+- **Sorun:** Protokol v1.1'de `kisa_id = HMAC-SHA256(k_cihaz, message_id)[0..3]` ve `hmac_tag` simetrik `k_cihaz` anahtarı kullanır. Sunucunun `kisa_id` eşlemesi ve HMAC doğrulaması yapabilmesi için `k_cihaz` sunucuyla paylaşılmak zorundadır. Ancak Android Keystore içinde üretilen simetrik anahtar dışa aktarılamaz; dolayısıyla cihazın afet öncesinde çevrimiçi kayıt (online provisioning) yapması gerekir. Afet anında ilk kez çevrimdışı kurulan bir cihaz sunucuyla paylaşılan geçerli bir `k_cihaz` edinemez ve ürettiği HMAC etiketini sunucu doğrulayamaz.
+- **Seçenekler:**
+  1. **Ön-Kayıt (Online Provisioning) + Çevrimdışı Fallback Bayrağı:** Uygulama kurulduğunda internet varken cihaz ECDSA açık anahtarını kaydeder ve sunucuyla paylaşılan `k_cihaz` (ECDH veya TLS üzerinden şifreli teslim + yerel Keystore-wrapped saklama) alır. İnternetsiz ilk kurulumda cihaz geçici yerel anahtar üretir, sunucu bunu "doğrulanmamış / ön-kayıtsız" olarak işaretler ancak Tam Paket'teki ECDSA imzasıyla oturum tutarlılığını korur.
+  2. **Tamamen Asimetrik / ECDSA Tabanlı Kimlik + Sunucu Açık Anahtarıyla Türetilmiş `k_cihaz`:** Cihaz tek seferlik ECDH (cihaz geçici anahtarı + gömülü sunucu açık anahtarı) ile `k_cihaz` türetir ve geçici açık anahtarı Tam Paket'te gönderir. Çevrimdışı ilk kurulumda bile sunucu `k_cihaz`'ı yeniden türetebilir; ancak Mini-Beacon tek başına (Tam Paket olmadan) sunucu tarafından çözülemez.
+  3. **Sadece Çevrimiçi Ön-Kayıt Zorunluluğu:** Afet öncesi kurulum zorunlu tutulur; çevrimdışı kurulum desteklenmez (saha gerçekliği açısından zayıf).
+- **Öneri:** **Seçenek 1** (Faz 3'te netleştirilecek): Normal akışta afet öncesi çevrimiçi kayıtla `k_cihaz` paylaşılır; çevrimdışı ilk kurulumda SOS yine engellenmez, sunucuda düşük güven dereceli (ECDSA ile kendi içinde tutarlı) kayıt olarak kabul edilir.
