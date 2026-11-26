@@ -126,6 +126,33 @@ class ProtocolBranchValidationTest {
     }
 
     @Test
+    fun forgedWirePacketWithValidHmacAndEcdsa_stillRejectsMismatchedKisaIdAndDeviceId() {
+        // M8 & M9 test boşluğu kapatması: HMAC ve ECDSA geçerli olsa bile sahte kisa_id veya device_id reddedilmeli
+        val validRaw = FullPacketCodec.encode(baseFullPacket(note = "FORGE"), deviceKey, signer)
+        val headerAndVarLen = validRaw.size - ProtocolConstants.FULL_PACKET_TRAILER_BYTES
+
+        fun resign(mutated: ByteArray): ByteArray {
+            val mac = HmacSha256.computeTruncated(deviceKey, mutated.copyOfRange(0, headerAndVarLen), ProtocolConstants.FULL_HMAC_TAG_BYTES)
+            System.arraycopy(mac, 0, mutated, headerAndVarLen, mac.size)
+            val sig = signer.sign(mutated.copyOfRange(0, headerAndVarLen + ProtocolConstants.FULL_HMAC_TAG_BYTES))
+            System.arraycopy(sig, 0, mutated, headerAndVarLen + ProtocolConstants.FULL_HMAC_TAG_BYTES, sig.size)
+            return mutated
+        }
+
+        // Sahte kisa_id (ofset 26..29) + yeniden hesaplanmış geçerli HMAC ve ECDSA
+        val forgedKisa = resign(validRaw.copyOf().also { it[26] = (it[26].toInt() xor 0xFF).toByte() })
+        assertThrowsProtocol {
+            FullPacketCodec.decode(forgedKisa, deviceKey, JvmEcdsaP256Verifier, signer.publicKeyX509())
+        }
+
+        // Sahte device_id (ofset 2..9) + yeniden hesaplanmış geçerli HMAC ve ECDSA
+        val forgedDevId = resign(validRaw.copyOf().also { it[2] = (it[2].toInt() xor 0xFF).toByte() })
+        assertThrowsProtocol {
+            FullPacketCodec.decode(forgedDevId, deviceKey, JvmEcdsaP256Verifier, signer.publicKeyX509())
+        }
+    }
+
+    @Test
     fun cryptoAndDerAndHelperErrorBranches() {
         // HmacSha256 sınırları
         assertThrowsProtocol { HmacSha256.compute(ByteArray(8), byteArrayOf(1)) }

@@ -25,7 +25,24 @@
 
 ---
 
-## 2. Doğrulanan Test ve Kapsam Kanıtları
-- **500x ECDSA Stres Testi:** `EcdsaSignatureFormatStressTest` — 500 rastgele P-256 imzada DER <-> 64 B ham `R||S` dönüşümü ve doğrulama geçti.
-- **Mutasyon Testleri ("Testleri Test Et"):** 4 kasıtlı protokol hatası + 1 release sealer ihlali enjekte edildi; 5/5'i ilgili test/görev tarafından yakalandı (`EXIT=1`) ve geri alındı.
-- **Kalan Riskler:** Android Keystore `PacketSigner` somut sınıfı Faz 2'de gerçek cihazda doğrulanacak; sunucu (Faz 3) çapraz bayt vektörü testleri henüz yok.
+## 2. Doğrulanan Test, Çapraz Uygulama, Mutasyon ve Kapsam Kanıtları
+- **JaCoCo Kapsamı (`:protocol`):** Satır **`98.32%`**, Dal **`82.95%`** (`MiniBeaconCodec %93.5`, `FullPacketCodec %85.3`, `EcdsaSignatureFormat %83.3`, `HmacSha256`/`DeviceIdDeriver`/`KisaIdDeriver`/`JvmEcdsaP256Verifier` `%100`).
+- **Kalan Kapsanmayan Dalların Gerekçesi (88/516 dal):**
+  - `MiniBeacon`/`FullPacket` veri sınıflarının `equals`/`hashCode` kısa devre dallarının tüm tek-alan fark permütasyonları (~44 dal) — alan bazlı doğrulama kodek round-trip testleriyle zaten kanıtlı.
+  - `FullPacketCodec.encode` içindeki savunmacı `effectiveSealed.size > 255 || noteBytes.size > 255 || tlvBytes.size > 255` kontrolü (~6 dal) — `totalLen > 200` kapısı bunu önceden reddettiği için ulaşılamaz (savunmacı koruma).
+  - `FullPacketCodec.encode` içindeki `rawSig.size != 64` (~2 dal) — `PacketSigner` sözleşmesi her zaman 64 B üretir.
+  - `EcdsaSignatureFormat.derToRaw64` içindeki uzun-biçim ASN.1 uzunluk (`len > 127` dalı, ~4 dal) — P-256 DER imzaları en fazla 72 B olduğu için pratikte ulaşılamaz.
+  - `GeoPoint.toCoarse()` / `SeqWrapHelper` tekil kenar dalları (~6 dal).
+- **Çapraz Uygulama Testi (A3 + A4):** `docs/golden/golden_vectors.json` (15 geçerli mini-beacon + 15 geçerli tam paket + 30 geçersiz = **60 vektör**) hem Kotlin `GoldenVectorsTest` hem de yalnızca `docs/PROTOCOL_V1_1.md`'ye bakılarak yazılan bağımsız `tools/verify_py/verify_vectors.py` (Python 3.13 + `cryptography`) ile koşuldu: **60 / 60 GEÇTİ, 0 fark**.
+- **500x ECDSA Stres Testi:** `EcdsaSignatureFormatStressTest` — 500 rastgele P-256 imzada DER <-> 64 B ham `R||S` dönüşümü geçti.
+- **Mutasyon Testleri (M6–M14 — 9 / 9 Yakalandı):**
+  - `M6` (Mini-Beacon HMAC aralığı 1 B daraltma): `EXIT=1` (`GoldenVectorsTest`, `MiniBeaconCodecTest`)
+  - `M7` (Tam Paket imzasından HMAC çıkar): `EXIT=1` (`FullPacketCodecTest`)
+  - `M8` (`kisa_id` kontrolünü kaldır): İlk koşuda `EXIT=0` (test boşluğu tespit edildi!) -> geçerli HMAC+ECDSA'lı sahte `kisa_id` testi eklendi -> yeniden koşuda `EXIT=1` (`ProtocolBranchValidationTest`)
+  - `M9` (`device_id` kontrolünü kaldır): İlk koşuda `EXIT=0` (test boşluğu tespit edildi!) -> geçerli HMAC+ECDSA'lı sahte `device_id` testi eklendi -> yeniden koşuda `EXIT=1` (`ProtocolBranchValidationTest`)
+  - `M10` (`seq` yenilik sırasını ters çevir): `EXIT=1` (`KisaIdAndSeqWrapTest`)
+  - `M11` (Bilinmeyen TLV'yi reddet): `EXIT=1` (`FullPacketCodecTest`, `GoldenVectorsTest`)
+  - `M12` (Kaba konum `floor` -> truncate-toward-zero): `EXIT=1` (`MiniBeaconCodecTest` negatif koordinat testi)
+  - `M13` (`age_min` 65535 doyurmasını kaldır): `EXIT=1` (`KisaIdAndSeqWrapTest`)
+  - `M14` (`AccuracyLog` `0xFF` sentinelini geçerli say): `EXIT=1` (`GoldenVectorsTest`, `MiniBeaconCodecTest`)
+- **Release R8/ProGuard (A6):** `assembleStandardRelease` (`isMinifyEnabled = true`, `-keep class com.canbagi.protocol.** { *; }`, imzasız release APK) + `lintVitalStandardRelease` + `verifyNoTestCryptoInRelease` -> **`BUILD SUCCESSFUL`**.

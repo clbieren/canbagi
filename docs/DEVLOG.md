@@ -154,3 +154,12 @@ Saat damgasız sıra numarasıyla her küçük adımın sonucu, karşılaşılan
 ## Adım 15 — Kapanış A3 (60 Altın Vektör) ve A4 (Bağımsız Python Çözücü)
 - **Hedef:** `docs/golden/golden_vectors.json` (15 geçerli mini-beacon + 15 geçerli tam paket + 30 geçersiz = 60 vektör) + `GoldenVectorsTest` + yalnızca `docs/PROTOCOL_V1_1.md`'ye göre yazılmış bağımsız `tools/verify_py/verify_vectors.py`.
 - **Sonuç:** GEÇTİ (`KOTLIN_EXIT=0`, `PYTHON_VERIFY_SUMMARY: passed=60 failed=0 total=60`, `PYTHON_EXIT=0`, fark sayısı = 0).
+
+---
+
+## Adım 16 — Kapanış A5 (Mutasyonlar M6–M14), A6 (Release R8) ve A8 Bölüm A Kapanışı
+- **Hedef:** M6–M14 mutasyonlarının koşulması, yakalanmayanlar için test boşluğu kapatılması, `assembleStandardRelease` (R8/ProGuard) doğrulaması ve Bölüm A tam temiz kapanışı.
+- **Sonuç:** GEÇTİ (`BUILD SUCCESSFUL`, 144/144 görev).
+- **Bulunan ve Kapatılan Test Boşluğu:** M8 (`kisa_id`) ve M9 (`device_id`) ilk koşuda `EXIT=0` döndü (çünkü önceki testler yalnızca bayt bozuyor, HMAC/ECDSA erken patlıyordu). Geçerli HMAC+ECDSA'lı sahte `kisa_id`/`device_id` testi eklendi; yeniden koşuda M8 ve M9 `EXIT=1` ile yakalandı (9/9).
+- **Release R8 (A6):** `isMinifyEnabled = true` + `proguard-rules.pro` ile imzasız `assembleStandardRelease` ve `verifyNoTestCryptoInRelease` temiz geçti.
+- **Bölüm A Kapanış Özeti:** A1–A8 tamamlandı; Bölüm B (Faz 2)'ye geçilmeye hazır.
