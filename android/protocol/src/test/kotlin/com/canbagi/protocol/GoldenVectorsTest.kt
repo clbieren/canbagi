@@ -94,6 +94,18 @@ class GoldenVectorsTest {
                         assertEquals("$id tlvCount", (expected["known_tlv_count"] as Number).toInt(), decoded.tlvs.size)
                         validFull++
                     }
+                    "sighting_record" -> {
+                        val decoded = SightingRecordCodec.decode(bytes, JvmEcdsaP256Verifier, pubKeyX509)
+                        assertEquals("$id isTest", expected["is_test"], decoded.isTest)
+                        assertEquals("$id observerId", expected["observer_device_id_hex"], bytesToHex(decoded.observerDeviceId))
+                        assertEquals("$id rssiAvg", (expected["rssi_avg_dbm"] as Number).toInt(), decoded.rssiAvgDbm)
+                        assertEquals("$id rssiMax", (expected["rssi_max_dbm"] as Number).toInt(), decoded.rssiMaxDbm)
+                        assertEquals("$id samples", (expected["rssi_sample_count"] as Number).toInt(), decoded.rssiSampleCount)
+                        assertEquals("$id phy", expected["phy"], decoded.phy.name)
+                        assertEquals("$id age", (expected["observation_age_minutes"] as Number).toInt(), decoded.observationAgeMinutes)
+                        assertEquals("$id hop", (expected["carrier_hop_count"] as Number).toInt(), decoded.carrierHopCount)
+                        validFull++ // sighting sayacı için ayrı kontrol aşağıda
+                    }
                     else -> fail("Bilinmeyen vektör türü: $kind")
                 }
             } else {
@@ -101,6 +113,7 @@ class GoldenVectorsTest {
                     when (kind) {
                         "mini_beacon" -> MiniBeaconCodec.decode(bytes, deviceKey)
                         "full_packet" -> FullPacketCodec.decode(bytes, deviceKey, JvmEcdsaP256Verifier, pubKeyX509)
+                        "sighting_record" -> SightingRecordCodec.decode(bytes, JvmEcdsaP256Verifier, pubKeyX509)
                         else -> fail("Bilinmeyen vektör türü: $kind")
                     }
                     fail("Geçersiz vektör reddedilmeliydi: $id")
@@ -322,6 +335,48 @@ class GoldenVectorsTest {
             entries.add(fullVectorJson(id, false, bytes, null, "invalid_full_packet"))
         }
 
+        // --- 5 GEÇERLİ + 5 GEÇERSİZ SIGHTING RECORD v1 (B0) ---
+        val sr1 = SightingRecord(
+            isTest = true, observerDeviceId = deviceId,
+            target = SightingTarget.ByTempKey(SightingTempKey(KisaIdDeriver.derive(deviceKey, msgId(201)), 12)),
+            rssiAvgDbm = -75, rssiMaxDbm = -62, rssiSampleCount = 5, phy = BlePhyType.LE_1M,
+            observerLocation = null, observationAgeMinutes = 2, carrierHopCount = 0
+        )
+        val sr1Raw = SightingRecordCodec.encode(sr1, signer)
+        val sr2Raw = SightingRecordCodec.withIncrementedHopCount(sr1Raw) // hop=1 imza dışı
+        val sr3 = sr1.copy(
+            target = SightingTarget.ByMessageId(msgId(203)),
+            phy = BlePhyType.LE_CODED,
+            observerLocation = ObserverLocationFix(GeoPoint(37.575312, 36.922845), 15, 4),
+            observationAgeMinutes = 30
+        )
+        val sr3Raw = SightingRecordCodec.encode(sr3, signer)
+        val sr4 = sr1.copy(
+            phy = BlePhyType.LE_2M,
+            observerLocation = ObserverLocationFix(GeoPoint(-37.123456, -12.654321), null, null),
+            rssiAvgDbm = -120, rssiMaxDbm = -95, rssiSampleCount = 1, observationAgeMinutes = 65_535
+        )
+        val sr4Raw = SightingRecordCodec.encode(sr4, signer)
+        val sr5 = sr1.copy(isTest = false, phy = BlePhyType.UNKNOWN, carrierHopCount = 5)
+        val sr5Raw = SightingRecordCodec.encode(sr5, signer)
+
+        listOf("SR_V01_TEMPKEY_NOLOC" to sr1Raw, "SR_V02_HOP_INCREMENTED" to sr2Raw, "SR_V03_MSGID_LOC" to sr3Raw, "SR_V04_NEG_EXTREME" to sr4Raw, "SR_V05_UNKNOWN_PHY_HOP5" to sr5Raw)
+            .forEach { (id, raw) ->
+                val dec = SightingRecordCodec.decode(raw, JvmEcdsaP256Verifier, pubKeyX509)
+                entries.add(sightingVectorJson(id, true, raw, dec, null))
+            }
+
+        val invalidSightings = listOf(
+            "SR_INV01_SHORT" to sr1Raw.copyOf(80),
+            "SR_INV02_VERSION_2" to sr1Raw.copyOf().also { it[0] = 2 },
+            "SR_INV03_RESERVED_BIT" to sr1Raw.copyOf().also { it[1] = (it[1].toInt() or 0x80).toByte() },
+            "SR_INV04_BAD_SIG" to sr1Raw.copyOf().also { it[sr1Raw.size - 2] = (it[sr1Raw.size - 2].toInt() xor 0x01).toByte() },
+            "SR_INV05_BAD_OBSERVER_ID" to sr1Raw.copyOf().also { it[2] = (it[2].toInt() xor 0xFF).toByte() }
+        )
+        for ((id, raw) in invalidSightings) {
+            entries.add(sightingVectorJson(id, false, raw, null, "invalid_sighting_record"))
+        }
+
         return buildString {
             append("{\n")
             append("  \"protocol_version\": \"1.1\",\n")
@@ -388,6 +443,26 @@ class GoldenVectorsTest {
             "null"
         }
         return "    {\"id\": \"$id\", \"kind\": \"full_packet\", \"valid\": $valid, \"hex\": \"${bytesToHex(bytes)}\", \"expected\": $exp, \"reason\": ${reason?.let { "\"$it\"" } ?: "null"}}"
+    }
+
+    private fun sightingVectorJson(id: String, valid: Boolean, bytes: ByteArray, dec: SightingRecord?, reason: String?): String {
+        val exp = if (dec != null) {
+            buildString {
+                append("{")
+                append("\"is_test\": ${dec.isTest}, ")
+                append("\"observer_device_id_hex\": \"${bytesToHex(dec.observerDeviceId)}\", ")
+                append("\"rssi_avg_dbm\": ${dec.rssiAvgDbm}, ")
+                append("\"rssi_max_dbm\": ${dec.rssiMaxDbm}, ")
+                append("\"rssi_sample_count\": ${dec.rssiSampleCount}, ")
+                append("\"phy\": \"${dec.phy.name}\", ")
+                append("\"observation_age_minutes\": ${dec.observationAgeMinutes}, ")
+                append("\"carrier_hop_count\": ${dec.carrierHopCount}")
+                append("}")
+            }
+        } else {
+            "null"
+        }
+        return "    {\"id\": \"$id\", \"kind\": \"sighting_record\", \"valid\": $valid, \"hex\": \"${bytesToHex(bytes)}\", \"expected\": $exp, \"reason\": ${reason?.let { "\"$it\"" } ?: "null"}}"
     }
 
     private fun bytesToHex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it) }

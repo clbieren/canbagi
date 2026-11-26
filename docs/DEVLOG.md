@@ -163,3 +163,9 @@ Saat damgasız sıra numarasıyla her küçük adımın sonucu, karşılaşılan
 - **Bulunan ve Kapatılan Test Boşluğu:** M8 (`kisa_id`) ve M9 (`device_id`) ilk koşuda `EXIT=0` döndü (çünkü önceki testler yalnızca bayt bozuyor, HMAC/ECDSA erken patlıyordu). Geçerli HMAC+ECDSA'lı sahte `kisa_id`/`device_id` testi eklendi; yeniden koşuda M8 ve M9 `EXIT=1` ile yakalandı (9/9).
 - **Release R8 (A6):** `isMinifyEnabled = true` + `proguard-rules.pro` ile imzasız `assembleStandardRelease` ve `verifyNoTestCryptoInRelease` temiz geçti.
 - **Bölüm A Kapanış Özeti:** A1–A8 tamamlandı; Bölüm B (Faz 2)'ye geçilmeye hazır.
+
+---
+
+## Adım 17 — Faz 2 B0 (`SightingRecord` v1 Kanonik İkili Biçimi)
+- **Hedef:** `docs/PROTOCOL_V1_1.md` Bölüm 4 + `SightingRecordCodec` (observer_device_id 8 B, `kisa_id+seq` veya `message_id`, RSSI avg/max + örnek sayısı, PHY, opsiyonel gözlemci konumu µ°, `observation_age_min` [mutlak saat yok], ECDSA P-256 64 B imza, imza DIŞINDA `carrier_hop_count` 1 B) + altın vektörler + Python çapraz doğrulama.
+- **Sonuç:** GEÇTİ (`:protocol:test` geçti, `PYTHON_VERIFY_SUMMARY: passed=70 failed=0 total=70`, fark = 0). RSSI'dan mesafe hesaplanmaz.

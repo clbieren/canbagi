@@ -71,3 +71,25 @@ Bu belge, Faz 1 saf Kotlin `:protocol` modülünün ve Faz 2/3 istemci–sunucu 
 - `0x05`: `UNREGISTERED_PUBKEY` (kayıtsız cihaz için 33 B sıkıştırılmış P-256 açık anahtar: `0x02`/`0x03` + 32 B X; bkz. ADR-010)
 - **İleri Uyumluluk:** Bilinmeyen TLV tipleri hata vermeden güvenle atlanır.
 - **Bozuk TLV Reddi:** Kesik başlık (1 B kalan) veya bölüm sonunu aşan `len` alanı `ProtocolException` ile reddedilir. 0 uzunluklu TLV (`[type, 0]`) ve aynı tipin tekrarı geçerlidir.
+
+---
+
+## 4. SightingRecord v1 Kanonik İkili Biçimi (Gözlem Kaydı)
+
+Gönüllü cihazın bir afetzede sinyalini gözlemlediğinde imzaladığı kanonik ikili kayıttır. **Mutlak saat YOKTUR** (yalnızca `observation_age_min` kullanılır) ve **RSSI'dan mesafe hesaplanmaz**.
+
+| Sıra | Alan | Boyut | Biçim ve Kural |
+|------|------|-------|----------------|
+| 1 | `version` | 1 B | `1` |
+| 2 | `flags` | 1 B | bit0=`IS_TEST`, bit1=`HAS_MESSAGE_ID` (0: `kisa_id+seq`, 1: `message_id`), bit2=`HAS_OBSERVER_LOC`, bit3..4=`phy` (`0=LE_1M`, `1=LE_2M`, `2=LE_CODED`, `3=UNKNOWN`), bit5..7=`0` (ayrılmış) |
+| 3 | `observer_device_id` | 8 B | `SHA-256(observerPublicKeyX509)[0..7]` |
+| 4 | Hedef Kimliği | 5 B veya 16 B | `HAS_MESSAGE_ID=0` ise `kisa_id` (4 B) + `seq` (1 B); `HAS_MESSAGE_ID=1` ise `message_id` (16 B) |
+| 5 | `rssi_avg_dbm` | 1 B | `int8` (`-127..0`, `rssi_avg_dbm <= rssi_max_dbm` olmalıdır) |
+| 6 | `rssi_max_dbm` | 1 B | `int8` (`-127..0`) |
+| 7 | `rssi_sample_count` | 2 B | `uint16` BE (`1..65535`, `0` reddedilir) |
+| 8 | `observation_age_min` | 2 B | `uint16` BE (`0..65535` dk; mutlak zaman damgası YOK) |
+| 9 | Gözlemci Konumu *(ops.)* | 0 B veya 12 B | `HAS_OBSERVER_LOC=1` ise: `lat_e6` (4 B `int32` BE µ°), `lon_e6` (4 B `int32` BE µ°), `accuracy_m` (2 B `uint16`, `0xFFFF`=yok), `fix_age_sec` (2 B `uint16`, `0xFFFF`=yok) |
+| 10 | `ecdsa_sig` | 64 B | ECDSA P-256 ham `R\|\|S` — **1..9 arası kanonik baytlar** üzerinden |
+| 11 | `carrier_hop_count` | 1 B | `uint8` (`0..255`) — **İMZA DIŞINDA** (taşıyıcı aktarımı sırasında imzayı bozmadan artırılabilir) |
+
+- **Boyut:** 86 B (`kisa_id+seq`, konumsuz) .. 109 B (`message_id`, konumlu).

@@ -228,6 +228,73 @@ def decode_full_packet(data: bytes, device_key: bytes, pub_x509: bytes) -> dict:
     }
 
 
+PHY_NAMES = {0: "LE_1M", 1: "LE_2M", 2: "LE_CODED", 3: "UNKNOWN"}
+
+
+def decode_sighting_record(data: bytes, pub_x509: bytes) -> dict:
+    if len(data) < 86:
+        raise SpecError(f"SightingRecord too short: {len(data)}")
+    version = data[0]
+    if version != 1:
+        raise SpecError(f"Unsupported SightingRecord version: {version}")
+    flags = data[1]
+    if flags & 0xE0:
+        raise SpecError("SightingRecord reserved bits 5..7 must be 0")
+    is_test = bool(flags & 0x01)
+    has_msg_id = bool(flags & 0x02)
+    has_loc = bool(flags & 0x04)
+    phy = PHY_NAMES[(flags >> 3) & 0x03]
+
+    target_len = 16 if has_msg_id else 5
+    loc_len = 12 if has_loc else 0
+    canonical_len = 16 + target_len + loc_len
+    if len(data) != canonical_len + 65:
+        raise SpecError(f"SightingRecord length mismatch: exp={canonical_len + 65}, got={len(data)}")
+
+    observer_dev_id = data[2:10]
+    pos = 10 + target_len
+    rssi_avg, rssi_max = struct.unpack(">bb", data[pos : pos + 2])
+    if not (-127 <= rssi_avg <= 0 and -127 <= rssi_max <= 0 and rssi_avg <= rssi_max):
+        raise SpecError("Invalid RSSI range")
+    sample_count, age_min = struct.unpack(">HH", data[pos + 2 : pos + 6])
+    if sample_count < 1:
+        raise SpecError("sample_count must be >= 1")
+    pos += 6
+    if has_loc:
+        lat_e6, lon_e6, _acc, _fix_age = struct.unpack(">iiHH", data[pos : pos + 12])
+        lat, lon = lat_e6 / 1e6, lon_e6 / 1e6
+        if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+            raise SpecError("Observer coords out of range")
+        pos += 12
+
+    raw_sig = data[pos : pos + 64]
+    hop_count = data[pos + 64]
+
+    calc_dev_id = hashlib.sha256(pub_x509).digest()[:8]
+    if not hmac.compare_digest(calc_dev_id, observer_dev_id):
+        raise SpecError("observer_device_id mismatch")
+
+    pub_key = serialization.load_der_public_key(pub_x509)
+    r = int.from_bytes(raw_sig[:32], "big")
+    s = int.from_bytes(raw_sig[32:], "big")
+    der_sig = utils.encode_dss_signature(r, s)
+    try:
+        pub_key.verify(der_sig, data[:canonical_len], ec.ECDSA(hashes.SHA256()))
+    except Exception as exc:
+        raise SpecError(f"SightingRecord ECDSA verify failed: {exc}") from exc
+
+    return {
+        "is_test": is_test,
+        "observer_device_id_hex": observer_dev_id.hex(),
+        "rssi_avg_dbm": rssi_avg,
+        "rssi_max_dbm": rssi_max,
+        "rssi_sample_count": sample_count,
+        "phy": phy,
+        "observation_age_minutes": age_min,
+        "carrier_hop_count": hop_count,
+    }
+
+
 def main():
     path = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("docs/golden/golden_vectors.json")
     doc = json.loads(path.read_text(encoding="utf-8"))
@@ -247,6 +314,8 @@ def main():
                 got = decode_mini_beacon(raw, device_key)
             elif kind == "full_packet":
                 got = decode_full_packet(raw, device_key, pub_x509)
+            elif kind == "sighting_record":
+                got = decode_sighting_record(raw, pub_x509)
             else:
                 raise SpecError(f"Unknown kind: {kind}")
 
