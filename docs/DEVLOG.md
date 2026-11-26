@@ -128,3 +128,10 @@ Saat damgasız sıra numarasıyla her küçük adımın sonucu, karşılaşılan
 - **Hedef:** `docs/PROTOCOL_V1_1.md` sözleşmesi; Tam Pakette `device_id` (8 B), `sealed_key_id` (1 B), isteğe bağlı TLV (`0x01..0x04`, bilinmeyen atlama / bozuk reddi), 200 B tavanı, `createdEpochSecHint` (İPUCU); Mini-Beacon'da `urgency` kaldırılıp `people_count` (4 bit) + `pil` (4 bit %6 adım) + `accuracy_log` (1 B, 1 m–10 km) eklenmesi (20 B yük / 27 B ≤ 31 B); kaba ızgara `0.001°` (~110 m); `AesGcmLocationSealer`'ın yalnızca test kaynak setine taşınması + `verifyNoTestCryptoInRelease` görevi; 500x ECDSA stres testi; `:protocol` JaCoCo entegrasyonu.
 - **Sonuç:** GEÇTİ (`:protocol:test`, `:protocol:jacocoTestReport`, `:app:verifyNoTestCryptoInRelease`, `assembleStandardDebug`, `assembleNflTestDebug`, `testStandardDebugUnitTest`, `lintStandardDebug` -> `BUILD SUCCESSFUL`).
 - **Karar:** `AesGcmLocationSealer` tamamen `protocol/src/test/kotlin` altına taşındığı için üretim/release kodunda referans edilmesi derleme zamanında imkânsızdır; ayrıca `verifyNoTestCryptoInRelease` Gradle göreviyle ikinci katman koruma sağlanmıştır.
+
+---
+
+## Adım 12 — Düzeltme Turu 1 / Modül 6 GATT İş Parçacığı Yarışı Düzeltmesi
+- **Hedef:** Binder thread GATT callback'leri ile ana thread `Handler` zaman aşımı arasındaki yarış koşulunu Android'den bağımsız, tek seri yürütücü üzerinde çalışan `GattBenchmarkCoordinator` sınıfına çıkarıp `attemptToken` ile çift bitirmeyi önlemek ve yarış senaryolarını birim testle kanıtlamak.
+- **Sonuç:** GEÇTİ (`GattBenchmarkCoordinatorTest` 4 test geçti — 50 tekrarlı çok-threadli timeout+callback yarışı dahil; `assembleStandardDebug`, `assembleNflTestDebug`, `lintStandardDebug` -> `BUILD SUCCESSFUL`).
+- **Karşılaşılan Sorun:** `GattSpikeTester` içinde `connector` ile `coordinator` karşılıklı referansı Kotlin tür çıkarımında döngü hatası verdi; açık tür (`: GattBenchmarkCoordinator`) verilerek çözüldü.

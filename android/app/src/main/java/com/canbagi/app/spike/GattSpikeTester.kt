@@ -36,32 +36,161 @@ data class GattSpikeStatus(
 )
 
 /**
- * Modül 6: GATT Sunucu (sentetik <=160B Tam Paket servisi) ve İstemci (N deneme,
+ * Modül 6: GATT Sunucu (sentetik <=200B Tam Paket v1.1) ve İstemci (N deneme,
  * autoConnect=false, üstel geri çekilme, hata 133 / status 8 sayacı).
- * ADR-003 gereği doğrudan yerel Android BluetoothGatt / BluetoothGattServer kullanır.
+ *
+ * Düzeltme Turu 1 (Madde 3): Tüm durum geçişleri ana thread Handler seri yürütücüsüne
+ * bağlı [GattBenchmarkCoordinator] üzerinden tek-thread güvenliğiyle yönetilir.
  */
 class GattSpikeTester(
     private val context: Context,
     private val onStatusChanged: (GattSpikeStatus) -> Unit
 ) {
-    private val handler = Handler(Looper.getMainLooper())
-    private val statsTracker = GattStatsTracker()
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var status = GattSpikeStatus()
 
     private var gattServer: BluetoothGattServer? = null
     private var activeGatt: BluetoothGatt? = null
     private var scanCallback: ScanCallback? = null
-
     private var targetDevice: BluetoothDevice? = null
-    private var remainingTrials = 0
-    private var currentAttempt = 0
-    private var consecutiveFailures = 0
-    private var attemptStartElapsedMs = 0L
-    private var attemptTimeoutRunnable: Runnable? = null
 
     private val syntheticTestKey = ByteArray(32) { (0xC0 + it).toByte() }
     private val syntheticMessageId = ByteArray(16) { (0x30 + it).toByte() }
     private val syntheticSigner = JvmEcdsaP256Signer()
+
+    private val scheduler = object : GattSerialScheduler {
+        override fun post(task: Runnable) {
+            mainHandler.post(task)
+        }
+
+        override fun postDelayed(delayMs: Long, task: Runnable): Cancellable {
+            mainHandler.postDelayed(task, delayMs)
+            return Cancellable { mainHandler.removeCallbacks(task) }
+        }
+    }
+
+    private val connector = object : GattAttemptConnector {
+        @SuppressLint("MissingPermission")
+        override fun startAttempt(attemptToken: Int) {
+            val device = targetDevice
+            if (device == null) {
+                coordinator.onAttemptFailed(attemptToken, BluetoothGatt.GATT_FAILURE)
+                return
+            }
+            val gattCallback = object : BluetoothGattCallback() {
+                override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
+                    if (status != BluetoothGatt.GATT_SUCCESS) {
+                        coordinator.onAttemptFailed(attemptToken, status)
+                        return
+                    }
+                    if (newState == BluetoothProfile.STATE_CONNECTED) {
+                        gatt.requestMtu(247)
+                    } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                        coordinator.onAttemptFailed(attemptToken, GattStatsTracker.STATUS_CONN_TIMEOUT_8)
+                    }
+                }
+
+                override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
+                    gatt.discoverServices()
+                }
+
+                override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
+                    if (status != BluetoothGatt.GATT_SUCCESS) {
+                        coordinator.onAttemptFailed(attemptToken, status)
+                        return
+                    }
+                    val ch = gatt.getService(SpikeConfig.TEST_SERVICE_UUID)
+                        ?.getCharacteristic(SpikeConfig.TEST_FULL_PACKET_CHAR_UUID)
+                    if (ch == null) {
+                        coordinator.onAttemptFailed(attemptToken, BluetoothGatt.GATT_FAILURE)
+                        return
+                    }
+                    gatt.readCharacteristic(ch)
+                }
+
+                override fun onCharacteristicRead(
+                    gatt: BluetoothGatt,
+                    characteristic: BluetoothGattCharacteristic,
+                    value: ByteArray,
+                    status: Int
+                ) {
+                    handleReadBytes(attemptToken, value, status)
+                }
+
+                @Deprecated("Deprecated in API 33")
+                override fun onCharacteristicRead(
+                    gatt: BluetoothGatt,
+                    characteristic: BluetoothGattCharacteristic,
+                    status: Int
+                ) {
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                        @Suppress("DEPRECATION")
+                        handleReadBytes(attemptToken, characteristic.value ?: ByteArray(0), status)
+                    }
+                }
+            }
+
+            // R-01: autoConnect=false ve TRANSPORT_LE zorunlu
+            activeGatt = device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
+        }
+
+        @SuppressLint("MissingPermission")
+        override fun closeCurrent() {
+            val gatt = activeGatt ?: return
+            activeGatt = null
+            runCatching { gatt.disconnect() }
+            runCatching { gatt.close() }
+        }
+    }
+
+    private val coordinatorListener = object : GattBenchmarkListener {
+        override fun onAttemptStarted(attemptIndex: Int) {
+            updateStatus { copy(isClientRunning = true, lastEvent = "Deneme #$attemptIndex bağlanıyor...") }
+        }
+
+        override fun onAttemptFinished(outcome: GattTrialOutcome, snapshot: GattStatsSnapshot) {
+            Log.i(
+                SpikeConfig.LOG_TAG,
+                "MODULE6_TRIAL #${outcome.attemptIndex} ok=${outcome.success} " +
+                    "status=${outcome.gattStatus} ms=${outcome.durationMs} bytes=${outcome.payloadBytes}"
+            )
+            updateStatus {
+                copy(
+                    stats = snapshot,
+                    lastEvent = "Deneme #${outcome.attemptIndex}: " +
+                        if (outcome.success) "OK (${outcome.durationMs}ms, ${outcome.payloadBytes}B)"
+                        else "HATA (${outcome.gattStatus})"
+                )
+            }
+        }
+
+        override fun onBenchmarkCompleted(snapshot: GattStatsSnapshot) {
+            Log.i(
+                SpikeConfig.LOG_TAG,
+                "MODULE6_DONE total=${snapshot.totalAttempts} ok=${snapshot.successCount} (${snapshot.successPercent}%) " +
+                    "err133=${snapshot.err133Count} status8=${snapshot.status8Count} avgMs=${snapshot.avgSuccessMs}"
+            )
+            updateStatus {
+                copy(
+                    isClientRunning = false,
+                    stats = snapshot,
+                    lastEvent = "Tamamlandı: %${snapshot.successPercent} başarı, 133=${snapshot.err133Count}, st8=${snapshot.status8Count}, ort=${snapshot.avgSuccessMs}ms"
+                )
+            }
+        }
+
+        override fun onBenchmarkStopped(snapshot: GattStatsSnapshot) {
+            updateStatus { copy(isClientRunning = false, stats = snapshot, lastEvent = "GATT istemci testi durduruldu") }
+        }
+    }
+
+    private val coordinator: GattBenchmarkCoordinator = GattBenchmarkCoordinator(
+        scheduler = scheduler,
+        connector = connector,
+        listener = coordinatorListener,
+        elapsedMsProvider = { SystemClock.elapsedRealtime() },
+        attemptTimeoutMs = ATTEMPT_TIMEOUT_MS
+    )
 
     private fun buildSyntheticFullPacketBytes(): ByteArray {
         val kisaId = KisaIdDeriver.derive(syntheticTestKey, syntheticMessageId)
@@ -162,10 +291,6 @@ class GattSpikeTester(
         }
 
         stopClientBenchmark()
-        statsTracker.reset()
-        remainingTrials = trials
-        currentAttempt = 0
-        consecutiveFailures = 0
         targetDevice = null
 
         val filter = ScanFilter.Builder()
@@ -177,16 +302,20 @@ class GattSpikeTester(
 
         val cb = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
-                if (targetDevice != null) return
-                targetDevice = result.device
-                stopDiscoveryScan()
-                Log.i(SpikeConfig.LOG_TAG, "MODULE6_TARGET_FOUND rssi=${result.rssi}")
-                runNextTrial()
+                mainHandler.post {
+                    if (targetDevice != null) return@post
+                    targetDevice = result.device
+                    stopDiscoveryScan()
+                    Log.i(SpikeConfig.LOG_TAG, "MODULE6_TARGET_FOUND rssi=${result.rssi}")
+                    coordinator.start(trials)
+                }
             }
 
             override fun onScanFailed(errorCode: Int) {
-                Log.w(SpikeConfig.LOG_TAG, "MODULE6_DISCOVERY_FAIL code=$errorCode")
-                updateStatus { copy(isClientRunning = false, lastEvent = "Hedef tarama hatası: $errorCode") }
+                mainHandler.post {
+                    Log.w(SpikeConfig.LOG_TAG, "MODULE6_DISCOVERY_FAIL code=$errorCode")
+                    updateStatus { copy(isClientRunning = false, lastEvent = "Hedef tarama hatası: $errorCode") }
+                }
             }
         }
         scanCallback = cb
@@ -196,7 +325,7 @@ class GattSpikeTester(
             updateStatus {
                 copy(
                     isClientRunning = true,
-                    stats = statsTracker.snapshot(),
+                    stats = GattStatsSnapshot(0, 0, 0, 0, 0, 0, 0),
                     lastEvent = "GATT hedefi aranıyor ($trials deneme)..."
                 )
             }
@@ -207,140 +336,21 @@ class GattSpikeTester(
 
     @SuppressLint("MissingPermission")
     fun stopClientBenchmark() {
-        remainingTrials = 0
         stopDiscoveryScan()
-        clearAttemptTimeout()
-        closeActiveGatt()
-        updateStatus { copy(isClientRunning = false, stats = statsTracker.snapshot(), lastEvent = "GATT istemci testi durduruldu") }
+        coordinator.stop()
     }
 
-    @SuppressLint("MissingPermission")
-    private fun runNextTrial() {
-        val device = targetDevice
-        if (device == null || remainingTrials <= 0) {
-            val snap = statsTracker.snapshot()
-            Log.i(
-                SpikeConfig.LOG_TAG,
-                "MODULE6_DONE total=${snap.totalAttempts} ok=${snap.successCount} (${snap.successPercent}%) " +
-                    "err133=${snap.err133Count} status8=${snap.status8Count} avgMs=${snap.avgSuccessMs}"
-            )
-            updateStatus {
-                copy(
-                    isClientRunning = false,
-                    stats = snap,
-                    lastEvent = "Tamamlandı: %${snap.successPercent} başarı, 133=${snap.err133Count}, st8=${snap.status8Count}, ort=${snap.avgSuccessMs}ms"
-                )
-            }
-            return
-        }
-
-        currentAttempt++
-        remainingTrials--
-        attemptStartElapsedMs = SystemClock.elapsedRealtime()
-        closeActiveGatt()
-
-        val timeoutTask = Runnable {
-            finishAttempt(success = false, statusCode = GattStatsTracker.STATUS_APP_TIMEOUT, payloadBytes = 0)
-        }
-        attemptTimeoutRunnable = timeoutTask
-        handler.postDelayed(timeoutTask, ATTEMPT_TIMEOUT_MS)
-
-        val gattCallback = object : BluetoothGattCallback() {
-            override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
-                if (status != BluetoothGatt.GATT_SUCCESS) {
-                    finishAttempt(success = false, statusCode = status, payloadBytes = 0)
-                    return
-                }
-                if (newState == BluetoothProfile.STATE_CONNECTED) {
-                    gatt.requestMtu(247)
-                }
-            }
-
-            override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
-                gatt.discoverServices()
-            }
-
-            override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
-                if (status != BluetoothGatt.GATT_SUCCESS) {
-                    finishAttempt(success = false, statusCode = status, payloadBytes = 0)
-                    return
-                }
-                val ch = gatt.getService(SpikeConfig.TEST_SERVICE_UUID)
-                    ?.getCharacteristic(SpikeConfig.TEST_FULL_PACKET_CHAR_UUID)
-                if (ch == null) {
-                    finishAttempt(success = false, statusCode = BluetoothGatt.GATT_FAILURE, payloadBytes = 0)
-                    return
-                }
-                gatt.readCharacteristic(ch)
-            }
-
-            override fun onCharacteristicRead(
-                gatt: BluetoothGatt,
-                characteristic: BluetoothGattCharacteristic,
-                value: ByteArray,
-                status: Int
-            ) {
-                handleReadBytes(value, status)
-            }
-
-            @Deprecated("Deprecated in API 33")
-            override fun onCharacteristicRead(
-                gatt: BluetoothGatt,
-                characteristic: BluetoothGattCharacteristic,
-                status: Int
-            ) {
-                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-                    @Suppress("DEPRECATION")
-                    handleReadBytes(characteristic.value ?: ByteArray(0), status)
-                }
-            }
-        }
-
-        // R-01: autoConnect=false ve TRANSPORT_LE zorunlu
-        activeGatt = device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
-        updateStatus { copy(lastEvent = "Deneme #$currentAttempt bağlanıyor...") }
-    }
-
-    private fun handleReadBytes(bytes: ByteArray, statusCode: Int) {
+    private fun handleReadBytes(attemptToken: Int, bytes: ByteArray, statusCode: Int) {
         if (statusCode != BluetoothGatt.GATT_SUCCESS) {
-            finishAttempt(success = false, statusCode = statusCode, payloadBytes = 0)
+            coordinator.onAttemptFailed(attemptToken, statusCode)
             return
         }
         val decoded = runCatching { FullPacketCodec.decode(bytes) }.getOrNull()
-        val ok = decoded != null && decoded.isTest
-        finishAttempt(success = ok, statusCode = if (ok) BluetoothGatt.GATT_SUCCESS else BluetoothGatt.GATT_FAILURE, payloadBytes = bytes.size)
-    }
-
-    private fun finishAttempt(success: Boolean, statusCode: Int, payloadBytes: Int) {
-        if (attemptTimeoutRunnable == null) return // zaten sonlandırıldı
-        clearAttemptTimeout()
-        closeActiveGatt()
-
-        val durationMs = (SystemClock.elapsedRealtime() - attemptStartElapsedMs).coerceAtLeast(0L)
-        statsTracker.record(
-            GattTrialOutcome(
-                attemptIndex = currentAttempt,
-                success = success,
-                gattStatus = statusCode,
-                durationMs = durationMs,
-                payloadBytes = payloadBytes
-            )
-        )
-        consecutiveFailures = if (success) 0 else consecutiveFailures + 1
-        val snap = statsTracker.snapshot()
-        Log.i(
-            SpikeConfig.LOG_TAG,
-            "MODULE6_TRIAL #$currentAttempt ok=$success status=$statusCode ms=$durationMs bytes=$payloadBytes"
-        )
-        updateStatus {
-            copy(
-                stats = snap,
-                lastEvent = "Deneme #$currentAttempt: ${if (success) "OK (${durationMs}ms, ${payloadBytes}B)" else "HATA ($statusCode)"}"
-            )
+        if (decoded != null && decoded.isTest) {
+            coordinator.onAttemptSucceeded(attemptToken, bytes.size)
+        } else {
+            coordinator.onAttemptFailed(attemptToken, BluetoothGatt.GATT_FAILURE)
         }
-
-        val delayMs = GattStatsTracker.backoffDelayMs(consecutiveFailures)
-        handler.postDelayed({ runNextTrial() }, delayMs)
     }
 
     @SuppressLint("MissingPermission")
@@ -349,19 +359,6 @@ class GattSpikeTester(
         scanCallback = null
         val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
         runCatching { btManager?.adapter?.bluetoothLeScanner?.stopScan(cb) }
-    }
-
-    @SuppressLint("MissingPermission")
-    private fun closeActiveGatt() {
-        val gatt = activeGatt ?: return
-        activeGatt = null
-        runCatching { gatt.disconnect() }
-        runCatching { gatt.close() }
-    }
-
-    private fun clearAttemptTimeout() {
-        attemptTimeoutRunnable?.let { handler.removeCallbacks(it) }
-        attemptTimeoutRunnable = null
     }
 
     fun release() {
