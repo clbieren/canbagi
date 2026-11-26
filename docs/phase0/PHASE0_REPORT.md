@@ -13,7 +13,7 @@
 - **Durum:** DERLENDİ+TEST GEÇTİ (`standard` + `nflTest`, 3 birim test geçti, lint 0 hata), CİHAZDA TEST EDİLMEDİ.
 
 ### Modül 2 — Legacy Advertising (≤31 B), Scan Response ve `neverForLocation` Karşılaştırması
-- **Durum:** HENÜZ KODLANMADI.
+- **Durum:** KODLANDI + DERLENDİ + BİRİM TEST GEÇTİ, CİHAZDA TEST EDİLMEDİ. Test kılavuzu: [MANUAL_TESTS_MODULE2.md](MANUAL_TESTS_MODULE2.md).
 
 ### Modül 3 — Extended Advertising ve Coded PHY (LE Long Range)
 - **Durum:** HENÜZ KODLANMADI.

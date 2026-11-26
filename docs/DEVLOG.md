@@ -33,3 +33,15 @@ Saat damgasız sıra numarasıyla her küçük adımın sonucu, karşılaşılan
   - Yasak kontrolü: Kendi kripto yok (standart JCA `HmacSHA256`, `SHA256withECDSA`, `AES/GCM/NoPadding`), JSON ile BLE yok, koordinat loglama yok.
   - Sınır kanıtı: 26B, 31B, 32B, 119B, 160B, 161B, `seq=0/255/256`, `age=0/65535/65536`, `lat/lon ±90/±180` ve taşmaları birim testle kanıtlandı.
   - Denetim notu: `docs/phase0/AUDIT_PROTOCOL.md` yazıldı.
+
+---
+
+## Adım 3 — Faz 0 Modül 2 (Legacy Advertising, Scan Response, `ScanRecord` Ayrıştırıcı)
+- **Hedef:** 19B Mini-Beacon Legacy yayını + Scan Response + ham `ScanRecord.bytes` AD ayrıştırıcı (3B `Flags` ve aktif bayt tespiti) + `standard`/`nflTest` karşılaştırma taraması.
+- **Sonuç:** GEÇTİ (`:protocol:test`, `:app:testStandardDebugUnitTest`, `assembleStandardDebug`, `assembleNflTestDebug`, `lintStandardDebug` -> `BUILD SUCCESSFUL`).
+- **Karşılaşılan Sorunlar ve Kararlar:** Sentetik Faz 0 test anahtarı ve `location=null` kullanılarak hiçbir gerçek koordinat veya kişisel veri üretilmedi; Company ID ve Service UUID `SpikeConfig` üzerinden okundu.
+- **Kendini Denetim:**
+  - Rapor/ADR uyumu: ADR-003 (yerel BLE API), ADR-006 (`standard` vs `nflTest`), ADR-007 (`BuildConfig`), R-03/R-04 ile uyumlu.
+  - Yasak kontrolü: Temiz.
+  - Cihaz durumu: **KODLANDI + DERLENDİ + BİRİM TEST GEÇTİ, CİHAZDA TEST EDİLMEDİ**.
+  - Denetim notu & test kılavuzu: `docs/phase0/AUDIT_MODULE2.md`, `docs/phase0/MANUAL_TESTS_MODULE2.md`.
