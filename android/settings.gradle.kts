@@ -22,3 +22,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "canbagi-android"
 include(":app")
+include(":protocol")

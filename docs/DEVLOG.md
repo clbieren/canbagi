@@ -19,3 +19,17 @@ Saat damgasız sıra numarasıyla her küçük adımın sonucu, karşılaşılan
   - Yasak kontrolü: `ACTION_CALL`, `CALL_PHONE`, koordinat loglama veya kişisel veri yok (`neverForLocation` yalnızca `nflTest` varyantında).
   - Sınır/cihaz durumu: Modül 1 **DERLENDİ+TEST GEÇTİ, CİHAZDA TEST EDİLMEDİ**.
   - Uyarılar: Yalnızca Gradle 9.0 deprecation notu var; lint hata sayısı 0.
+
+---
+
+## Adım 2 — Faz 1 Saf Kotlin Protokol Modülü (`:protocol`)
+- **Hedef:** Android'den bağımsız `:protocol` Gradle modülü; Mini-Beacon (19B yük / Flags dahil 26B <= 31B), Tam Paket (<= 160B), `kisa_id = HMAC-SHA256(k_cihaz, message_id)[0..3]`, `(kisa_id, seq)` geçici anahtarı, `age_min` + mod-256 `seq` taşması, HMAC-SHA256 etiket, ECDSA P-256 imza arayüzü + JVM test imzalayıcısı, `LOCATION_PRIVACY_MODE` ve sınır/saldırı testleri.
+- **Sonuç:** GEÇTİ (`:protocol:test` 15 test geçti, `:app:testStandardDebugUnitTest` 3 test geçti, `assembleStandardDebug`, `assembleNflTestDebug`, `lintStandardDebug` -> `BUILD SUCCESSFUL`).
+- **Karşılaşılan Sorunlar ve Kararlar:**
+  - Mini-Beacon'ı R-03'teki `Flags dahil <= 26 B` hedefine sığdırmak için koordinatlar signed int24 (`1e-4` derece ≈ 11m), pil %5 adımlı 5-bit, HMAC etiketi 4B seçildi -> 19B yük + 7B çerçeve = 26B.
+  - ECDSA P-256 imzaları Android API 26+ ve JVM arasında sabit boyut (64B R||S) koruması için DER <-> P1363 dönüştürücüsüyle normalize edildi.
+- **Kendini Denetim:**
+  - Rapor/ADR uyumu: ADR-004 (`kisa_id`, `(kisa_id, seq)`, `age`), ADR-005 (`LOCATION_PRIVACY_MODE`), R-03 (`<= 26 B` / `<= 31 B`) ile birebir uyumlu.
+  - Yasak kontrolü: Kendi kripto yok (standart JCA `HmacSHA256`, `SHA256withECDSA`, `AES/GCM/NoPadding`), JSON ile BLE yok, koordinat loglama yok.
+  - Sınır kanıtı: 26B, 31B, 32B, 119B, 160B, 161B, `seq=0/255/256`, `age=0/65535/65536`, `lat/lon ±90/±180` ve taşmaları birim testle kanıtlandı.
+  - Denetim notu: `docs/phase0/AUDIT_PROTOCOL.md` yazıldı.
