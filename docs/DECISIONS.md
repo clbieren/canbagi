@@ -65,3 +65,8 @@ Her önemli teknik karar burada kısa ADR formatında belgelenir.
 - **Durum:** Kabul edildi (Kapanış A1)
 - **Karar:** Mini-Beacon 4-bit pil alanı `0..14` aralığında **`%7` adım** (`round(pct / 7.0).coerceIn(0, 14)` -> `%0..%98`, hata payı `±3,5` puan), `15` = bilinmiyor olarak güncellendi. Protokol sürümü (`version = 1`) yükseltilmedi.
 - **Gerekçe:** Önceki `%6` adım `0..14` aralığında yalnızca `%0..%84` değerlerini temsil edebiliyor, `%85..%100` aralığını `%84`'e yığıyordu. Protokol henüz hiçbir fiziksel cihaza veya sunucuya dağıtılmadığı için sürüm yükseltmeye gerek yoktur.
+
+## ADR-012: Çalışma Zamanı BLE Yayın Stratejisi Seçimi (Donanım Yeteneğine Göre)
+- **Durum:** Kabul edildi (Faz 2 B2 — Faz 0 gerçek cihaz matrisi sonuçlarına göre güncellenebilir)
+- **Karar:** Yayın stratejisi çalışma zamanında (`AdvertisingStrategySelector`) cihazın donanım yeteneklerine ve yapılandırma sırasına göre seçilir: Legacy 1M Mini-Beacon her zaman temel katmandır; cihaz destekliyorsa ek olarak Extended Coded PHY veya Extended LE 1M Tam Paket katmanı etkinleştirilir.
+- **Gerekçe:** Giriş/eski cihazlarla uyumluluğu korurken BLE 5.0/Long Range donanımlı cihazlardan yararlanmak; Faz 0 Modül 2–3 gerçek cihaz ölçümlerinde OEM sorunları görülürse yalnızca yapılandırma sırası güncellenir.

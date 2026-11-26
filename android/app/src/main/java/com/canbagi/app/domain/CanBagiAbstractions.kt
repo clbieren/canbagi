@@ -1,0 +1,152 @@
+package com.canbagi.app.domain
+
+import com.canbagi.core.MessageStore
+import com.canbagi.protocol.BlePhyType
+import com.canbagi.protocol.GeoPoint
+import com.canbagi.protocol.PacketSigner
+
+/**
+ * Faz 2 B2: Android'den soyutlanmış çekirdek arayüzleri.
+ * Gerçek Android uygulamaları ve birim test sahteleri (Fake) aynı sözleşmeyi uygular.
+ */
+enum class AdvertisingTransportMode {
+    LEGACY_1M_ONLY,
+    LEGACY_PLUS_EXTENDED_1M,
+    LEGACY_PLUS_EXTENDED_CODED
+}
+
+data class BleHardwareProfile(
+    val multiAdvSupported: Boolean,
+    val extendedAdvSupported: Boolean,
+    val codedPhySupported: Boolean,
+    val maxAdvDataLen: Int
+)
+
+/**
+ * Yapılandırma tabanlı çalışma zamanı yayın stratejisi seçici (bkz. ADR-012).
+ * Faz 0 gerçek cihaz sonuçlarına göre [preferredOrder] değiştirilebilir.
+ */
+data class AdvertisingStrategyConfig(
+    val preferredOrder: List<AdvertisingTransportMode> = listOf(
+        AdvertisingTransportMode.LEGACY_PLUS_EXTENDED_CODED,
+        AdvertisingTransportMode.LEGACY_PLUS_EXTENDED_1M,
+        AdvertisingTransportMode.LEGACY_1M_ONLY
+    ),
+    val minExtendedPayloadBytes: Int = 204 // 4B AD/CompanyID + 200B max FullPacket
+)
+
+object AdvertisingStrategySelector {
+    fun select(
+        hardware: BleHardwareProfile,
+        config: AdvertisingStrategyConfig = AdvertisingStrategyConfig()
+    ): AdvertisingTransportMode {
+        for (mode in config.preferredOrder) {
+            val supported = when (mode) {
+                AdvertisingTransportMode.LEGACY_PLUS_EXTENDED_CODED ->
+                    hardware.extendedAdvSupported && hardware.codedPhySupported &&
+                        hardware.maxAdvDataLen >= config.minExtendedPayloadBytes
+                AdvertisingTransportMode.LEGACY_PLUS_EXTENDED_1M ->
+                    hardware.extendedAdvSupported &&
+                        hardware.maxAdvDataLen >= config.minExtendedPayloadBytes
+                AdvertisingTransportMode.LEGACY_1M_ONLY -> true
+            }
+            if (supported) return mode
+        }
+        return AdvertisingTransportMode.LEGACY_1M_ONLY
+    }
+}
+
+interface BleAdvertiser {
+    fun startAdvertising(
+        miniBeaconBytes: ByteArray,
+        fullPacketBytes: ByteArray?,
+        intervalMs: Long,
+        mode: AdvertisingTransportMode
+    ): Boolean
+
+    fun stopAdvertising()
+    fun isAdvertising(): Boolean
+}
+
+data class ScannedBleFrame(
+    val deviceAddressHash: String, // MAC ham olarak iş mantığına verilmez
+    val rssiDbm: Int,
+    val phy: BlePhyType,
+    val manufacturerData: ByteArray,
+    val hasGattServiceHint: Boolean
+) {
+    override fun equals(other: Any?): Boolean =
+        this === other || (other is ScannedBleFrame && deviceAddressHash == other.deviceAddressHash &&
+            rssiDbm == other.rssiDbm && phy == other.phy &&
+            manufacturerData.contentEquals(other.manufacturerData) &&
+            hasGattServiceHint == other.hasGattServiceHint)
+
+    override fun hashCode(): Int = 31 * deviceAddressHash.hashCode() + manufacturerData.contentHashCode()
+}
+
+interface BleScanner {
+    fun startScanning(dutyCyclePercent: Int, onFrame: (ScannedBleFrame) -> Unit): Boolean
+    fun stopScanning()
+    fun isScanning(): Boolean
+}
+
+interface GattServerTransport {
+    fun startServer(fullPacketProvider: () -> ByteArray?): Boolean
+    fun stopServer()
+    fun isRunning(): Boolean
+}
+
+interface GattClientTransport {
+    fun fetchFullPacket(
+        deviceHandle: String,
+        timeoutMs: Long,
+        onResult: (Result<ByteArray>) -> Unit
+    )
+
+    fun cancelAll()
+}
+
+interface LocalStore : MessageStore {
+    fun saveSighting(sightingId: String, canonicalBytes: ByteArray, createdMs: Long)
+    fun pendingSightingIds(): List<String>
+    fun recordServerAck(itemKey: String, ackedAtMs: Long)
+    fun isAcked(itemKey: String): Boolean
+}
+
+interface SignerProvider {
+    fun getSigner(): PacketSigner
+}
+
+data class LocationSnapshot(
+    val point: GeoPoint,
+    val accuracyMeters: Int?,
+    val fixAgeSeconds: Int?
+)
+
+interface LocationSource {
+    fun lastKnownLocation(): LocationSnapshot?
+}
+
+interface Clock {
+    fun monotonicMs(): Long
+    fun epochSecondsHint(): Long
+}
+
+interface ConnectivityMonitor {
+    fun isInternetAvailable(): Boolean
+    fun observeConnectivity(onChanged: (Boolean) -> Unit): () -> Unit
+}
+
+/**
+ * Faz 3'te gerçek sunucu REST istemcisiyle değiştirilecek sahte/soyut yükleme arayüzü.
+ */
+interface UploadApi {
+    fun uploadRecord(itemKey: String, payloadBytes: ByteArray): Boolean
+}
+
+/**
+ * 112 arayüz açıcı (ADR-002): Yalnızca ACTION_DIAL kullanır; otomatik arama YOKTUR.
+ */
+interface EmergencyDialer {
+    fun open112Dialer(): Boolean
+}
