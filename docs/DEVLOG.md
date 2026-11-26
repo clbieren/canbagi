@@ -135,3 +135,10 @@ Saat damgasız sıra numarasıyla her küçük adımın sonucu, karşılaşılan
 - **Hedef:** Binder thread GATT callback'leri ile ana thread `Handler` zaman aşımı arasındaki yarış koşulunu Android'den bağımsız, tek seri yürütücü üzerinde çalışan `GattBenchmarkCoordinator` sınıfına çıkarıp `attemptToken` ile çift bitirmeyi önlemek ve yarış senaryolarını birim testle kanıtlamak.
 - **Sonuç:** GEÇTİ (`GattBenchmarkCoordinatorTest` 4 test geçti — 50 tekrarlı çok-threadli timeout+callback yarışı dahil; `assembleStandardDebug`, `assembleNflTestDebug`, `lintStandardDebug` -> `BUILD SUCCESSFUL`).
 - **Karşılaşılan Sorun:** `GattSpikeTester` içinde `connector` ile `coordinator` karşılıklı referansı Kotlin tür çıkarımında döngü hatası verdi; açık tür (`: GattBenchmarkCoordinator`) verilerek çözüldü.
+
+---
+
+## Adım 13 — Düzeltme Turu 1 / Mutasyon Testleri, Dürüst Denetim, Test Envanteri ve Rapor
+- **Hedef:** 4 kasıtlı protokol mutasyonu + 1 release sealer ihlali testi, `AUDIT_PROTOCOL.md` yeniden yazımı, `TEST_INVENTORY.md`, tam temiz derleme/test/JaCoCo/lint doğrulaması ve `docs/CORRECTION_REPORT_1.md`.
+- **Sonuç:** GEÇTİ (`BUILD SUCCESSFUL`, **35 / 35** birim test geçti [eski 28 -> +7], JaCoCo `:protocol` satır `%79.79` / dal `%58.33`, 5/5 mutasyon yakalandı ve geri alındı, lint 0 hata).
+- **Düzeltilen Eski Hata:** İlk rapordaki hatalı "Rapora uyum: UYUMLU" tablosu yerine her satırı kanıtlı ve sapmaları (`ADR-008`, `ADR-009`, `ADR-010`, `ADR-005`) açıkça işaretleyen yeni `AUDIT_PROTOCOL.md` yazıldı.
