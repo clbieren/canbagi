@@ -57,3 +57,15 @@ Saat damgasız sıra numarasıyla her küçük adımın sonucu, karşılaşılan
   - Yasak kontrolü: Temiz.
   - Cihaz durumu: **KODLANDI + DERLENDİ + BİRİM TEST GEÇTİ, CİHAZDA TEST EDİLMEDİ**.
   - Denetim notu & test kılavuzu: `docs/phase0/AUDIT_MODULE3.md`, `docs/phase0/MANUAL_TESTS_MODULE3.md`.
+
+---
+
+## Adım 5 — Faz 0 Modül 4 (Foreground Service `connectedDevice` ve Ekran Kapalı Süreklilik)
+- **Hedef:** `foregroundServiceType="connectedDevice"` ile ekran kapalı BLE yayın/tarama sürekliliği ve nabız/gecikme izleme servisi.
+- **Sonuç:** GEÇTİ (`:protocol:test`, `:app:testStandardDebugUnitTest`, `assembleStandardDebug`, `assembleNflTestDebug`, `lintStandardDebug` -> `BUILD SUCCESSFUL`).
+- **Karşılaşılan Sorunlar ve Kararlar:** Android 14+ (API 34+) zorunluluğu için `FOREGROUND_SERVICE_CONNECTED_DEVICE` izni ve API 29+ `ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE` çağrısı eklendi; OEM Doze ertelemelerini sayısallaştırmak için `FgsUptimeTracker` yazıldı.
+- **Kendini Denetim:**
+  - Rapor/ADR uyumu: R-02 (OEM FGS öldürme), R-08 (Android 14+ FGS kısıtları) ile uyumlu.
+  - Yasak kontrolü: Temiz.
+  - Cihaz durumu: **KODLANDI + DERLENDİ + BİRİM TEST GEÇTİ, CİHAZDA TEST EDİLMEDİ**.
+  - Denetim notu & test kılavuzu: `docs/phase0/AUDIT_MODULE4.md`, `docs/phase0/MANUAL_TESTS_MODULE4.md`.

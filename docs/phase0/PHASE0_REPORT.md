@@ -19,7 +19,7 @@
 - **Durum:** KODLANDI + DERLENDİ + BİRİM TEST GEÇTİ, CİHAZDA TEST EDİLMEDİ. Test kılavuzu: [MANUAL_TESTS_MODULE3.md](MANUAL_TESTS_MODULE3.md).
 
 ### Modül 4 — Foreground Service (`connectedDevice`) ve Ekran Kapalı Süreklilik
-- **Durum:** HENÜZ KODLANMADI.
+- **Durum:** KODLANDI + DERLENDİ + BİRİM TEST GEÇTİ, CİHAZDA TEST EDİLMEDİ. Test kılavuzu: [MANUAL_TESTS_MODULE4.md](MANUAL_TESTS_MODULE4.md).
 
 ### Modül 5 — `PendingIntent` Tabanlı Filtreli Arka Plan Taraması
 - **Durum:** HENÜZ KODLANMADI.
