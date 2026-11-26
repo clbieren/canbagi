@@ -69,3 +69,17 @@ Saat damgasız sıra numarasıyla her küçük adımın sonucu, karşılaşılan
   - Yasak kontrolü: Temiz.
   - Cihaz durumu: **KODLANDI + DERLENDİ + BİRİM TEST GEÇTİ, CİHAZDA TEST EDİLMEDİ**.
   - Denetim notu & test kılavuzu: `docs/phase0/AUDIT_MODULE4.md`, `docs/phase0/MANUAL_TESTS_MODULE4.md`.
+
+---
+
+## Adım 6 — Faz 0 Modül 5 (`PendingIntent` Tabanlı Filtreli Arka Plan Taraması)
+- **Hedef:** Donanım filtreli `PendingIntent` arka plan taraması (`PendingScanReceiver`, `PendingIntentScanManager`) ve son uygulamalardan kaydırma / `adb shell am kill` ölçüm kılavuzu.
+- **Sonuç:** GEÇTİ (`:protocol:test`, `:app:testStandardDebugUnitTest`, `assembleStandardDebug`, `assembleNflTestDebug`, `lintStandardDebug` -> `BUILD SUCCESSFUL`).
+- **Karşılaşılan Sorunlar ve Kararlar:**
+  - Android 14+ güvenlik kuralına uyum için explicit component `Intent` + `FLAG_MUTABLE` kullanıldı; `PendingScanReceiver` `exported=false` yapıldı.
+  - Adım 5'te yanlışlıkla izlenen `android/.kotlin/errors/` log dosyası git indeksinden çıkarıldı ve `**/.kotlin/` `.gitignore`'a eklendi.
+- **Kendini Denetim:**
+  - Rapor/ADR uyumu: R-06 (PendingIntent OEM kısıtları, Force stop ayrımı), ADR-003, ADR-007 ile uyumlu.
+  - Yasak kontrolü: Temiz.
+  - Cihaz durumu: **KODLANDI + DERLENDİ + BİRİM TEST GEÇTİ, CİHAZDA TEST EDİLMEDİ**.
+  - Denetim notu & test kılavuzu: `docs/phase0/AUDIT_MODULE5.md`, `docs/phase0/MANUAL_TESTS_MODULE5.md`.

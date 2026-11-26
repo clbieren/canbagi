@@ -22,7 +22,7 @@
 - **Durum:** KODLANDI + DERLENDİ + BİRİM TEST GEÇTİ, CİHAZDA TEST EDİLMEDİ. Test kılavuzu: [MANUAL_TESTS_MODULE4.md](MANUAL_TESTS_MODULE4.md).
 
 ### Modül 5 — `PendingIntent` Tabanlı Filtreli Arka Plan Taraması
-- **Durum:** HENÜZ KODLANMADI.
+- **Durum:** KODLANDI + DERLENDİ + BİRİM TEST GEÇTİ, CİHAZDA TEST EDİLMEDİ. Test kılavuzu: [MANUAL_TESTS_MODULE5.md](MANUAL_TESTS_MODULE5.md).
 - **Not:** Süreç sonlandırma iki ayrı senaryoda ölçülür: (a) Son uygulamalardan kaydırma, (b) `adb shell am kill com.canbagi.app`. "Force stop" (Zorla durdur) Android tasarım gereği tüm alıcıları ve `PendingIntent` teslimatını kestiği için ayrı senaryo olarak notlanır ve hata sayılmaz.
 
 ### Modül 6 — GATT Bağlantı Başarısı ve Hata 133 / Status 8 Oranı

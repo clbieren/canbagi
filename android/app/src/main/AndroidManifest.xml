@@ -47,6 +47,10 @@
             android:name=".spike.SpikeBleForegroundService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+
+        <receiver
+            android:name=".spike.PendingScanReceiver"
+            android:exported="false" />
     </application>
 
 </manifest>
