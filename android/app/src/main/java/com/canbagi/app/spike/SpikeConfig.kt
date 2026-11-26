@@ -11,5 +11,7 @@ object SpikeConfig {
     const val LOG_TAG: String = "CANBAGI_SPIKE"
     const val TEST_COMPANY_ID: Int = BuildConfig.TEST_COMPANY_ID
     val TEST_SERVICE_UUID: UUID = UUID.fromString(BuildConfig.TEST_SERVICE_UUID)
+    // Modül 6 GATT tam paket okuma test karakteristiği (TEST_SERVICE_UUID türevi)
+    val TEST_FULL_PACKET_CHAR_UUID: UUID = UUID.fromString("0000cb02-0000-1000-8000-00805f9b34fb")
     val IS_NEVER_FOR_LOCATION_VARIANT: Boolean = BuildConfig.NEVER_FOR_LOCATION_VARIANT
 }

@@ -83,3 +83,15 @@ Saat damgasız sıra numarasıyla her küçük adımın sonucu, karşılaşılan
   - Yasak kontrolü: Temiz.
   - Cihaz durumu: **KODLANDI + DERLENDİ + BİRİM TEST GEÇTİ, CİHAZDA TEST EDİLMEDİ**.
   - Denetim notu & test kılavuzu: `docs/phase0/AUDIT_MODULE5.md`, `docs/phase0/MANUAL_TESTS_MODULE5.md`.
+
+---
+
+## Adım 7 — Faz 0 Modül 6 (GATT Bağlantı Başarısı ve Hata 133 / Status 8 Oranı)
+- **Hedef:** `BluetoothGattServer` (Faz 1 sentetik <=160B Tam Paket) + 10 denemelik `BluetoothGatt` istemci döngüsü (`autoConnect=false`, `TRANSPORT_LE`, üstel geri çekilme, hata 133/status 8 ve ortalama süre ölçümü).
+- **Sonuç:** GEÇTİ (`:protocol:test`, `:app:testStandardDebugUnitTest`, `assembleStandardDebug`, `assembleNflTestDebug`, `lintStandardDebug` -> `BUILD SUCCESSFUL`).
+- **Karşılaşılan Sorunlar ve Kararlar:** Android 13+ (API 33+) yeni `onCharacteristicRead` imzası ile eski API 26–32 imzası birlikte desteklendi; her deneme için 10s zaman aşımı ve `close()` temizliği eklendi.
+- **Kendini Denetim:**
+  - Rapor/ADR uyumu: R-01 (Hata 133/Status 8), ADR-003 (yerel BLE API), ADR-007 ile uyumlu.
+  - Yasak kontrolü: Temiz.
+  - Cihaz durumu: **KODLANDI + DERLENDİ + BİRİM TEST GEÇTİ, CİHAZDA TEST EDİLMEDİ**.
+  - Denetim notu & test kılavuzu: `docs/phase0/AUDIT_MODULE6.md`, `docs/phase0/MANUAL_TESTS_MODULE6.md`.

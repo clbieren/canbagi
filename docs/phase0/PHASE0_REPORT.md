@@ -26,7 +26,7 @@
 - **Not:** Süreç sonlandırma iki ayrı senaryoda ölçülür: (a) Son uygulamalardan kaydırma, (b) `adb shell am kill com.canbagi.app`. "Force stop" (Zorla durdur) Android tasarım gereği tüm alıcıları ve `PendingIntent` teslimatını kestiği için ayrı senaryo olarak notlanır ve hata sayılmaz.
 
 ### Modül 6 — GATT Bağlantı Başarısı ve Hata 133 / Status 8 Oranı
-- **Durum:** HENÜZ KODLANMADI.
+- **Durum:** KODLANDI + DERLENDİ + BİRİM TEST GEÇTİ, CİHAZDA TEST EDİLMEDİ. Test kılavuzu: [MANUAL_TESTS_MODULE6.md](MANUAL_TESTS_MODULE6.md).
 
 ### Modül 7 — Pil Ölçümü (1 Saat, Ekran Kapalı Yayın)
 - **Durum:** HENÜZ KODLANMADI.
