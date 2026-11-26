@@ -1,0 +1,18 @@
+# Android / Gradle
+.gradle/
+**/build/
+local.properties
+*.iml
+.idea/
+*.keystore
+*.jks
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+
+# Node / Web / Server (sonraki fazlar)
+node_modules/
+dist/
+.env
+*.local

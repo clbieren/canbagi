@@ -1,0 +1,1 @@
+device_id,manufacturer,model,android_version,api_level,multi_adv,ext_adv,max_adv_len,coded_phy,phy_2m,offload_filter,offload_batch,legacy_adv_ok,flags_auto_3b,nfl_filtered_beacon,ext_adv_rx_ok,coded_phy_rx_ok,fgs_screen_off_min,pending_swipe_ok,pending_am_kill_ok,gatt_success_pct,gatt_err133_count,gatt_avg_ms,battery_pct_per_hr,battery_test_notes,notes
