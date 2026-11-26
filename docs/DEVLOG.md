@@ -107,3 +107,10 @@ Saat damgasız sıra numarasıyla her küçük adımın sonucu, karşılaşılan
   - Yasak kontrolü: Temiz.
   - Cihaz durumu: **KODLANDI + DERLENDİ + BİRİM TEST GEÇTİ, CİHAZDA TEST EDİLMEDİ**.
   - Denetim notu & test kılavuzu: `docs/phase0/AUDIT_MODULE7.md`, `docs/phase0/MANUAL_TESTS_MODULE7.md`.
+
+---
+
+## Adım 9 — Tam Temiz Doğrulama, Yasak İfade Taraması ve Nihai Rapor
+- **Hedef:** `clean` derleme (`standard` + `nflTest`), tüm birim testler (`:protocol` + `:app`), `lintStandardDebug`, `AfetMesh` ve yasak ifade taramaları, `RISKS.md` güncellemesi ve `docs/FINAL_REPORT_2026-11-26.md` üretimi.
+- **Sonuç:** GEÇTİ (`BUILD SUCCESSFUL`, 28/28 birim test geçti, lint 0 hata, `AfetMesh`=0, `ACTION_CALL`=0, `CALL_PHONE`=0 kod kullanımı, `neverForLocation` yalnızca `nflTest` manifestinde).
+- **Karar:** Gerçek cihaz kanıtı olmadan ilerlenmeyecek; cihaz testi bekleyen Faz 0 Modül 1–7 adımları nihai raporda sıralanarak teslim edildi.
