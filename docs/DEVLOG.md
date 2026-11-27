@@ -192,3 +192,17 @@ Saat damgasız sıra numarasıyla her küçük adımın sonucu, karşılaşılan
 - **Sonuç:** GEÇTİ (`:app:verifyNoTestCryptoInRelease`, `:app:testStandardDebugUnitTest` 22/22, `assembleStandardDebug`, `assembleNflTestDebug`, `assembleStandardRelease` [R8], `lintStandardDebug` -> `BUILD SUCCESSFUL`). İhlal enjeksiyonu (`JvmEcdsaP256Signer` -> `src/release`) `INJECTED_VIOLATION_EXIT=1` ile kırıldığı kanıtlanıp geri alındı.
 - **Karşılaşılan Sorun:** Robolectric Conscrypt yerel kütüphane yüklemesi Türkçe yerel ayarda `"Windows".toLowerCase()` -> `"wındows"` ürettiği için `UnsatisfiedLinkError` verdi; `testOptions.unitTests.all` içine `-Duser.language=en -Duser.country=US` eklenerek çözüldü.
 - **Kendini Denetim:** Rapor/ADR uyumlu; yasak kontrolü temiz (`ACTION_CALL`/`CALL_PHONE` yok, release'te test kriptosu yok); Bölüm A tamamen kapatıldı.
+
+---
+
+## Adım 21 — Faz 3 B1–B7 (`:server` Kotlin/Ktor, OpenAPI 3, 12 Adımlı Doğrulama, Güven Skoru, PostGIS/Flyway, 70 Altın Vektör HTTP, 10 Mutasyon, Python Sözleşme Testi)
+- **Hedef:** `docs/api/openapi.yaml` sözleşmesi, `:server` Ktor modülü (`UploadValidationPipeline`, `TrustScoreEngine`, `JwtAuth`/RBAC, `PostgresRepositories`, `PostGisDbscanClusterer`, `PureKotlinDbscanClusterer`, Flyway `V1`/`V2`), `docker-compose.yml` (5433/6380), `.env.example`, 70 altın vektör HTTP testi, gerçek Docker Testcontainers PostgreSQL/PostGIS testleri, ≥%85 dal kapsamı, 10 zor mutasyon (`S1..S10`) ve canlı sunucuya karşı bağımsız Python HTTP sözleşme testi.
+- **Sonuç:** GEÇTİ (`:server:test` 14/14, `PostgresPostGisIntegrationTest` 3/3 [4.21 s], `TrustScoreEngine` Dal `%96.43` / `UploadValidationPipeline` Dal `%88.69`, 10/10 mutasyon `EXIT=1`, `PYTHON_CONTRACT_SUMMARY: passed=70 failed=0 total=70`).
+- **Karşılaşılan Sorun:** Docker Desktop 29.1.2, Testcontainers 1.20.4'ün varsayılan Docker API 1.32 isteğini reddetti; `server/build.gradle.kts` içinde `-Dapi.version=1.44` / `DOCKER_API_VERSION=1.44` eklenerek çözüldü.
+
+---
+
+## Adım 22 — Faz 3 B8 (Android `HttpUploadApi`) ve B9 Tam Doğrulama + `FINAL_REPORT_3.md`
+- **Hedef:** Gerçek Android `HttpUploadApi` (gzip + TLS zorunluluğu + üstel geri çekilmeli yeniden deneme) + `HttpUploadApiTest` + `README.md` Docker/PowerShell yönergeleri + 4 modülde tam doğrulama + `docs/phase0/AUDIT_SERVER.md` + `docs/FINAL_REPORT_3.md`.
+- **Sonuç:** GEÇTİ (`GRADLE_FULL_EXIT=0`, 82/82 birim/UI/entegrasyon testi, `lintStandardDebug` 0 hata, `verifyNoTestCryptoInRelease` geçti, `PYTHON_VECTORS_EXIT=0` 70/70, yasak taramalar 0).
+- **Cihaz Durumu:** `HttpUploadApi` ve tüm Android donanım/BLE/Keystore bileşenleri **`CİHAZ TESTİ BEKLİYOR`**.

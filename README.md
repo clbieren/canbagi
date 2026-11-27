@@ -14,8 +14,8 @@
 
 ## Mevcut Durum
 
-- **Aktif Faz:** Faz 0 (Cihaz ve Fizibilite Spike'ı — Modül 1–7 kodlandı, cihaz testi bekliyor) + Faz 1 (Saf Kotlin `:protocol` modülü v1.1).
-- **Araç Sürümleri:** Gradle `8.14` (bkz. ADR-008), AGP `8.7.3`, Kotlin `2.0.21`, Jetpack Compose BOM `2024.12.01`, `minSdk=26`, `compileSdk/targetSdk=35`, Java hedefi `17`.
+- **Aktif Faz:** Faz 0 (Cihaz ve Fizibilite Spike'ı — Modül 1–7, cihaz testi bekliyor) + Faz 1 (`:protocol` v1.1) + Faz 2 (`:core` + `:app`) + **Faz 3 (`:server` Kotlin/Ktor + PostgreSQL/PostGIS + Flyway + OpenAPI 3)**.
+- **Araç Sürümleri:** Gradle `8.14` (bkz. ADR-008), AGP `8.7.3`, Kotlin `2.0.21`, Jetpack Compose BOM `2024.12.01`, Ktor `2.3.12`, PostgreSQL/PostGIS `16-3.4-alpine`, `minSdk=26`, `compileSdk/targetSdk=35`, Java hedefi `17`.
 
 ## Derleme Ortamı Kurulumu (Makineye Özgü Yollar Repoya Yazılmaz)
 
@@ -25,5 +25,30 @@
   ```powershell
   $env:JAVA_HOME = "<JDK_17_VEYA_21_YOLU>"
   cd C:\dev\canbagi\android
-  .\gradlew.bat :protocol:test assembleStandardDebug assembleNflTestDebug testStandardDebugUnitTest lintStandardDebug
+  .\gradlew.bat :protocol:test :core:test :server:test :app:testStandardDebugUnitTest :app:assembleStandardDebug :app:assembleNflTestDebug :app:assembleStandardRelease :app:lintStandardDebug
   ```
+
+## Faz 3 Sunucu ve Docker Compose Çalıştırma (Windows PowerShell)
+
+1. Örnek ortam dosyasını kopyalayın (gerçek sırları repoya yazmayın):
+   ```powershell
+   cd C:\dev\canbagi
+   Copy-Item .env.example .env
+   ```
+2. PostgreSQL/PostGIS (port **5433**) ve Redis (port **6380**) servislerini başlatın:
+   ```powershell
+   docker compose up -d
+   docker compose ps
+   ```
+3. Ktor sunucusunu yerel test modunda başlatın:
+   ```powershell
+   $env:JAVA_HOME = "<JDK_17_VEYA_21_YOLU>"
+   $env:ALLOW_INSECURE_HTTP_TEST = "true"
+   cd C:\dev\canbagi\android
+   .\gradlew.bat :server:run
+   ```
+4. Bağımsız Python HTTP sözleşme testini çalıştırın:
+   ```powershell
+   cd C:\dev\canbagi
+   python tools\verify_py\verify_server_contract.py http://127.0.0.1:8080
+   ```

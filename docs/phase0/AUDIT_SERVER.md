@@ -1,0 +1,33 @@
+# Dürüst Denetim Notu — Faz 3 Sunucu Modülü (`:server`)
+
+- **Durum:** DERLENDİ + TÜM BİRİM, HTTP, TESTCONTAINERS POSTGRES/POSTGIS VE BAĞIMSIZ PYTHON SÖZLEŞME TESTLERİ GEÇTİ.
+- **Kapsam Sınırı:** Web panel UI, kenar düğümü, BLE ACK yayılımı, otomatik önceliklendirme/ekip yönlendirme kararı, gerçek AFAD/112 entegrasyonu ve iOS **YAPILMADI** (bilinçli kapsam dışı). Sunucu yalnızca karar destek göstergeleri üretir.
+
+---
+
+## 1. Kapsam ve Tasarım Uyum Tablosu
+
+| Bileşen | Durum | Kanıt |
+|---------|-------|-------|
+| **B1 OpenAPI 3 (`docs/api/openapi.yaml`)** | uyumlu | `/v1/devices/register`, `/v1/uploads` (gzip), `/v1/acks`, `/v1/incidents`, `/v1/incidents/{id}`, `/v1/incidents/{id}/status` |
+| **B2 12 Adımlı Doğrulama Hattı** | uyumlu | `UploadValidationPipeline.kt` — JaCoCo **Dal `%88.69` (149/168)**, **Satır `%97.67` (336/344)** (hedef ≥`%85`) |
+| **B3 Kural Tabanlı Güven Skoru** | uyumlu | `TrustScoreEngine.kt` — JaCoCo **Dal `%96.43` (27/28)**, **Satır `%100.00` (48/48)**; eşikler `"başlangıç hipotezi"` olarak `ServerConfig`'de |
+| **B4 PostgreSQL + PostGIS + Flyway** | uyumlu (gerçek Docker Testcontainers) | `V1__initial_schema.sql`, `V2__add_incident_indexes_and_2fa.sql`, `PostgresPostGisIntegrationTest` (3/3 geçti, 4.21 s) |
+| **B5 Olay Kümeleme** | uyumlu | `PostGisDbscanClusterer` (`ST_ClusterDBSCAN`) == `PureKotlinDbscanClusterer` %100 eşdeğer bölümleme; cihaz/kişi sayısı ayrı; OSM yok |
+| **B6 Docker Compose & Ortam** | uyumlu | `docker-compose.yml` (Postgres **5433**, Redis **6380**), `.env.example` (gerçek sır yok), `README.md` PowerShell yönergeleri |
+| **B7 70 Altın Vektör + Python Sözleşme Testi** | uyumlu | `ServerHttpApiTest` 70/70 + `tools/verify_py/verify_server_contract.py` canlı Netty HTTP 70/70 (0 fark) |
+| **B7 10 Zor Mutasyon (`S1..S10`)** | uyumlu | 10/10 yakalandı (`EXIT=1`) |
+| **B8 Android `HttpUploadApi`** | **KODLANDI + JVM MOCK TEST GEÇTİ, CİHAZ TESTİ BEKLİYOR** | `HttpUploadApi.kt`, `HttpUploadApiTest.kt` (gzip, TLS zorunluluğu, üstel geri çekilme 100/200 ms) |
+
+---
+
+## 2. Kalan Kapsanmayan Dalların Kısa Gerekçesi
+- `UploadValidationPipeline` (19/168 kapsanmayan dal): savunmacı null kontrolleri ve bazı nadir bileşik hata yolları (ör. mini-beacon `k_cihaz` varken yapısal değil yalnızca HMAC hatası ayrımı).
+- `TrustScoreEngine` (1/28 kapsanmayan dal): `observerDiminishingBonuses` listesinin boş yapılandırılması fallback dalı (`?: 1`).
+
+---
+
+## 3. Bilinen Sınırlamalar / Açık Kararlar
+- `AesGcmKeyWrapper` ve `EcdsaAckSigner` test/yerel uygulamalarıdır; üretimde KMS/HSM arkasındaki arayüz uygulamalarıyla değiştirilecektir.
+- `InMemorySlidingWindowRateLimiter` tek süreç içindir; çoklu sunucu örneğinde `RateLimiter` arayüzüne Redis uygulaması takılacaktır (`docker-compose.yml` Redis 6380 hazırdır).
+- `totp_verified` 2FA kontrolü yer tutucu bayrak (`require2faForMutations`) olarak hazırdır; gerçek TOTP kaydı Faz 4/panel ile etkinleştirilecektir.
