@@ -34,8 +34,9 @@ export function App() {
   const [totpCode, setTotpCode] = useState('');
   const [loginError, setLoginError] = useState('');
 
-  // Panel verileri
+  // Panel verileri (E6: Varsayılan görünüm Açık Olaylar; Kapatılanlar ayrı alt sekmede sayaçla)
   const [activeTab, setActiveTab] = useState<ActiveTab>('incidents');
+  const [listScope, setListScope] = useState<'open' | 'closed'>('open');
   const [statusFilter, setStatusFilter] = useState('');
   const [trustFilter, setTrustFilter] = useState('');
   const [triggerFilter, setTriggerFilter] = useState('');
@@ -325,9 +326,39 @@ export function App() {
       </nav>
 
       <main>
-        {activeTab === 'incidents' && (
+        {activeTab === 'incidents' && (() => {
+          const openIncidents = incidents.filter((i) => i.status === 'aranıyor');
+          const closedIncidents = incidents.filter((i) => i.status !== 'aranıyor');
+          const visibleIncidents = statusFilter ? incidents : listScope === 'open' ? openIncidents : closedIncidents;
+          return (
           <>
             <section className="filters" aria-label="Olay Filtreleri">
+              <div role="group" aria-label="Olay Kapsamı" style={{ display: 'flex', gap: 6 }}>
+                <button
+                  type="button"
+                  className="tab-btn"
+                  aria-selected={listScope === 'open' && !statusFilter}
+                  data-testid="scope-open-btn"
+                  onClick={() => {
+                    setStatusFilter('');
+                    setListScope('open');
+                  }}
+                >
+                  Açık Olaylar ({openIncidents.length})
+                </button>
+                <button
+                  type="button"
+                  className="tab-btn"
+                  aria-selected={listScope === 'closed' && !statusFilter}
+                  data-testid="scope-closed-btn"
+                  onClick={() => {
+                    setStatusFilter('');
+                    setListScope('closed');
+                  }}
+                >
+                  Kapatılanlar ({closedIncidents.length})
+                </button>
+              </div>
               <label>
                 Durum
                 <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} aria-label="Durum Filtresi">
@@ -363,10 +394,10 @@ export function App() {
 
             <div className="split-layout">
               <section className="incident-list" aria-label="Olay Listesi">
-                {incidents.length === 0 ? (
+                {visibleIncidents.length === 0 ? (
                   <p style={{ padding: 12 }}>Seçili filtrelere uyan olay kaydı bulunamadı.</p>
                 ) : (
-                  incidents.map((inc) => {
+                  visibleIncidents.map((inc) => {
                     const age = computeSignalAge(
                       inc.newest_signal_epoch_sec,
                       nowEpochSec,
@@ -398,9 +429,6 @@ export function App() {
                           {age.label} · Gözlemci: {inc.independent_observer_count} · Pil:{' '}
                           {inc.min_battery_percent != null ? `%${inc.min_battery_percent}` : 'Bilinmiyor'}
                         </div>
-                        <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
-                          {tr.approxLocationWarning}
-                        </div>
                       </button>
                     );
                   })
@@ -408,7 +436,7 @@ export function App() {
               </section>
 
               <div className="map-pane">
-                <IncidentMap incidents={incidents} selectedId={selectedId} onSelect={setSelectedId} />
+                <IncidentMap incidents={visibleIncidents} selectedId={selectedId} onSelect={setSelectedId} />
                 {detail ? (
                   <IncidentDetailPanel
                     detail={detail}
@@ -424,7 +452,8 @@ export function App() {
               </div>
             </div>
           </>
-        )}
+          );
+        })()}
 
         {activeTab === 'unverified' && (
           <section style={{ padding: 16 }} aria-label="Doğrulanmamış Sinyaller">

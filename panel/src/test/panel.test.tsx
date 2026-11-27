@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import axe from 'axe-core';
 import { TrustBadge } from '../components/TrustBadge';
 import { IncidentDetailPanel } from '../components/IncidentDetailPanel';
+import { StatusUpdateModal } from '../components/StatusUpdateModal';
 import {
   buildIncidentGeoJson,
   canMutateIncidentStatus,
@@ -35,7 +36,7 @@ const sampleDetail: IncidentDetail = {
     status_history: [
       {
         status: 'aranıyor',
-        note: '<script>alert("xss")</script> <b>test</b>',
+        note: '<script>alert("xss")</script> <img src=x onerror=alert(1)>',
         actor_id: 'op1',
         changed_at_epoch_sec: 1760000100
       }
@@ -52,12 +53,31 @@ const sampleDetail: IncidentDetail = {
       reconstructed_epoch_sec: 1760000000,
       trust_score: 78,
       trust_level: 'Yüksek'
+    },
+    {
+      device_id_hex: '1112131415161718',
+      message_id_hex: 'ddeeff',
+      seq: 0,
+      active: true,
+      people_count: 2,
+      battery_percent: 65,
+      reconstructed_epoch_sec: 1760000000,
+      trust_score: 55,
+      trust_level: 'Orta'
     }
   ],
-  sightings: []
+  sightings: [
+    {
+      observer_device_id_prefix: 'abc123',
+      rssi_avg_dbm: -70,
+      sample_count: 4,
+      reconstructed_epoch_sec: 1760000020,
+      inconsistent: false
+    }
+  ]
 };
 
-describe('Panel Güvenlik ve Karar Destek Mantığı (B1/B4)', () => {
+describe('Panel Güvenlik ve Karar Destek Mantığı (Faz 4.1 A2 / E4)', () => {
   it('yaşlanma ve BAYAT eşiğini doğru hesaplar ve görsel olarak soldurur', () => {
     const fresh = computeSignalAge(1760000000, 1760000000 + 12 * 60, 25, 30);
     expect(fresh.minutesAgo).toBe(12);
@@ -65,8 +85,9 @@ describe('Panel Güvenlik ve Karar Destek Mantığı (B1/B4)', () => {
     expect(fresh.isStale).toBe(false);
     expect(fresh.fadeOpacity).toBe(1);
 
-    const stale = computeSignalAge(1760000000, 1760000000 + 45 * 60, 25, 30);
+    const stale = computeSignalAge(1760000000, 1760000000 + 90 * 60, 25, 30);
     expect(stale.isStale).toBe(true);
+    expect(stale.label).toBe('1 sa 30 dk önce, ±25 m');
     expect(stale.fadeOpacity).toBeLessThan(0.8);
   });
 
@@ -76,11 +97,14 @@ describe('Panel Güvenlik ve Karar Destek Mantığı (B1/B4)', () => {
     expect(text).not.toContain('8');
   });
 
-  it('güven rozetini renk + metin + simge ile sunar ve gerekçe listesini gösterir', () => {
+  it('güven rozetini renk + metin + simge ile sunar ve gerekçe listesini gösterir (P2, P5, P7)', () => {
     const high = getTrustVisualMeta('Yüksek');
     expect(high.icon).toBe('✓');
+    const low = getTrustVisualMeta('Düşük');
+    expect(low.icon).toBe('△');
     const unv = getTrustVisualMeta('Doğrulanmamış');
     expect(unv.icon).toBe('?');
+    expect(unv.ariaLabel).toContain('Doğrulanmamış Sinyal');
 
     render(
       <TrustBadge
@@ -92,9 +116,10 @@ describe('Panel Güvenlik ve Karar Destek Mantığı (B1/B4)', () => {
     );
     expect(screen.getByTestId('trust-badge')).toHaveTextContent('◐Orta (55)');
     expect(screen.getByText('Neden bu seviye?')).toBeInTheDocument();
+    expect(screen.getByText('imza geçerli (+35)')).toBeInTheDocument();
   });
 
-  it('RBAC: viewer durum değiştiremez ve denetim kaydını göremez', () => {
+  it('RBAC: viewer durum değiştiremez ve denetim kaydını göremez (P4)', () => {
     expect(canMutateIncidentStatus('viewer')).toBe(false);
     expect(canMutateIncidentStatus('operator')).toBe(true);
     expect(canMutateIncidentStatus('admin')).toBe(true);
@@ -103,7 +128,7 @@ describe('Panel Güvenlik ve Karar Destek Mantığı (B1/B4)', () => {
     expect(canViewAuditLog('admin')).toBe(true);
   });
 
-  it('olay ayrıntısında XSS script enjeksiyonunu kaçışlı gösterir, viewer için durum düğmesini gizler ve axe ihlali 0 olur', async () => {
+  it('olay ayrıntısında XSS kaçışlı gösterilir, pil özeti üyelerin en düşüğüne eşittir, viewer düğmesi gizlidir ve axe=0', async () => {
     const { container } = render(
       <IncidentDetailPanel
         detail={sampleDetail}
@@ -112,26 +137,67 @@ describe('Panel Güvenlik ve Karar Destek Mantığı (B1/B4)', () => {
         onStatusChange={vi.fn()}
       />
     );
-    // Sabit yaklaşık konum uyarısı ve BAYAT + otomatik tetik rozeti
     expect(screen.getByText('Konum yaklaşık; doğrulama saha ekibine aittir.')).toBeInTheDocument();
     expect(screen.getByText('BAYAT')).toBeInTheDocument();
     expect(screen.getByText('otomatik tetik')).toBeInTheDocument();
     expect(screen.getByText('3 cihaz, bildirilen toplam 5 kişi')).toBeInTheDocument();
+    // E4: Özet pil değeri (%22), üyelerin en düşüğüne (%22 vs %65) eşittir
+    expect(container.textContent).toContain('Pil: %22');
 
-    // Viewer rolünde durum güncelleme düğmesi GİZLİDİR
     expect(screen.queryByTestId('btn-open-status-modal')).not.toBeInTheDocument();
     expect(screen.getByTestId('viewer-readonly-notice')).toBeInTheDocument();
 
-    // XSS: <script> metin olarak kaçışlı görünür, DOM'da <script> elementi oluşmaz!
     expect(container.querySelector('script')).toBeNull();
+    expect(container.querySelector('img')).toBeNull();
     expect(screen.getByTestId('status-history-list').textContent).toContain('<script>alert("xss")</script>');
 
-    // GeoJSON çıktısı tek nokta değil Polygon (doğruluk dairesi) içerir
     const geo = JSON.parse(buildIncidentGeoJson(sampleDetail));
     expect(geo.features[0].geometry.type).toBe('Polygon');
 
-    // axe-core erişilebilirlik kontrolü: 0 ihlal!
     const axeResults = await axe.run(container);
     expect(axeResults.violations).toHaveLength(0);
+  });
+
+  it('operator rolünde durum güncelleme onay penceresi açılır ve kısa not zorunludur (P9, P10)', async () => {
+    const onConfirm = vi.fn().mockResolvedValue(undefined);
+    render(
+      <IncidentDetailPanel
+        detail={sampleDetail}
+        role="operator"
+        nowEpochSec={1760000000 + 10 * 60}
+        onStatusChange={onConfirm}
+      />
+    );
+    fireEvent.click(screen.getByTestId('btn-open-status-modal'));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+    // Boş/kısa notla gönderim engellenmeli (P10)
+    fireEvent.change(screen.getByLabelText(/Zorunlu Kısa Not/i), { target: { value: 'ab' } });
+    fireEvent.submit(screen.getByRole('dialog').querySelector('form')!);
+    expect(await screen.findByRole('alert')).toHaveTextContent('en az 3 karakter');
+    expect(onConfirm).not.toHaveBeenCalled();
+
+    // Geçerli notla onay -> onConfirm çağrılır
+    fireEvent.change(screen.getByLabelText(/Zorunlu Kısa Not/i), { target: { value: 'Saha ekibi doğruladı' } });
+    fireEvent.submit(screen.getByRole('dialog').querySelector('form')!);
+    await waitFor(() => expect(onConfirm).toHaveBeenCalledWith('inc-test01', 'aranıyor', 'Saha ekibi doğruladı'));
+  });
+
+  it('StatusUpdateModal hata durumunda mesaj gösterir ve Vazgeç ile kapanır', async () => {
+    const onClose = vi.fn();
+    const onConfirm = vi.fn().mockRejectedValue(new Error('fail'));
+    render(
+      <StatusUpdateModal
+        incidentId="inc-1"
+        currentStatus="aranıyor"
+        onConfirm={onConfirm}
+        onClose={onClose}
+      />
+    );
+    fireEvent.change(screen.getByLabelText(/Zorunlu Kısa Not/i), { target: { value: 'Doğrulama notu' } });
+    fireEvent.submit(screen.getByRole('dialog').querySelector('form')!);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Durum güncellenemedi');
+    fireEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
+    expect(onClose).toHaveBeenCalled();
   });
 });

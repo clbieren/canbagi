@@ -350,6 +350,8 @@ class Faz31HardeningTest {
         ServerConfig(
             appEnv = AppEnv.PROD,
             allowInsecureHttpTest = false,
+            dbUrl = "jdbc:postgresql://localhost:5433/canbagi",
+            hasSeedAdminEnv = false,
             jwtSecret = "a9f8c7b6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0"
         ).validateStartup()
     }

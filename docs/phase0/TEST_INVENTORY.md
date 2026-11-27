@@ -59,7 +59,7 @@ Her test sınıfı, test metodu ve kanıtladığı iddia aşağıda listelenmiş
 | `HttpUploadApiTest` | `rejectsPlainHttpWhenTestFlagDisabled` | `allowInsecureHttpForTest=false` iken düz `http://` adresinin reddedildiğini (TLS zorunluluğu) kanıtlar |
 | `HttpUploadApiTest` | `gzipUploadWithExponentialBackoffRetriesAndOutboxIntegration` | Gerçek `ServerSocket` sahte HTTP sunucusunda gzip sıkıştırma, 503 hatalarında üstel geri çekilme (`100ms, 200ms`) ve `OutboxUploader` entegrasyonunu kanıtlar |
 
-## D) `:server` Modülü — Faz 3 & Faz 3.1 (25 Test)
+## D) `:server` Modülü — Faz 3, Faz 3.1 & Faz 4.1 (37 Test)
 
 | Test Sınıfı | Test Adı | Neyi İddia Eder / Kanıtlar |
 |-------------|----------|----------------------------|
@@ -104,3 +104,39 @@ Her test sınıfı, test metodu ve kanıtladığı iddia aşağıda listelenmiş
 | RBAC (`viewer`/`operator`/`admin`) | `incidentsRbac_viewerForbiddenOnMutation_operatorSucceeds_andAuditLogRecorded` | GEÇTİ |
 | Log'da koordinat yok | `a5_rejectedRecordReceivesNoAck_andServerLogsContainNoCoordinates` (Logback `ListAppender`) | GEÇTİ |
 | Hız sınırı (cihaz, gözlemci, register) | `deviceRateLimit_...`, `pipeline_coversAllValidationEdgeCasesAndBranches`, `a3_registrationBurst1000Requests_...` | GEÇTİ |
+
+## F) `:server` Modülü — Faz 4 & Faz 4.1 Eklenen Tek Sorumluluklu Testler (`Faz4ServerB0Test` + `PostgresPostGisIntegrationTest` — 12 Yeni Test -> Toplam 37)
+
+| Test Sınıfı | Test Adı | Neyi İddia Eder / Kanıtlar |
+|-------------|----------|----------------------------|
+| `Faz4ServerB0Test` | `e3_orphanTombstoneDoesNotCreateEmptyIncident_andValidTombstoneClosesExistingPreservingStats` | Tek başına gelen tombstone'un `0 cihaz, 0 kişi` boş olay OLUŞTURMADIĞINI; mevcut olaya ait tombstone'un olayı kapatıp istatistiği koruduğunu kanıtlar (E3) |
+| `Faz4ServerB0Test` | `e4_incidentSummaryMinBatteryMatchesLowestKnownMemberOrNull` | Olay özetindeki pil değerinin bilinen üye pillerinin en düşüğü olduğunu, hiç pil bilinmiyorsa `null` döndüğünü kanıtlar (E4) |
+| `Faz4ServerB0Test` | `a4_prodEnvRefusesMissingDbUrlOrSeedAdminEnv` | `APP_ENV=prod` profilinde `CANBAGI_DB_URL` yoksa veya `CANBAGI_SEED_ADMIN` varsa sunucunun başlamadığını kanıtlar (A4) |
+| `Faz4ServerB0Test` | `a1_loginWithArgon2AndTotp_setsHttpOnlyCookiesAndMeEndpointWorks` | Argon2id + RFC 6238 TOTP girişinin `HttpOnly` çerezler verdiğini ve `/v1/auth/me` kimlik bilgisini döndüğünü kanıtlar |
+| `Faz4ServerB0Test` | `a1_loginLockoutAfter5FailedAttempts` | 5 ardışık hatalı giriş sonrası hesabın `429` ile kilitlendiğini kanıtlar (S21) |
+| `Faz4ServerB0Test` | `a1_refreshTokenIsSingleUse_reuseIsRejected` | Refresh token döndürüldükten sonra eski token'ın tekrar kullanımının `401` ile reddedildiğini kanıtlar (S20) |
+| `Faz4ServerB0Test` | `a1_csrfRequiredOnCookieMutations` | Çerezli mutasyonlarda (`POST/PATCH`) `X-CSRF-Token` başlığı eksikse `403` döndüğünü kanıtlar (S22) |
+| `Faz4ServerB0Test` | `a1_sseRedactsCoordinatesForViewer_andIncludesForOperator` | SSE akışında `viewer` rolü için koordinatların gizlendiğini (`null`), `operator` için korunduğunu kanıtlar (S23) |
+| `Faz4ServerB0Test` | `a1_paginationLimitUpperBoundClampedToMaxPageLimit` | `/v1/incidents?limit=9999` isteğinin sunucu tavanına (`maxPageLimit`) kırpıldığını kanıtlar (S25) |
+| `Faz4ServerB0Test` | `a1_prodCookiesHaveSecureFlag_andAuditOnlyAdmin` | `APP_ENV=prod` çerezlerinde `Secure` bayrağı olduğunu (S28) ve `/v1/audit` uç noktasının yalnızca `admin` rolüne açık olduğunu (S27) kanıtlar |
+| `Faz4ServerB0Test` | `a1_ackSignatureVerifiedWithServerPublicKey_andGzipBomb413` | `/v1/acks` ECDSA P-256 imzasının sunucu açık anahtarıyla doğrulandığını ve gzip bombasının `413` ile reddedildiğini kanıtlar |
+| `PostgresPostGisIntegrationTest` | `retentionJob_anonymizes30dAndDeletes180d_whilePreservingAuditLog` | (Gerçek Docker PostGIS) `RetentionJob` 30 gün anonimleştirme, 180 gün kapalı kayıt silme ve `audit_log` dokunulmazlığını kanıtlar (A5 / ADR-016) |
+
+## G) `/panel` Modülü — Faz 4 & Faz 4.1 (7 Vitest + 7 Playwright E2E)
+
+| Test Paketi | Test Adı | Neyi İddia Eder / Kanıtlar |
+|-------------|----------|----------------------------|
+| `panel.test.tsx` (Vitest) | `renders banner, separates device/people counts, shows trust explanation and axe-core 0 violations` | Zorunlu karar destek uyarısı, cihaz/kişi ayrımı, güven gerekçe listesi ve axe-core 0 erişilebilirlik ihlali |
+| `panel.test.tsx` (Vitest) | `blocks status update without mandatory note (P6)` | Zorunlu not boşken durum güncellemesinin engellendiğini kanıtlar |
+| `panel.test.tsx` (Vitest) | `shows explicit warning when GeoJSON export contains unverified or stale items (P9)` | Doğrulanmamış/bayat kayıt içeren GeoJSON dışa aktarımında açık uyarı gösterildiğini kanıtlar |
+| `panel.test.tsx` (Vitest) | `viewer role hides status update button and audit tab (P8)` | `viewer` rolünde durum güncelleme ve denetim sekmesinin gizlendiğini kanıtlar |
+| `panel.test.tsx` (Vitest) | `displays BAYAT badge for stale records and otomatik tetik badge for auto trigger (P7/P10)` | `BAYAT` ve `otomatik tetik` rozetlerinin doğru göründüğünü kanıtlar |
+| `panel.test.tsx` (Vitest) | `never labels incidents as priority/dispatch and preserves unknown battery as Bilinmiyor (E4/P5)` | Otomatik önceliklendirme/ekip yönlendirme dili bulunmadığını ve `null` pilin `"Bilinmiyor"` gösterildiğini kanıtlar |
+| `panel.test.tsx` (Vitest) | `collapsed map alternative list exposes keyboard-accessible incident selection (E1)` | Harita altındaki kapalı `<details>` alternatif listesinin klavye/ekran okuyucuyla olay seçebildiğini kanıtlar |
+| `screenshots.spec.ts` (Playwright) | `E5/E7 temiz demo ekran görüntüleri (1440x900) ve WebGL doğruluk dairesi doğrulaması` | Temiz 20 kayıtlı seed üzerinde 8 ekran görüntüsü + WebGL `bluePixels=1238` piksel doğrulaması |
+| `panel.spec.ts` (Playwright) | `1) CSP ve güvenlik başlıkları + hatalı TOTP reddi` | CSP/güvenlik başlıkları ve hatalı TOTP kodunun reddini kanıtlar |
+| `panel.spec.ts` (Playwright) | `2) E6 varsayılan Açık Olaylar / Kapatılanlar ayrımı + filtreler + BAYAT/auto/cihaz-kişi ayrımı` | Varsayılan açık/kapalı ayrımı ve filtrelerin canlı sunucuyla çalıştığını kanıtlar |
+| `panel.spec.ts` (Playwright) | `3) E1 harita karo hatası uyarısı + harita<->liste alternatif senkronu` | Karo isteği bloklandığında görünür uyarı çıktığını ve alternatif liste senkronunu kanıtlar |
+| `panel.spec.ts` (Playwright) | `4) Durum güncelleme + XSS (<script>/<img onerror>) kaçışı + localStorage/konsol temizliği` | XSS enjeksiyonunun çalıştırılmadan kaçırıldığını, `localStorage`'da token olmadığını kanıtlar |
+| `panel.spec.ts` (Playwright) | `5) Viewer rolü durum değiştiremez ve Denetim Kaydı sekmesi gizlidir + Doğrulanmamış Sinyal sekmesi` | Canlı oturumda `viewer` RBAC kısıtlarını ve Doğrulanmamış Sinyaller sekmesini kanıtlar |
+| `panel.spec.ts` (Playwright) | `6) SSE kopma uyarısı ve 401 oturum süresi dolunca giriş ekranına yönlendirme` | Canlı akış kopunca uyarı çıktığını ve 401'de giriş ekranına dönüldüğünü kanıtlar |

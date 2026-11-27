@@ -108,11 +108,18 @@ class IncidentAggregator(
         val fullMessages = messages.filter { it.kind == "full_packet" }
         if (fullMessages.isEmpty()) return emptyList()
 
-        // 1) Aynı cihaz/mesaj zincirindeki farklı seq'leri tek güncel kayda indirge
+        // 1) Aynı cihaz/mesaj zincirindeki farklı seq'leri tek güncel kayda indirge.
+        // Faz 4.1 E3: Önceden aktif bir SOS mesajı olmayan tekil (orphan) tombstone yeni olay OLUŞTURMAZ!
         val byDevice = fullMessages.groupBy { it.deviceIdHex.lowercase() }
-        val latestPerDevice = byDevice.mapValues { (_, list) ->
-            // Aynı cihazda en yüksek (mod-256) seq'li kayıt kazanır; eşitse daha yeni receivedAt
-            list.reduce { best, cand ->
+        val latestPerDevice = LinkedHashMap<String, StoredSosMessage>()
+        val historicalGeoByDevice = HashMap<String, Pair<Double, Double>>()
+        val historicalPeopleByDevice = HashMap<String, Int>()
+        for ((devKey, list) in byDevice) {
+            val nonTombstones = list.filter { !it.isTombstone }
+            // Öncesinde hiç aktif SOS mesajı olmayan tekil tombstone'u olay listesine alma (E3)
+            if (nonTombstones.isEmpty()) continue
+
+            val latest = list.reduce { best, cand ->
                 when {
                     cand.messageIdHex == best.messageIdHex && cand.seq != best.seq ->
                         if (SeqWrapHelper.compareFreshness(best.seq, 0, cand.seq, 0) > 0) cand else best
@@ -122,36 +129,57 @@ class IncidentAggregator(
                         if (cand.receivedAtEpochSec >= best.receivedAtEpochSec) cand else best
                 }
             }
+            latestPerDevice[devKey] = latest
+            // Kapanmış cihazın önceki geçerli konum/kişi bilgisini koru (mevcut kümesine eşleşsin)
+            val lastWithGeo = nonTombstones.lastOrNull { it.latitude != null && it.longitude != null }
+            if (lastWithGeo != null) {
+                historicalGeoByDevice[devKey] = lastWithGeo.latitude!! to lastWithGeo.longitude!!
+            }
+            val lastWithPeople = nonTombstones.lastOrNull { it.peopleCount != null }
+            if (lastWithPeople != null) {
+                historicalPeopleByDevice[devKey] = lastWithPeople.peopleCount!!
+            }
+        }
+        if (latestPerDevice.isEmpty()) return emptyList()
+
+        // Konumlu tüm üyeleri (tombstone dahil, son bilinen konumuyla) kümele ki tombstone kendi olayını kapatsın!
+        val withGeo = latestPerDevice.values.filter { msg ->
+            (msg.latitude != null && msg.longitude != null) || historicalGeoByDevice.containsKey(msg.deviceIdHex.lowercase())
+        }
+        val withoutGeo = latestPerDevice.values.filter { msg ->
+            msg.latitude == null && msg.longitude == null && !historicalGeoByDevice.containsKey(msg.deviceIdHex.lowercase())
         }
 
-        // Tombstone ile kapanmış cihazları ayrı takip et (aktif üye listesinde active=false)
-        val activeWithGeo = latestPerDevice.values.filter { !it.isTombstone && it.latitude != null && it.longitude != null }
-        val noGeoOrClosed = latestPerDevice.values.filter { it.isTombstone || it.latitude == null || it.longitude == null }
-
-        val clusterPoints = activeWithGeo.map { GeoClusterPoint(it.deviceIdHex, it.latitude!!, it.longitude!!) }
+        val clusterPoints = withGeo.map { msg ->
+            val (lat, lon) = if (msg.latitude != null && msg.longitude != null) {
+                msg.latitude to msg.longitude
+            } else {
+                historicalGeoByDevice.getValue(msg.deviceIdHex.lowercase())
+            }
+            GeoClusterPoint(msg.deviceIdHex, lat, lon)
+        }
         val assignments = clusterer.cluster(clusterPoints, config.dbscanEpsMeters, config.dbscanMinPoints)
 
-        // Küme gruplarını oluştur (her aktif geo kümesi + geo olmayan tekil aktif cihazlar)
+        // Küme gruplarını oluştur
         val groups = LinkedHashMap<String, MutableList<StoredSosMessage>>()
-        for (msg in activeWithGeo.sortedBy { it.deviceIdHex }) {
+        for (msg in withGeo.sortedBy { it.deviceIdHex }) {
             val cid = assignments[msg.deviceIdHex]
             val groupMembersKey = if (cid != null) "geo-$cid" else "single-${msg.deviceIdHex}"
             groups.computeIfAbsent(groupMembersKey) { mutableListOf() }.add(msg)
         }
-        for (msg in noGeoOrClosed.sortedBy { it.deviceIdHex }) {
-            // Konumsuz aktif kayıtlar veya kapanmış (tombstone) tekil cihazlar
+        for (msg in withoutGeo.sortedBy { it.deviceIdHex }) {
             groups.computeIfAbsent("single-${msg.deviceIdHex}") { mutableListOf() }.add(msg)
         }
 
         val result = mutableListOf<IncidentDetailResponse>()
         for ((_, groupLatestMsgs) in groups) {
-            // Deterministik incident_id: kümedeki en küçük deviceIdHex
+            if (groupLatestMsgs.isEmpty()) continue
             val sortedMembers = groupLatestMsgs.sortedBy { it.deviceIdHex }
             val incidentId = "inc-${sortedMembers.first().deviceIdHex}"
 
             // Bu kümedeki tüm ham mesaj geçmişi (en eski/en yeni sinyal için)
             val memberDeviceIds = sortedMembers.map { it.deviceIdHex.lowercase() }.toSet()
-            val allGroupMessages = messages.filter { it.deviceIdHex.lowercase() in memberDeviceIds }
+            val allGroupMessages = fullMessages.filter { it.deviceIdHex.lowercase() in memberDeviceIds }
             val activeMembers = sortedMembers.filter { !it.isTombstone }
 
             // Bağımsız gözlemciler (kümedeki herhangi bir hedefi gören benzersiz observerDeviceIdHex)
@@ -163,22 +191,29 @@ class IncidentAggregator(
             }
             val independentObservers = groupSightings.map { it.observerDeviceIdHex.lowercase() }.toSet()
 
-            // Cihaz sayısı ve kişi sayısı KESİNLİKLE AYRI tutulur
-            val deviceCount = activeMembers.size
-            val peopleCount = activeMembers.mapNotNull { it.peopleCount }.sum()
-            val minBattery = activeMembers.mapNotNull { it.batteryPercent }.minOrNull()
+            // Faz 4.1 E3 & E4:
+            // - Cihaz sayısı ve kişi sayısı KESİNLİKLE AYRI tutulur (açık üyeler varsa aktiflerden, tümü kapandıysa üyelerden)
+            // - Pil değeri HER ZAMAN ilgili üyelerin bilinen pil değerlerinin EN DÜŞÜĞÜDÜR (hiçbirinde yoksa null -> "Bilinmiyor")
+            val summaryMembers = activeMembers.ifEmpty { sortedMembers }
+            val deviceCount = summaryMembers.size
+            val peopleCount = summaryMembers.mapNotNull { m ->
+                m.peopleCount ?: historicalPeopleByDevice[m.deviceIdHex.lowercase()]
+            }.sum()
+            val minBattery = summaryMembers.mapNotNull { it.batteryPercent }.minOrNull()
             val oldestSignal = allGroupMessages.minOf { it.reconstructedEpochSec }
             val newestSignal = allGroupMessages.maxOf { it.reconstructedEpochSec }
 
-            // En yüksek güven skorlu üyenin özet güven göstergesi (karar destek göstergesi)
-            val representative = (activeMembers.ifEmpty { sortedMembers }).maxBy { it.trustScore }
+            val representative = summaryMembers.maxBy { it.trustScore }
             val anyInconsistent = sortedMembers.any { it.hasInconsistentSighting }
             val anyUnregistered = sortedMembers.any { it.isUnregistered }
             val anyAuto = sortedMembers.any { it.isAutoTriggered }
-            val geoMembers = (activeMembers.ifEmpty { sortedMembers }).filter { it.latitude != null && it.longitude != null }
-            val approxLat = if (geoMembers.isNotEmpty()) geoMembers.map { it.latitude!! }.average() else null
-            val approxLon = if (geoMembers.isNotEmpty()) geoMembers.map { it.longitude!! }.average() else null
-            val accRadius = (activeMembers.ifEmpty { sortedMembers }).mapNotNull { it.accuracyMeters }.maxOrNull() ?: 50
+            val geoCoords = summaryMembers.mapNotNull { m ->
+                if (m.latitude != null && m.longitude != null) m.latitude to m.longitude
+                else historicalGeoByDevice[m.deviceIdHex.lowercase()]
+            }
+            val approxLat = if (geoCoords.isNotEmpty()) geoCoords.map { it.first }.average() else null
+            val approxLon = if (geoCoords.isNotEmpty()) geoCoords.map { it.second }.average() else null
+            val accRadius = summaryMembers.mapNotNull { it.accuracyMeters }.maxOrNull() ?: 50
 
             // Tüm üyeler tombstone ile kapandıysa ve operatör elle değiştirmediyse durum "kapatıldı" olur
             val storedStatus = statusRepo.getStatus(incidentId)

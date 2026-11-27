@@ -460,7 +460,8 @@ class TrustAndValidationUnitTest {
         val incidents = IncidentAggregator().buildIncidents(msgRepo.findAll(), sightRepo.findAll(), statusRepo)
         assertEquals(1, incidents.size)
         assertEquals("kapatıldı", incidents[0].incident.status)
-        assertEquals(0, incidents[0].incident.deviceCount)
+        assertEquals(1, incidents[0].incident.deviceCount)
+        assertEquals(39, incidents[0].incident.minBatteryPercent)
         assertFalse(incidents[0].members[0].active)
     }
 

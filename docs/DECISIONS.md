@@ -87,7 +87,15 @@ Her önemli teknik karar burada kısa ADR formatında belgelenir.
   5. `sos_messages` tablosunda `kisa_id_hex` indeksi bulunur (`idx_sos_messages_kisa_id`).
 - **Gerekçe:** Sahte Mini-Beacon taşkınlarının (flood) sahte olay yaratmasını ve güven skorunu şişirmesini engellerken, tam paketi henüz aktarılamamış gerçek sinyallerin çoklu bağımsız gözlemle karar destek göstergesi olarak görünür kalmasını sağlar.
 
-## ADR-015: Operatör Kimlik Doğrulaması ve Gelecek OIDC/Keycloak Geçişi (Faz 4 B0)
-- **Durum:** Kabul edildi (Faz 4 başlangıcı)
+## ADR-015: Operatör Kimlik Doğrulaması ve Gelecek OIDC/Keycloak Geçişi (Ertelendi — Yerel Argon2id+TOTP Aktif)
+- **Durum:** Ertelendi (Faz 4.1 onayı: yerel Argon2id + RFC 6238 TOTP aktif kalır; Keycloak/OIDC gelecek sürüme bırakıldı)
 - **Karar:** Faz 4 yetkili web panelinde operatör girişi Argon2id parola özetleme + RFC 6238 TOTP + `HttpOnly; Secure; SameSite=Strict` oturum çerezi + mutasyon isteklerinde CSRF jetonu ile uygulanır; kullanıcı oluşturma yalnızca CLI/seed üzerinden yapılır (UI'dan kullanıcı yönetimi yoktur).
-- **Gelecek Yol Haritası:** Kurumsal üretim dağıtımında (AFAD/yetkili kurum) yerel kullanıcı tablosu yerine OIDC/Keycloak kimlik sağlayıcısına geçilmesi hedeflenir.
+- **Gelecek Yol Haritası:** Kurumsal üretim dağıtımında (AFAD/yetkili kurum) OIDC/Keycloak kimlik sağlayıcısına geçiş sonraki fazda değerlendirilecektir.
+
+## ADR-016: KVKK Saklama ve Silme Süreleri — Hukuki Görüş Bekliyor (Faz 4.1 A5)
+- **Durum:** Hukuki görüş bekliyor (ONAYLI DEĞİL; yapılandırılabilir başlangıç hipotezi)
+- **Karar:** `RetentionJob` yapılandırılabilir saklama süreleriyle çalışır:
+  - Kapanmış olaylardaki konum verilerinin anonimleştirilmesi: varsayılan **30 gün** (*"başlangıç hipotezi"*, onaylı hukuki süre DEĞİLDİR).
+  - Kapanmış olay ve ilişkili mesaj/gözlem kayıtlarının kalıcı silinmesi: varsayılan **180 gün** (*"başlangıç hipotezi"*, onaylı hukuki süre DEĞİLDİR).
+  - `audit_log` tablosu yasal denetim gereği silme kapsamı **DIŞINDADIR** (append-only) ve içinde ham koordinat/kişisel veri tutulmaz.
+- **Gerekçe:** KVKK kapsamında saklama/anonimleştirme/imha mekanizmasının teknik olarak idempotent biçimde hazır olması, kesin gün sayılarının ise kurum hukuk birimi onayından sonra yalnızca yapılandırmadan güncellenmesi.

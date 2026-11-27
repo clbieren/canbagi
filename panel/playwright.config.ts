@@ -5,6 +5,9 @@ export default defineConfig({
   timeout: 45_000,
   use: {
     baseURL: process.env.PANEL_BASE_URL || 'http://127.0.0.1:4173',
-    viewport: { width: 1280, height: 800 }
+    viewport: { width: 1440, height: 900 },
+    launchOptions: {
+      args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist']
+    }
   }
 });

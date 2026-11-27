@@ -1,4 +1,4 @@
-﻿package com.canbagi.app.platform
+package com.canbagi.app.platform
 
 import android.content.Context
 import android.util.Base64

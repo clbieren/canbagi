@@ -286,4 +286,70 @@ class PostgresPostGisIntegrationTest {
             assertEquals(setOf("d8"), noiseIds(pgMap))
         }
     }
+
+    @Test
+    fun retentionJob_anonymizes30dAndDeletes180dClosedIncidents_preservesAuditLogWithoutCoords_andIsIdempotent() {
+        val url = createIsolatedDatabase("canbagi_retention")
+        PostgresDatabaseFactory.createDataSource(url, postgres.username, postgres.password).use { ds ->
+            PostgresDatabaseFactory.migrate(ds)
+            val msgRepo = PostgresSosMessageRepository(ds)
+            val statusRepo = PostgresIncidentStatusRepository(ds)
+            val auditRepo = PostgresAuditLogRepository(ds)
+            val now = 1_800_000_000L
+            val day = 86_400L
+
+            // 1) 45 gün önce kapanmış olay -> konum anonimleştirilmeli (geom=NULL), kayıt 180 günden genç olduğundan SİLİNMEMELİ
+            statusRepo.setStatus("inc-1111111111111111", "kapatıldı", now - 45 * day)
+            msgRepo.insertIfAbsent(
+                StoredSosMessage(
+                    id = "m-45d", kind = "full_packet", deviceIdHex = "1111111111111111",
+                    messageIdHex = "aa000000000000000000000000000001", kisaIdHex = "11111111", seq = 0,
+                    ageMinutes = 1, createdEpochHintSec = now - 45 * day, receivedAtEpochSec = now - 45 * day,
+                    reconstructedEpochSec = now - 45 * day, latitude = 38.51, longitude = 35.51,
+                    isCoarseLocation = false, peopleCount = 2, batteryPercent = 50, accuracyMeters = 15,
+                    isTombstone = false, isUnregistered = false, isMockLocation = false, isAutoTriggered = false,
+                    hasInconsistentSighting = false, signatureValid = true, trustScore = 55, trustLevel = "Orta",
+                    trustReasons = emptyList(), rawBytes = ByteArray(129) { 1 }
+                )
+            )
+            // 2) 200 gün önce kapanmış olay -> kalıcı SİLİNMELİ
+            statusRepo.setStatus("inc-2222222222222222", "kapatıldı", now - 200 * day)
+            msgRepo.insertIfAbsent(
+                StoredSosMessage(
+                    id = "m-200d", kind = "full_packet", deviceIdHex = "2222222222222222",
+                    messageIdHex = "aa000000000000000000000000000002", kisaIdHex = "22222222", seq = 0,
+                    ageMinutes = 1, createdEpochHintSec = now - 200 * day, receivedAtEpochSec = now - 200 * day,
+                    reconstructedEpochSec = now - 200 * day, latitude = 38.52, longitude = 35.52,
+                    isCoarseLocation = false, peopleCount = 1, batteryPercent = 40, accuracyMeters = 20,
+                    isTombstone = false, isUnregistered = false, isMockLocation = false, isAutoTriggered = false,
+                    hasInconsistentSighting = false, signatureValid = true, trustScore = 55, trustLevel = "Orta",
+                    trustReasons = emptyList(), rawBytes = ByteArray(129) { 2 }
+                )
+            )
+            // 3) 200 gün önce yazılmış audit_log -> HARİÇ tutulur (SİLİNMEZ) ve koordinat içermez
+            auditRepo.append(
+                AuditLogEntry("au-old", "op1", "operator", "UPDATE_INCIDENT_STATUS", "inc-2222222222222222", "new_status=kapatıldı", "127.0.0.1", now - 200 * day)
+            )
+
+            val job = com.canbagi.server.retention.RetentionJob(ds)
+            val run1 = job.runOnce(now)
+            assertEquals(2, run1.anonymizedMessageCount)
+            assertEquals(1, run1.deletedMessageCount)
+
+            val remaining = msgRepo.findAll()
+            assertEquals(1, remaining.size)
+            assertEquals("m-45d", remaining[0].id)
+            assertEquals("45 günlük kapalı olayın konumu anonimleştirilmiş olmalı", null, remaining[0].latitude)
+
+            // audit_log korunmuş ve koordinat içermiyor
+            val audits = auditRepo.findAll()
+            assertEquals(1, audits.size)
+            assertFalse(audits[0].details.contains("38.5"))
+
+            // İdempotent: 2. kez koşunca 0 değişiklik
+            val run2 = job.runOnce(now)
+            assertEquals(0, run2.anonymizedMessageCount)
+            assertEquals(0, run2.deletedMessageCount)
+        }
+    }
 }

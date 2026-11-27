@@ -60,13 +60,22 @@ data class ClusteringConfig(
     val unresolvedCandidateMinObservers: Int = 2
 )
 
+data class RetentionConfig(
+    // ADR-016: "başlangıç hipotezi" — KVKK hukuki görüş bekliyor, onaylı DEĞİL
+    val anonymizeClosedAfterDays: Int = 30,
+    val deleteClosedAfterDays: Int = 180
+)
+
 data class ServerConfig(
     val appEnv: AppEnv = AppEnv.TEST,
     val port: Int = 8080,
     val allowInsecureHttpTest: Boolean = false,
+    val dbUrl: String? = null,
+    val hasSeedAdminEnv: Boolean = false,
     val maxEnvelopeCompressedBytes: Int = 256 * 1024,     // 256 KiB
     val maxEnvelopeDecompressedBytes: Int = 2 * 1024 * 1024, // 2 MiB (gzip bombası koruması)
     val maxRecordsPerEnvelope: Int = 500,
+    val maxPageLimit: Int = 200,
     val maxTtlMinutes: Int = 7 * 24 * 60,                 // 7 gün (10080 dk)
     val observerConsistencyThresholdMeters: Double = 250.0, // Varsayılan 250 m
     val sightingDedupWindowMinutes: Int = 5,
@@ -77,11 +86,12 @@ data class ServerConfig(
     val require2faForMutations: Boolean = false,
     val trustConfig: TrustScoreConfig = TrustScoreConfig(),
     val rateLimitConfig: RateLimitConfig = RateLimitConfig(),
-    val clusteringConfig: ClusteringConfig = ClusteringConfig()
+    val clusteringConfig: ClusteringConfig = ClusteringConfig(),
+    val retentionConfig: RetentionConfig = RetentionConfig()
 ) {
     /**
-     * Faz 3.1 A5: Üretim profilinde (APP_ENV=prod) eksik/zayıf sır veya ALLOW_INSECURE_HTTP_TEST
-     * açıksa sunucu BAŞLAMAZ.
+     * Faz 3.1 A5 + Faz 4.1 A4: Üretim profilinde (APP_ENV=prod) eksik/zayıf sır,
+     * ALLOW_INSECURE_HTTP_TEST, eksik CANBAGI_DB_URL veya CANBAGI_SEED_ADMIN_* varsa sunucu BAŞLAMAZ.
      */
     fun validateStartup() {
         val forbiddenWeakFragments = listOf("replace_with", "changeme", "dev-only", "example", "secret123")
@@ -97,6 +107,12 @@ data class ServerConfig(
             }
             if (allowInsecureHttpTest) {
                 throw IllegalStateException("ALLOW_INSECURE_HTTP_TEST yalnızca APP_ENV=test ortamında etkinleştirilebilir; prod'da yasaktır")
+            }
+            if (dbUrl.isNullOrBlank()) {
+                throw IllegalStateException("APP_ENV=prod için CANBAGI_DB_URL zorunludur (bellek-içi depo üretimde yasaktır)")
+            }
+            if (hasSeedAdminEnv) {
+                throw IllegalStateException("APP_ENV=prod ortamında CANBAGI_SEED_ADMIN_* kullanılamaz; CLI ile kullanıcı oluşturun")
             }
         } else if (allowInsecureHttpTest && appEnv != AppEnv.TEST) {
             throw IllegalStateException("ALLOW_INSECURE_HTTP_TEST yalnızca APP_ENV=test ortamında etkinleştirilebilir (mevcut=${appEnv.value})")

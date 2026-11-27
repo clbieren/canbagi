@@ -226,3 +226,16 @@ Saat damgasız sıra numarasıyla her küçük adımın sonucu, karşılaşılan
 - **Hedef:** React+TS strict+Vite+MapLibre GL paneli, sentetik veri üretici (`/tools/seed/seed_synthetic.py`, 8 senaryo), Vitest+Testing Library+axe-core (0 ihlal), 4 panel mutasyonu (`P1..P4`), canlı Ktor+Vite Playwright E2E testi ve `docs/screens/` ekran görüntüleri + yasak taramalar + `docs/FINAL_REPORT_4.md`.
 - **Sonuç:** GEÇTİ (`npm run build` 0 hata, `npm run lint` 0 uyarı/0 hata, Vitest 5/5 + axe 0 ihlal, `P1..P4` 4/4 `EXIT=1`, `SEED_SUMMARY: sent=15 accepted=15 rejected=0`, Playwright E2E 1/1 `2.5s`, 5 ekran görüntüsü üretildi, yasak taramalar 0).
 - **Playwright ile Bulunan ve Düzeltilen 2 Gerçek Hata:** (1) `App.tsx` SSE `useEffect` bağımlılık dizisi yüzünden her seçimde yeniden bağlanıp geçmiş olayları replay ediyordu -> `useRef` + 250 ms debounce ile düzeltildi; (2) `handleLogout` aktif sekmeyi sıfırlamadığı için `admin` çıkışından sonra `viewer` girişinde boş sekme açılıyordu -> `setActiveTab('incidents')` ile düzeltildi.
+
+
+---
+
+## Faz 4.1 Bölüm A (E1–E7 + A1–A6) — Kapanış ve Doğrulama
+
+- **E3 Kök Neden Analizi (Önceki 7 Boş Kapalı Olay):**
+  1. `IncidentClustering.kt` önceki sürümde bir tombstone kaydının ilişkili aktif SOS'u olmasa bile `activeCount=0, people=0` kapalı olay üretmesine izin veriyordu.
+  2. Windows'ta `cmd /c server.bat` ile başlatılan Ktor süreçleri önceki Playwright koşularından sonra port 8080'de öksüz `java.exe` olarak kalmış ve birden fazla seed + test koşusunun kayıtlarını bellekte biriktirmişti.
+  3. Her iki kök neden giderildi: `IncidentClustering.kt` öksüz tombstone'u yok sayar, mevcut olayı kapatırken istatistikleri korur; `run_e2e_stack.py` her paket öncesi/sonrası port 8080 süreç ağacını `taskkill /F /T` ile temizler.
+- **E1, E2, E4, E5, E6, E7:** Harita 60vh/min 480px yapıldı, radyo bindirmesi `<details>` alternatif listeye taşındı, karo hatası uyarısı ve ölçek çubuğu + doğruluk dairesi göstergesi eklendi; `preserveDrawingBuffer: true` + SwiftShader WebGL ile `bluePixels=1238` piksel doğrulaması ve `02-map-closeup-light.png` görsel incelemesi geçti; pil tutarsızlığı en düşük bilinen üye piline bağlandı; 8 temiz 1440x900 ekran görüntüsü üretildi.
+- **A1–A6:** `:server` 37/37 test (Docker Testcontainers PostGIS 4/4 dahil), gerçek anlamsal mutasyonlar (`S1`, `S17`, `S20..S25`, `S27`, `S28`), `/panel` 7/7 Vitest + axe 0 ihlal + `P5..P10` 6/6 mutasyon, 7/7 izole Playwright E2E, `ADR-015` (ertelendi) + `ADR-016` (KVKK saklama süresi — hukuki görüş bekliyor), `Main.kt` Seçenek A otomatik Postgres/PostGIS bağlantısı ve `RetentionJob` tamamlandı.
+- **Öz-Denetim:** Kapsam dışı öğeye dokunulmadı; yasak terim/izin yok; otomatik önceliklendirme/ekip yönlendirme yok; gerçek kişi verisi yok.

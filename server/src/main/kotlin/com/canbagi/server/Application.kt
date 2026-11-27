@@ -81,6 +81,8 @@ import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
 import io.ktor.server.routing.routing
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -521,7 +523,9 @@ fun Application.canBagiModule(deps: ServerDependencies = ServerDependencies()) {
             // B1: POST /v1/uploads
             post("/uploads") {
                 val encoding = call.request.header(HttpHeaders.ContentEncoding)?.lowercase()
-                val rawBodyBytes = readBoundedStream(call.receiveStream(), config.maxEnvelopeCompressedBytes)
+                val rawBodyBytes = withContext(Dispatchers.IO) {
+                    readBoundedStream(call.receiveStream(), config.maxEnvelopeCompressedBytes)
+                }
                 val jsonBytes = if (encoding == "gzip") {
                     decompressBoundedGzip(rawBodyBytes, config.maxEnvelopeDecompressedBytes)
                 } else {
@@ -561,7 +565,9 @@ fun Application.canBagiModule(deps: ServerDependencies = ServerDependencies()) {
                                 eventType = evType,
                                 incidentId = inc.incident.incidentId,
                                 status = inc.incident.status,
-                                timestampEpochSec = now
+                                timestampEpochSec = now,
+                                approxLat = inc.incident.approxLat,
+                                approxLon = inc.incident.approxLon
                             )
                         )
                     }
@@ -603,8 +609,9 @@ fun Application.canBagiModule(deps: ServerDependencies = ServerDependencies()) {
 
                         if (since != null) {
                             for (ev in deps.sseBus.eventsSince(since)) {
-                                val payload = apiJson.encodeToString(IncidentStreamEvent.serializer(), ev)
-                                write("event: ${ev.eventType}\ndata: $payload\n\n")
+                                val safeEv = ev.redactForRole(auth.principal.role)
+                                val payload = apiJson.encodeToString(IncidentStreamEvent.serializer(), safeEv)
+                                write("event: ${safeEv.eventType}\ndata: $payload\n\n")
                             }
                             flush()
                         }
@@ -613,8 +620,9 @@ fun Application.canBagiModule(deps: ServerDependencies = ServerDependencies()) {
                             // Canlı olayları dinle (test/bağlantı güvenliği için zaman aşımı kontrollü)
                             withTimeoutOrNull(30_000L) {
                                 deps.sseBus.flow.collect { ev ->
-                                    val payload = apiJson.encodeToString(IncidentStreamEvent.serializer(), ev)
-                                    write("event: ${ev.eventType}\ndata: $payload\n\n")
+                                    val safeEv = ev.redactForRole(auth.principal.role)
+                                    val payload = apiJson.encodeToString(IncidentStreamEvent.serializer(), safeEv)
+                                    write("event: ${safeEv.eventType}\ndata: $payload\n\n")
                                     flush()
                                 }
                             }
@@ -688,7 +696,7 @@ fun Application.canBagiModule(deps: ServerDependencies = ServerDependencies()) {
                 val triggerFilter = call.request.queryParameters["trigger"]?.lowercase()?.takeIf { it.isNotBlank() }
                 val bboxParts = call.request.queryParameters["bbox"]?.split(",")?.mapNotNull { it.toDoubleOrNull() }
                 val sort = call.request.queryParameters["sort"] ?: "newest_update"
-                val limit = (call.request.queryParameters["limit"]?.toIntOrNull() ?: 100).coerceIn(1, 500)
+                val limit = (call.request.queryParameters["limit"]?.toIntOrNull() ?: 100).coerceIn(1, config.maxPageLimit)
                 val offset = (call.request.queryParameters["offset"]?.toIntOrNull() ?: 0).coerceAtLeast(0)
 
                 val all = aggregator.buildIncidents(
