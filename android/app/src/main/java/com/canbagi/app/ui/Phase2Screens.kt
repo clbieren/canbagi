@@ -36,6 +36,7 @@ fun VictimSosSection(
     onSelectPeople: (Int) -> Unit,
     onTriggerSos: () -> Unit,
     onCall112: () -> Unit,
+    onCancelSos: () -> Unit = {},
     onMarkSafe: () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -116,13 +117,28 @@ fun VictimSosSection(
         }
 
         if (state.sosState == SosState.ACTIVE || state.sosState == SosState.PENDING_SEND) {
-            OutlinedButton(
-                onClick = onMarkSafe,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 52.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(text = stringResource(R.string.btn_mark_safe), fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                OutlinedButton(
+                    onClick = onCancelSos,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 52.dp)
+                        .semantics { contentDescription = "SOS çağrısını iptal et" }
+                ) {
+                    Text(text = stringResource(R.string.btn_cancel_sos), fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton(
+                    onClick = onMarkSafe,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 52.dp)
+                        .semantics { contentDescription = "Güvendeyim yayını kapat" }
+                ) {
+                    Text(text = stringResource(R.string.btn_mark_safe), fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                }
             }
         }
 

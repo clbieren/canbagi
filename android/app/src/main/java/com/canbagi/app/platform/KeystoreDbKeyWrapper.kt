@@ -37,14 +37,24 @@ object KeystoreDbKeyWrapper {
         }
 
         val rawPassphrase = ByteArray(32).also { SecureRandom().nextBytes(it) }
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, wrapKey)
-        val encrypted = cipher.doFinal(rawPassphrase)
+        val (iv, encrypted) = wrapBytes(rawPassphrase)
         prefs.edit()
-            .putString(KEY_IV, Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+            .putString(KEY_IV, Base64.encodeToString(iv, Base64.NO_WRAP))
             .putString(KEY_CT, Base64.encodeToString(encrypted, Base64.NO_WRAP))
             .apply()
         return rawPassphrase
+    }
+
+    fun wrapBytes(plain: ByteArray): Pair<ByteArray, ByteArray> {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateWrapKey())
+        return cipher.iv to cipher.doFinal(plain)
+    }
+
+    fun unwrapBytes(iv: ByteArray, cipherText: ByteArray): ByteArray {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, getOrCreateWrapKey(), GCMParameterSpec(128, iv))
+        return cipher.doFinal(cipherText)
     }
 
     private fun getOrCreateWrapKey(): SecretKey {

@@ -13,12 +13,13 @@ import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.util.Log
+import com.canbagi.app.platform.AppCryptoProvider
 import com.canbagi.protocol.DeviceIdDeriver
 import com.canbagi.protocol.FullPacket
 import com.canbagi.protocol.FullPacketCodec
-import com.canbagi.protocol.JvmEcdsaP256Signer
 import com.canbagi.protocol.KisaIdDeriver
 import com.canbagi.protocol.LocationPrivacyMode
+import com.canbagi.protocol.PacketSigner
 
 enum class ExtendedPhyMode(val label: String) {
     LE_1M_EXTENDED("Extended LE 1M"),
@@ -83,7 +84,9 @@ class ExtendedBleTester(
     // Sentetik Faz 0 test anahtarları (gerçek cihaz/kullanıcı verisi değil)
     private val syntheticTestKey = ByteArray(32) { (0xB0 + it).toByte() }
     private val syntheticMessageId = ByteArray(16) { (0x20 + it).toByte() }
-    private val syntheticSigner = JvmEcdsaP256Signer()
+    private val syntheticSigner: PacketSigner by lazy {
+        AppCryptoProvider.createSignerProvider(context).getSigner()
+    }
 
     @SuppressLint("MissingPermission")
     fun startExtendedAdvertising(mode: ExtendedPhyMode) {

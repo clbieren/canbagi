@@ -21,12 +21,13 @@ import android.os.Looper
 import android.os.ParcelUuid
 import android.os.SystemClock
 import android.util.Log
+import com.canbagi.app.platform.AppCryptoProvider
 import com.canbagi.protocol.DeviceIdDeriver
 import com.canbagi.protocol.FullPacket
 import com.canbagi.protocol.FullPacketCodec
-import com.canbagi.protocol.JvmEcdsaP256Signer
 import com.canbagi.protocol.KisaIdDeriver
 import com.canbagi.protocol.LocationPrivacyMode
+import com.canbagi.protocol.PacketSigner
 
 data class GattSpikeStatus(
     val isServerRunning: Boolean = false,
@@ -56,7 +57,9 @@ class GattSpikeTester(
 
     private val syntheticTestKey = ByteArray(32) { (0xC0 + it).toByte() }
     private val syntheticMessageId = ByteArray(16) { (0x30 + it).toByte() }
-    private val syntheticSigner = JvmEcdsaP256Signer()
+    private val syntheticSigner: PacketSigner by lazy {
+        AppCryptoProvider.createSignerProvider(context).getSigner()
+    }
 
     private val scheduler = object : GattSerialScheduler {
         override fun post(task: Runnable) {

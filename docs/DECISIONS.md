@@ -70,3 +70,9 @@ Her önemli teknik karar burada kısa ADR formatında belgelenir.
 - **Durum:** Kabul edildi (Faz 2 B2 — Faz 0 gerçek cihaz matrisi sonuçlarına göre güncellenebilir)
 - **Karar:** Yayın stratejisi çalışma zamanında (`AdvertisingStrategySelector`) cihazın donanım yeteneklerine ve yapılandırma sırasına göre seçilir: Legacy 1M Mini-Beacon her zaman temel katmandır; cihaz destekliyorsa ek olarak Extended Coded PHY veya Extended LE 1M Tam Paket katmanı etkinleştirilir.
 - **Gerekçe:** Giriş/eski cihazlarla uyumluluğu korurken BLE 5.0/Long Range donanımlı cihazlardan yararlanmak; Faz 0 Modül 2–3 gerçek cihaz ölçümlerinde OEM sorunları görülürse yalnızca yapılandırma sırası güncellenir.
+
+## ADR-013: Sunucu Dili ve Çatısı — Kotlin / Ktor (Onaylı)
+- **Karar:** Faz 3 sunucu modülü (`:server`) **Kotlin / Ktor** ile yazılır ve `:protocol` saf Kotlin JVM modülünü doğrudan bağımlılık olarak kullanır.
+- **Gerekçe:** Mobil ve sunucu arasında protokol v1.1 ikili çözücülerini tek kaynakta tutarak şema sürüklenmesini (drift) sıfırlar.
+- **Ortak Hata Riski ve Azaltma:** İstemci ve sunucunun aynı `:protocol` kodeğini paylaşmasından doğabilecek ortak hata (shared-bug) riski, (1) `docs/golden/golden_vectors.json` altın vektörleri, (2) yalnızca `docs/PROTOCOL_V1_1.md` + `docs/api/openapi.yaml` üzerinden yazılan bağımsız Python doğrulayıcısı ve HTTP sözleşme testi (`tools/verify_py/`) ile kapatılır.
+- **Alternatifler:** Go veya Rust ile ayrı sunucu yazımı (çift kodek bakım maliyeti daha yüksek; v2 aşamasında yüksek ölçekli uç düğüm gerekirse yeniden değerlendirilir).

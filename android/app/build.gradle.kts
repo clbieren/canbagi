@@ -67,6 +67,14 @@ android {
         abortOnError = true
         warningsAsErrors = false
     }
+
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            // Conscrypt native library lookup ("Windows".toLowerCase()) fails under Turkish locale ("wındows")
+            it.jvmArgs("-Duser.language=en", "-Duser.country=US")
+        }
+    }
 }
 
 dependencies {
@@ -87,30 +95,53 @@ dependencies {
     implementation(libs.androidx.work.runtime.ktx)
 
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.ui.test.junit4)
     debugImplementation(libs.androidx.ui.tooling)
+    debugImplementation(libs.androidx.ui.test.manifest)
 }
 
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }
 
-// Düzeltme Turu 1 (2h): Test amaçlı AesGcmLocationSealer üretim/main/release kaynaklarında ASLA referans edilemez.
+// Düzeltme Turu 1 (2h) + Faz 3 (A1): Test kriptosu (AesGcmLocationSealer, JvmEcdsaP256Signer, sabit test deviceKey)
+// üretim/main/release kaynaklarında ASLA referans edilemez.
 val verifyNoTestCryptoInRelease by tasks.registering {
     group = "verification"
-    description = "Fails build if test-only AesGcmLocationSealer is present or referenced in main/release sources."
+    description = "Fails build if test-only crypto (AesGcmLocationSealer, JvmEcdsaP256Signer, hardcoded test deviceKey) is present in main/release sources."
     doLast {
-        val forbidden = listOf("AesGcmLocationSealer")
-        val roots = listOf(
+        val appForbidden = listOf(
+            "AesGcmLocationSealer",
+            "JvmEcdsaP256Signer",
+            "ByteArray(32) { (0x40 + it).toByte() }"
+        )
+        val protocolForbidden = listOf("AesGcmLocationSealer")
+        val appRoots = listOf(
             file("src/main"),
-            file("src/release"),
+            file("src/release")
+        )
+        val protocolRoots = listOf(
             rootProject.file("protocol/src/main")
         )
         val violations = mutableListOf<String>()
-        for (root in roots) {
+        for (root in appRoots) {
             if (!root.exists()) continue
             root.walkTopDown().filter { it.isFile && (it.extension == "kt" || it.extension == "java") }.forEach { f ->
                 val text = f.readText(Charsets.UTF_8)
-                for (token in forbidden) {
+                for (token in appForbidden) {
+                    if (text.contains(token)) {
+                        violations.add("${f.relativeTo(rootProject.projectDir)} contains forbidden test-only symbol '$token'")
+                    }
+                }
+            }
+        }
+        for (root in protocolRoots) {
+            if (!root.exists()) continue
+            root.walkTopDown().filter { it.isFile && (it.extension == "kt" || it.extension == "java") }.forEach { f ->
+                val text = f.readText(Charsets.UTF_8)
+                for (token in protocolForbidden) {
                     if (text.contains(token)) {
                         violations.add("${f.relativeTo(rootProject.projectDir)} contains forbidden test-only symbol '$token'")
                     }

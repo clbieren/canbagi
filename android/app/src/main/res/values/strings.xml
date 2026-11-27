@@ -23,7 +23,8 @@
     <string name="tab_volunteer">Gönüllü</string>
     <string name="tab_spike">Faz 0 Spike</string>
     <string name="btn_create_sos">Enkazdayım / Yardım Çağrısı Oluştur</string>
-    <string name="btn_mark_safe">Güvendeyim (Yayını Kapat)</string>
+    <string name="btn_cancel_sos">İptal Et</string>
+    <string name="btn_mark_safe">Güvendeyim</string>
     <string name="btn_call_112">112\'yi Ara (Telefon Ekranını Aç)</string>
     <string name="label_people_count">Kişi Sayısı (Hızlı Seçim)</string>
     <string name="label_battery_level">Pil Durumu: %%%1$d</string>

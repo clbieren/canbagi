@@ -48,6 +48,7 @@ import com.canbagi.app.domain.VictimSosController
 import com.canbagi.app.platform.AndroidBleAdvertiser
 import com.canbagi.app.platform.AndroidEmergencyDialer
 import com.canbagi.app.platform.AndroidGattServerTransport
+import com.canbagi.app.platform.AppCryptoProvider
 import com.canbagi.app.platform.PassiveNoOpLocationSource
 import com.canbagi.app.platform.ProtectionModeService
 import com.canbagi.app.platform.SystemClockImpl
@@ -69,8 +70,6 @@ import com.canbagi.app.spike.SpikeConfig
 import com.canbagi.app.ui.VictimSosSection
 import com.canbagi.app.ui.VolunteerNearbySection
 import com.canbagi.core.StoredMessageRecord
-import com.canbagi.protocol.JvmEcdsaP256Signer
-import com.canbagi.protocol.PacketSigner
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -100,10 +99,9 @@ private fun CanBagiSpikeScreen() {
 
     val victimController = remember {
         val appCtx = context.applicationContext
-        val fallbackSigner = JvmEcdsaP256Signer()
         VictimSosController(
-            deviceKey = ByteArray(32) { (0x40 + it).toByte() }, // Faz 2 TEST anahtarı (provisioning Faz 3)
-            signerProvider = object : SignerProvider { override fun getSigner(): PacketSigner = fallbackSigner },
+            deviceKey = AppCryptoProvider.loadDeviceKey(appCtx),
+            signerProvider = AppCryptoProvider.createSignerProvider(appCtx),
             advertiser = AndroidBleAdvertiser(appCtx),
             gattServer = AndroidGattServerTransport(appCtx),
             locationSource = PassiveNoOpLocationSource(),
@@ -115,7 +113,7 @@ private fun CanBagiSpikeScreen() {
                 codedPhySupported = capabilities.isLeCodedPhySupported == true,
                 maxAdvDataLen = capabilities.leMaximumAdvertisingDataLength ?: 31
             ),
-            isTestBuild = true
+            isTestBuild = AppCryptoProvider.isTestBuild
         )
     }
     var victimUiState by remember { mutableStateOf(victimController.uiState) }
@@ -241,6 +239,10 @@ private fun CanBagiSpikeScreen() {
                         victimUiState = victimController.triggerSos()
                     },
                     onCall112 = { victimUiState = victimController.open112Dialer() },
+                    onCancelSos = {
+                        victimUiState = victimController.cancelSosAndStop()
+                        ProtectionModeService.stop(context)
+                    },
                     onMarkSafe = {
                         victimUiState = victimController.markSafeAndStop()
                         ProtectionModeService.stop(context)

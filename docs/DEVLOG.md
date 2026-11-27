@@ -184,3 +184,11 @@ Saat damgasız sıra numarasıyla her küçük adımın sonucu, karşılaşılan
 - **Sonuç:** GEÇTİ (`BUILD SUCCESSFUL`, `assembleStandardDebug`, `assembleNflTestDebug`, `assembleStandardRelease` [R8], `lintStandardDebug` 0 hata, `verifyNoTestCryptoInRelease`, **64/64** birim test geçti, Python **70/70** altın vektör geçti).
 - **Karşılaşılan Sorun:** KSP, `ScanRecordParser.kt` KDoc satırındaki `[len][type][data...]` ifadesini referans link sanıp derleme hatası verdi; `` `<len><type><data...>` `` olarak düzeltildi.
 - **Denetim Notu & Nihai Rapor:** `docs/phase0/AUDIT_PHASE2.md`, `docs/FINAL_REPORT_2.md`.
+
+---
+
+## Adım 20 — Faz 3 Bölüm A Kapanışları (A1 Release Kripto Koruması, A2 Compose JVM UI Testi, A3 Çapraz Test İlk Koşu + ADR-013)
+- **Hedef:** (A1) `MainActivity`, `ExtendedBleTester`, `GattSpikeTester` içindeki `JvmEcdsaP256Signer` ve sabit test `deviceKey` kullanımlarını `src/debug` (`AppCryptoProvider`) kaynak setine taşıyıp `src/release` içinde Android Keystore tabanlı `AppCryptoProvider` sağlamak ve `verifyNoTestCryptoInRelease` korumasını ihlal enjeksiyonuyla kanıtlamak; (A2) Robolectric + Compose JVM UI testi (`VictimSosComposeUiTest`) ile SOS başlatma, 112 `ACTION_DIAL` (yayın durmadan) ve İptal/Güvendeyim imzalı tombstone üretimini doğrulamak; (A3) `AUDIT_PROTOCOL.md`'ye Python ilk koşu çıktısını (0 fark) ve spesifikasyondaki 5 olası belirsizliği eklemek + `ADR-013` (Kotlin/Ktor sunucu).
+- **Sonuç:** GEÇTİ (`:app:verifyNoTestCryptoInRelease`, `:app:testStandardDebugUnitTest` 22/22, `assembleStandardDebug`, `assembleNflTestDebug`, `assembleStandardRelease` [R8], `lintStandardDebug` -> `BUILD SUCCESSFUL`). İhlal enjeksiyonu (`JvmEcdsaP256Signer` -> `src/release`) `INJECTED_VIOLATION_EXIT=1` ile kırıldığı kanıtlanıp geri alındı.
+- **Karşılaşılan Sorun:** Robolectric Conscrypt yerel kütüphane yüklemesi Türkçe yerel ayarda `"Windows".toLowerCase()` -> `"wındows"` ürettiği için `UnsatisfiedLinkError` verdi; `testOptions.unitTests.all` içine `-Duser.language=en -Duser.country=US` eklenerek çözüldü.
+- **Kendini Denetim:** Rapor/ADR uyumlu; yasak kontrolü temiz (`ACTION_CALL`/`CALL_PHONE` yok, release'te test kriptosu yok); Bölüm A tamamen kapatıldı.

@@ -49,7 +49,10 @@ class VictimSosController(
         epochSecHintProvider = { clock.epochSecondsHint() }
     )
 
-    private var latestFullPacketBytes: ByteArray? = null
+    var latestFullPacketBytes: ByteArray? = null
+        private set
+    var lastTombstoneBytes: ByteArray? = null
+        private set
     var uiState: VictimSosUiState = VictimSosUiState()
         private set
 
@@ -129,10 +132,27 @@ class VictimSosController(
         return uiState
     }
 
+    fun cancelSosAndStop(): VictimSosUiState {
+        if (lifecycle.state == SosState.ACTIVE || lifecycle.state == SosState.PENDING_SEND) {
+            val tombstone = lifecycle.cancelSos(uiState.batteryPercent)
+            latestFullPacketBytes = tombstone.encodedBytes
+            lastTombstoneBytes = tombstone.encodedBytes
+            advertiser.stopAdvertising()
+            gattServer.stopServer()
+            uiState = uiState.copy(
+                sosState = tombstone.state,
+                protectionModeActive = false,
+                statusNote = "İptal edildi (imzalı tombstone üretildi)"
+            )
+        }
+        return uiState
+    }
+
     fun markSafeAndStop(): VictimSosUiState {
         if (lifecycle.state == SosState.ACTIVE || lifecycle.state == SosState.PENDING_SEND) {
             val tombstone = lifecycle.markSafeAndClose(uiState.batteryPercent)
             latestFullPacketBytes = tombstone.encodedBytes
+            lastTombstoneBytes = tombstone.encodedBytes
             advertiser.stopAdvertising()
             gattServer.stopServer()
             uiState = uiState.copy(
