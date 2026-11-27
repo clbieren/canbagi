@@ -75,6 +75,14 @@ data class AckListResponse(
 )
 
 @Serializable
+data class IncidentStatusHistoryItemDto(
+    val status: String,
+    val note: String,
+    @SerialName("actor_id") val actorId: String,
+    @SerialName("changed_at_epoch_sec") val changedAtEpochSec: Long
+)
+
+@Serializable
 data class IncidentSummaryDto(
     @SerialName("incident_id") val incidentId: String,
     val status: String,
@@ -88,7 +96,12 @@ data class IncidentSummaryDto(
     @SerialName("trust_level") val trustLevel: String,
     @SerialName("trust_reasons") val trustReasons: List<String>,
     @SerialName("inconsistent_sighting") val inconsistentSighting: Boolean = false,
-    @SerialName("unregistered_device") val unregisteredDevice: Boolean = false
+    @SerialName("unregistered_device") val unregisteredDevice: Boolean = false,
+    @SerialName("is_auto_triggered") val isAutoTriggered: Boolean = false,
+    @SerialName("approx_lat") val approxLat: Double? = null,
+    @SerialName("approx_lon") val approxLon: Double? = null,
+    @SerialName("accuracy_radius_meters") val accuracyRadiusMeters: Int? = null,
+    @SerialName("status_history") val statusHistory: List<IncidentStatusHistoryItemDto> = emptyList()
 )
 
 @Serializable
@@ -105,14 +118,67 @@ data class IncidentMemberSummaryDto(
 )
 
 @Serializable
+data class SightingTimelineItemDto(
+    @SerialName("observer_device_id_prefix") val observerDeviceIdPrefix: String,
+    @SerialName("rssi_avg_dbm") val rssiAvgDbm: Int,
+    @SerialName("sample_count") val sampleCount: Int,
+    @SerialName("reconstructed_epoch_sec") val reconstructedEpochSec: Long,
+    @SerialName("inconsistent") val inconsistent: Boolean
+)
+
+@Serializable
 data class IncidentDetailResponse(
     val incident: IncidentSummaryDto,
-    val members: List<IncidentMemberSummaryDto>
+    val members: List<IncidentMemberSummaryDto>,
+    val sightings: List<SightingTimelineItemDto> = emptyList()
 )
 
 @Serializable
 data class IncidentListResponse(
-    val incidents: List<IncidentSummaryDto>
+    val incidents: List<IncidentSummaryDto>,
+    val total: Int = incidents.size
+)
+
+@Serializable
+data class LoginRequest(
+    val username: String,
+    val password: String,
+    @SerialName("totp_code") val totpCode: String
+)
+
+@Serializable
+data class AuthSessionResponse(
+    @SerialName("user_id") val userId: String,
+    val username: String,
+    val role: String,
+    @SerialName("csrf_token") val csrfToken: String,
+    @SerialName("expires_at_epoch_sec") val expiresAtEpochSec: Long
+)
+
+@Serializable
+data class AuditLogItemDto(
+    val id: String,
+    @SerialName("actor_id") val actorId: String,
+    @SerialName("actor_role") val actorRole: String,
+    val action: String,
+    @SerialName("target_id") val targetId: String,
+    val details: String,
+    @SerialName("ip_address") val ipAddress: String,
+    @SerialName("created_at_epoch_sec") val createdAtEpochSec: Long
+)
+
+@Serializable
+data class AuditListResponse(
+    val items: List<AuditLogItemDto>,
+    val total: Int
+)
+
+@Serializable
+data class SystemHealthResponse(
+    val status: String,
+    val version: String,
+    @SerialName("last_upload_epoch_sec") val lastUploadEpochSec: Long?,
+    @SerialName("active_sse_clients") val activeSseClients: Int
 )
 
 @Serializable

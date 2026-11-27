@@ -174,6 +174,11 @@ class IncidentAggregator(
             val representative = (activeMembers.ifEmpty { sortedMembers }).maxBy { it.trustScore }
             val anyInconsistent = sortedMembers.any { it.hasInconsistentSighting }
             val anyUnregistered = sortedMembers.any { it.isUnregistered }
+            val anyAuto = sortedMembers.any { it.isAutoTriggered }
+            val geoMembers = (activeMembers.ifEmpty { sortedMembers }).filter { it.latitude != null && it.longitude != null }
+            val approxLat = if (geoMembers.isNotEmpty()) geoMembers.map { it.latitude!! }.average() else null
+            val approxLon = if (geoMembers.isNotEmpty()) geoMembers.map { it.longitude!! }.average() else null
+            val accRadius = (activeMembers.ifEmpty { sortedMembers }).mapNotNull { it.accuracyMeters }.maxOrNull() ?: 50
 
             // Tüm üyeler tombstone ile kapandıysa ve operatör elle değiştirmediyse durum "kapatıldı" olur
             val storedStatus = statusRepo.getStatus(incidentId)
@@ -196,7 +201,12 @@ class IncidentAggregator(
                 trustLevel = representative.trustLevel,
                 trustReasons = representative.trustReasons,
                 inconsistentSighting = anyInconsistent,
-                unregisteredDevice = anyUnregistered
+                unregisteredDevice = anyUnregistered,
+                isAutoTriggered = anyAuto,
+                approxLat = approxLat,
+                approxLon = approxLon,
+                accuracyRadiusMeters = accRadius,
+                statusHistory = statusRepo.getHistory(incidentId)
             )
             val memberDtos = sortedMembers.map { m ->
                 IncidentMemberSummaryDto(
@@ -211,7 +221,16 @@ class IncidentAggregator(
                     trustLevel = m.trustLevel
                 )
             }
-            result.add(IncidentDetailResponse(incident = summary, members = memberDtos))
+            val sightingDtos = groupSightings.sortedByDescending { it.reconstructedEpochSec }.map { s ->
+                com.canbagi.server.model.SightingTimelineItemDto(
+                    observerDeviceIdPrefix = s.observerDeviceIdHex.take(6),
+                    rssiAvgDbm = s.rssiAvgDbm,
+                    sampleCount = s.sampleCount,
+                    reconstructedEpochSec = s.reconstructedEpochSec,
+                    inconsistent = s.inconsistentWithTarget
+                )
+            }
+            result.add(IncidentDetailResponse(incident = summary, members = memberDtos, sightings = sightingDtos))
         }
         return result.sortedBy { it.incident.incidentId }
     }

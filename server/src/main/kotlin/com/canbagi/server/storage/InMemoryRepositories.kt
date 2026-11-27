@@ -81,12 +81,21 @@ class InMemorySightingRepository : SightingRepository {
 
 class InMemoryIncidentStatusRepository : IncidentStatusRepository {
     private val statuses = ConcurrentHashMap<String, String>()
+    private val history = ConcurrentHashMap<String, CopyOnWriteArrayList<com.canbagi.server.model.IncidentStatusHistoryItemDto>>()
 
     override fun getStatus(incidentId: String): String = statuses[incidentId] ?: "aranıyor"
 
     override fun setStatus(incidentId: String, status: String, updatedAtEpochSec: Long) {
         statuses[incidentId] = status
     }
+
+    override fun recordHistory(incidentId: String, status: String, note: String, actorId: String, changedAtEpochSec: Long) {
+        history.computeIfAbsent(incidentId) { CopyOnWriteArrayList() }
+            .add(com.canbagi.server.model.IncidentStatusHistoryItemDto(status, note, actorId, changedAtEpochSec))
+    }
+
+    override fun getHistory(incidentId: String): List<com.canbagi.server.model.IncidentStatusHistoryItemDto> =
+        history[incidentId]?.toList() ?: emptyList()
 }
 
 class InMemoryAckRepository : AckRepository {

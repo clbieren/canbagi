@@ -15,5 +15,8 @@ Thumbs.db
 # Node / Web / Server (sonraki fazlar)
 node_modules/
 dist/
+coverage/
+test-results/
+playwright-report/
 .env
 *.local

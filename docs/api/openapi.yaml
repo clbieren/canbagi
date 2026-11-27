@@ -474,6 +474,102 @@ paths:
               schema:
                 $ref: "#/components/schemas/AckListResponse"
 
+  /v1/auth/login:
+    post:
+      summary: Operatör girişi (Argon2id parola + RFC 6238 TOTP -> HttpOnly SameSite=Strict çerez + CSRF jetonu)
+      operationId: authLogin
+      responses:
+        "200":
+          description: Oturum açıldı
+        "401":
+          description: Kimlik doğrulama başarısız (ayrıntı sızdırmaz)
+        "429":
+          description: Hız sınırı veya geçici kilitleme
+
+  /v1/auth/refresh:
+    post:
+      summary: Yenileme çerezi + CSRF jetonu ile oturumu yenile
+      operationId: authRefresh
+      responses:
+        "200":
+          description: Oturum yenilendi
+        "401":
+          description: Geçersiz yenileme oturumu
+        "403":
+          description: Geçersiz CSRF jetonu
+
+  /v1/auth/logout:
+    post:
+      summary: Oturumu sonlandır ve çerezleri temizle
+      operationId: authLogout
+      responses:
+        "200":
+          description: Oturum kapatıldı
+
+  /v1/auth/me:
+    get:
+      summary: Aktif operatör oturumu ve CSRF jetonunu getir
+      operationId: authMe
+      responses:
+        "200":
+          description: Aktif oturum
+        "401":
+          description: Yetkisiz
+
+  /v1/stream:
+    get:
+      summary: Yetkili SSE olay akışı (olay oluştu/güncellendi/kapandı; ?since= ile kaçırılanlar)
+      operationId: streamIncidents
+      parameters:
+        - name: since
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: text/event-stream akışı
+        "401":
+          description: Yetkisiz
+
+  /v1/audit:
+    get:
+      summary: Denetim kayıtlarını sayfalı ve filtreli getir (yalnız admin)
+      operationId: listAuditLogs
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+        - name: action
+          in: query
+          schema:
+            type: string
+        - name: actor_id
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Denetim kaydı listesi
+        "403":
+          description: Yalnız admin erişebilir
+
+  /v1/system/health:
+    get:
+      summary: Basit sistem sağlığı göstergesi (sürüm, SSE bağlantısı, son yükleme zamanı)
+      operationId: systemHealth
+      responses:
+        "200":
+          description: Sistem sağlığı
+
   /v1/unverified-signals:
     get:
       summary: En az 2 bağımsız gözlemci tarafından bildirilen çözülmemiş Mini-Beacon adaylarını listele (ADR-014)

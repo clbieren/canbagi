@@ -43,6 +43,8 @@ interface SightingRepository {
 interface IncidentStatusRepository {
     fun getStatus(incidentId: String): String
     fun setStatus(incidentId: String, status: String, updatedAtEpochSec: Long)
+    fun recordHistory(incidentId: String, status: String, note: String, actorId: String, changedAtEpochSec: Long) {}
+    fun getHistory(incidentId: String): List<com.canbagi.server.model.IncidentStatusHistoryItemDto> = emptyList()
 }
 
 interface AckRepository {

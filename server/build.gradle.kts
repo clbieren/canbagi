@@ -34,6 +34,9 @@ dependencies {
     implementation("io.ktor:ktor-server-auth-jwt-jvm:$ktorVersion")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("ch.qos.logback:logback-classic:1.5.12")
+    // Faz 4 B0: Hazır kriptografi kütüphaneleri (Argon2id + RFC 6238 TOTP — kendi kriptosu YOK)
+    implementation("org.bouncycastle:bcprov-jdk18on:1.78.1")
+    implementation("dev.samstevens.totp:totp:1.7.1")
 
     // PostgreSQL + PostGIS + Flyway
     implementation("org.postgresql:postgresql:42.7.4")

@@ -213,3 +213,16 @@ Saat damgasız sıra numarasıyla her küçük adımın sonucu, karşılaşılan
 - **Hedef:** Birleşik sunucu testini tek sorumluluklu testlere bölüp S1..S19'u gerçek başarısız test adları ve ilk 3 assertion satırıyla kanıtlamak; `TEST_INVENTORY.md` + Faz 3 B7 senaryo eşleştirmesi; `/v1/devices/register` IP+global hız sınırı, 1000 kayıt patlamasında `REGISTRATION_BURST_WARNING` ve <24s kayıtlı cihazda azaltılmış güven skoru; ADR-014 `unresolved_sightings` + 2 bağımsız gözlemci adayı + 10.000 beacon-only flood; `APP_ENV=prod` sır/TLS başlangıç kilidi, strict JWT `exp`/`nbf`/`alg:none`, PostgreSQL `V3` `audit_log` append-only tetikleyicisi, reddedilen kayda ACK dönmeme.
 - **Sonuç:** GEÇTİ (`:server:test` 25/25, Testcontainers PostGIS V3 `audit_log` `UPDATE`/`DELETE` reddi geçti, S1..S19 **19/19** yakalandı, tüm 4 modül temiz derleme/test/lint geçti).
 - **Kendini Denetim:** Bölüm A eksiksiz kapatıldı; Bölüm B (Faz 4 Yetkili Web Paneli)'ye geçilmeye hazır.
+
+---
+
+## Adım 24 — Faz 4 B0 (Sunucu Auth/Argon2id/TOTP/CSRF/SSE/Audit/Filtreler + 4 B0 Mutasyonu)
+- **Hedef:** `docs/api/openapi.yaml` güncellemesi, BouncyCastle Argon2id + `dev.samstevens.totp` RFC 6238 TOTP girişi, `HttpOnly; SameSite=Strict` çerez, CSRF koruması, kilitleme, `GET /v1/stream` (SSE `?since=`), `GET /v1/audit` (yalnız admin), `GET /v1/incidents` filtre/sayfalama, `CreateUserCli`, sıkı CSP/güvenlik başlıkları ve 4 B0 mutasyon testi.
+- **Sonuç:** GEÇTİ (`:server:test` 27/27, `B0_M1..B0_M4` 4/4 `EXIT=1` yakalandı).
+
+---
+
+## Adım 25 — Faz 4 B1–B6 (Yetkili Web Paneli `/panel`, `/tools/seed`, Vitest + axe, Playwright E2E + Ekran Görüntüleri, `FINAL_REPORT_4.md`)
+- **Hedef:** React+TS strict+Vite+MapLibre GL paneli, sentetik veri üretici (`/tools/seed/seed_synthetic.py`, 8 senaryo), Vitest+Testing Library+axe-core (0 ihlal), 4 panel mutasyonu (`P1..P4`), canlı Ktor+Vite Playwright E2E testi ve `docs/screens/` ekran görüntüleri + yasak taramalar + `docs/FINAL_REPORT_4.md`.
+- **Sonuç:** GEÇTİ (`npm run build` 0 hata, `npm run lint` 0 uyarı/0 hata, Vitest 5/5 + axe 0 ihlal, `P1..P4` 4/4 `EXIT=1`, `SEED_SUMMARY: sent=15 accepted=15 rejected=0`, Playwright E2E 1/1 `2.5s`, 5 ekran görüntüsü üretildi, yasak taramalar 0).
+- **Playwright ile Bulunan ve Düzeltilen 2 Gerçek Hata:** (1) `App.tsx` SSE `useEffect` bağımlılık dizisi yüzünden her seçimde yeniden bağlanıp geçmiş olayları replay ediyordu -> `useRef` + 250 ms debounce ile düzeltildi; (2) `handleLogout` aktif sekmeyi sıfırlamadığı için `admin` çıkışından sonra `viewer` girişinde boş sekme açılıyordu -> `setActiveTab('incidents')` ile düzeltildi.
