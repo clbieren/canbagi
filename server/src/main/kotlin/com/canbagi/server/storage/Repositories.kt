@@ -5,6 +5,7 @@ import com.canbagi.server.model.RegisteredDevice
 import com.canbagi.server.model.SignedAckDto
 import com.canbagi.server.model.StoredSighting
 import com.canbagi.server.model.StoredSosMessage
+import com.canbagi.server.model.UnresolvedSighting
 
 interface DeviceRepository {
     fun save(device: RegisteredDevice)
@@ -52,4 +53,11 @@ interface AckRepository {
 interface AuditLogRepository {
     fun append(entry: AuditLogEntry)
     fun findAll(): List<AuditLogEntry>
+}
+
+interface UnresolvedSightingRepository {
+    fun insertIfAbsent(item: UnresolvedSighting): Boolean
+    fun findUnresolvedByKisaId(kisaIdHex: String): List<UnresolvedSighting>
+    fun findAllUnresolved(): List<UnresolvedSighting>
+    fun markResolved(ids: List<String>, messageIdHex: String)
 }

@@ -31,3 +31,11 @@
 - `AesGcmKeyWrapper` ve `EcdsaAckSigner` test/yerel uygulamalarıdır; üretimde KMS/HSM arkasındaki arayüz uygulamalarıyla değiştirilecektir.
 - `InMemorySlidingWindowRateLimiter` tek süreç içindir; çoklu sunucu örneğinde `RateLimiter` arayüzüne Redis uygulaması takılacaktır (`docker-compose.yml` Redis 6380 hazırdır).
 - `totp_verified` 2FA kontrolü yer tutucu bayrak (`require2faForMutations`) olarak hazırdır; gerçek TOTP kaydı Faz 4/panel ile etkinleştirilecektir.
+
+---
+
+## 4. Faz 3.1 (A1–A6) Sertleştirme ve S1..S19 Mutasyon Kanıtları
+- **A1 (Tek Sorumluluklu Testler + S1..S19):** Önceki birleşik `pipeline_observerConsistencyFlag_tombstoneClosure_andRateLimit` testi üç ayrı tek sorumluluklu teste (`observerConsistencyFlag_...`, `tombstoneWithHigherSeq_...`, `deviceRateLimit_...`) bölündü ve `Faz31HardeningTest` eklendi. `S1..S19` (19/19) kasıtlı enjekte edilip gerçek başarısız test adları ve ilk 3 assertion satırı ile yakalandığı kanıtlandı.
+- **A3 (Cihaz Kaydı Kötüye Kullanımı):** `/v1/devices/register` için IP + global hız sınırı, 1000 kayıt patlamasında `REGISTRATION_BURST_WARNING` denetim kaydı ve <24s yeni kayıtlı cihazda azaltılmış güven skoru (`40` vs `55`) doğrulandı.
+- **A4 (ADR-014 — `unresolved_sightings`):** Tam paketi olmayan Mini-Beacon sighting'leri `unresolved_sightings` tablosunda tutulur; 10.000 sahte beacon-only flood güveni yükseltmez ve olay oluşturmaz; 2 bağımsız gözlemci `"Doğrulanmamış Sinyal"` adayı üretir; aynı gözlemcinin tekrarı sayılmaz; sonradan gelen tam paket `kisa_id` eşleşmesiyle çözer.
+- **A5 (Güvenlik Sertleştirmesi):** Kodda gömülü varsayılan JWT sırrı kaldırıldı; `APP_ENV=prod` profilinde eksik/zayıf sır veya `ALLOW_INSECURE_HTTP_TEST=true` sunucuyu başlatmaz; JWT `alg:none`/`exp`/`nbf` sıkı denetimi; PostgreSQL `V3` `audit_log` append-only tetikleyicisi Testcontainers'da `UPDATE` ve `DELETE` reddiyle kanıtlandı; reddedilen kayda ACK dönülmez.

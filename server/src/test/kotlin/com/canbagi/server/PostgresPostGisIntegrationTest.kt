@@ -7,6 +7,7 @@ import com.canbagi.server.model.RegisteredDevice
 import com.canbagi.server.model.SignedAckDto
 import com.canbagi.server.model.StoredSighting
 import com.canbagi.server.model.StoredSosMessage
+import com.canbagi.server.model.UnresolvedSighting
 import com.canbagi.server.storage.PostGisDbscanClusterer
 import com.canbagi.server.storage.PostgresAckRepository
 import com.canbagi.server.storage.PostgresAuditLogRepository
@@ -15,6 +16,7 @@ import com.canbagi.server.storage.PostgresDeviceRepository
 import com.canbagi.server.storage.PostgresIncidentStatusRepository
 import com.canbagi.server.storage.PostgresSightingRepository
 import com.canbagi.server.storage.PostgresSosMessageRepository
+import com.canbagi.server.storage.PostgresUnresolvedSightingRepository
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -155,6 +157,54 @@ class PostgresPostGisIntegrationTest {
                 AuditLogEntry("au-1", "op1", "operator", "UPDATE_INCIDENT_STATUS", "inc-1", "status=kurtarıldı", "127.0.0.1", 1_760_000_300L)
             )
             assertEquals(1, auditRepo.findAll().size)
+
+            // Faz 3.1 A5: audit_log DB düzeyinde ekleme-sadece (UPDATE ve DELETE tetikleyici ile engellenir!)
+            var updateBlocked = false
+            try {
+                ds.connection.use { c ->
+                    c.createStatement().use { st -> st.executeUpdate("UPDATE audit_log SET details='tampered' WHERE id='au-1'") }
+                }
+            } catch (e: Exception) {
+                updateBlocked = e.message?.contains("append-only", ignoreCase = true) == true
+            }
+            assertTrue("audit_log UPDATE DB düzeyinde reddedilmeli", updateBlocked)
+
+            var deleteBlocked = false
+            try {
+                ds.connection.use { c ->
+                    c.createStatement().use { st -> st.executeUpdate("DELETE FROM audit_log WHERE id='au-1'") }
+                }
+            } catch (e: Exception) {
+                deleteBlocked = e.message?.contains("append-only", ignoreCase = true) == true
+            }
+            assertTrue("audit_log DELETE DB düzeyinde reddedilmeli", deleteBlocked)
+
+            // Faz 3.1 A4: unresolved_sightings Postgres round-trip ve çözümleme
+            val unrRepo = PostgresUnresolvedSightingRepository(ds)
+            val unr = UnresolvedSighting(
+                id = "unr-1",
+                dedupKey = "obs1|deadbeef:1|0",
+                observerDeviceIdHex = "1122334455667788",
+                targetKisaIdHex = "deadbeef",
+                targetSeq = 1,
+                rssiAvgDbm = -75,
+                rssiMaxDbm = -70,
+                sampleCount = 2,
+                observerLat = 39.9207,
+                observerLon = 32.8541,
+                claimedLat = 39.9208,
+                claimedLon = 32.8542,
+                observationAgeMin = 3,
+                receivedAtEpochSec = 1_760_000_240L,
+                reconstructedEpochSec = 1_760_000_060L,
+                resolvedToMessageId = null,
+                rawBytes = ByteArray(80) { 5 }
+            )
+            assertTrue(unrRepo.insertIfAbsent(unr))
+            assertFalse(unrRepo.insertIfAbsent(unr))
+            assertEquals(1, unrRepo.findUnresolvedByKisaId("deadbeef").size)
+            unrRepo.markResolved(listOf("unr-1"), msg.messageIdHex)
+            assertEquals(0, unrRepo.findUnresolvedByKisaId("deadbeef").size)
         }
     }
 

@@ -1,4 +1,4 @@
-﻿package com.canbagi.server.trust
+package com.canbagi.server.trust
 
 import com.canbagi.server.config.TrustScoreConfig
 import com.canbagi.server.model.TrustEvaluation
@@ -7,6 +7,8 @@ import com.canbagi.server.model.TrustLevel
 data class TrustScoreInput(
     val signatureValid: Boolean,
     val isRegisteredDevice: Boolean,
+    val registeredAtEpochSec: Long? = null,
+    val eventEpochSec: Long? = null,
     val independentObserverIds: Set<String> = emptySet(),
     val hasInconsistentSighting: Boolean = false,
     val isMockLocation: Boolean = false,
@@ -15,9 +17,11 @@ data class TrustScoreInput(
 )
 
 /**
- * Faz 3 B3 — Kural tabanlı, şeffaf ve açıklanabilir güven skoru motoru.
+ * Faz 3 B3 + Faz 3.1 A3 — Kural tabanlı, şeffaf ve açıklanabilir güven skoru motoru.
  * YALNIZCA karar destek göstergesi üretir; otomatik kurtarma önceliklendirme/yönlendirme YAPMAZ.
- * Tüm ağırlıklar ve seviye eşikleri [TrustScoreConfig] içinde "başlangıç hipotezi" olarak yapılandırılır.
+ * - "kayıtlı cihaz" tam puanı yalnızca kayıt, olay zamanından en az 24 saat (config) ÖNCE yapıldıysa verilir;
+ *   yakın zamanlı kayıt azaltılmış puan alır ("başlangıç hipotezi").
+ * - Bağımsız gözlemciler Set üzerinden tekilleştirilir; aynı gözlemci asla birden çok kez sayılmaz.
  */
 class TrustScoreEngine(
     private val config: TrustScoreConfig = TrustScoreConfig()
@@ -32,8 +36,18 @@ class TrustScoreEngine(
         }
 
         if (input.isRegisteredDevice) {
-            rawScore += config.registeredDeviceBonus
-            reasons.add("kayıtlı cihaz (+${config.registeredDeviceBonus})")
+            val isMature = if (input.registeredAtEpochSec != null && input.eventEpochSec != null) {
+                (input.eventEpochSec - input.registeredAtEpochSec) >= config.matureRegistrationAgeSeconds
+            } else {
+                true
+            }
+            if (isMature) {
+                rawScore += config.registeredDeviceBonus
+                reasons.add("kayıtlı cihaz ≥24s (+${config.registeredDeviceBonus})")
+            } else {
+                rawScore += config.recentRegisteredDeviceBonus
+                reasons.add("yeni kayıtlı cihaz <24s (+${config.recentRegisteredDeviceBonus})")
+            }
         } else {
             rawScore += config.unregisteredPenalty
             reasons.add("kayıtsız (${config.unregisteredPenalty})")

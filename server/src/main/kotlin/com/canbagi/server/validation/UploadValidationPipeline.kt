@@ -1,4 +1,4 @@
-﻿package com.canbagi.server.validation
+package com.canbagi.server.validation
 
 import com.canbagi.protocol.DeviceIdDeriver
 import com.canbagi.protocol.FullPacket
@@ -21,6 +21,8 @@ import com.canbagi.server.crypto.P256KeyUtils
 import com.canbagi.server.model.SignedAckDto
 import com.canbagi.server.model.StoredSighting
 import com.canbagi.server.model.StoredSosMessage
+import com.canbagi.server.model.TrustLevel
+import com.canbagi.server.model.UnresolvedSighting
 import com.canbagi.server.model.UploadEnvelopeRequest
 import com.canbagi.server.model.UploadEnvelopeResponse
 import com.canbagi.server.model.UploadReasonCode
@@ -29,8 +31,10 @@ import com.canbagi.server.model.UploadRecordResult
 import com.canbagi.server.ratelimit.RateLimiter
 import com.canbagi.server.storage.AckRepository
 import com.canbagi.server.storage.DeviceRepository
+import com.canbagi.server.storage.InMemoryUnresolvedSightingRepository
 import com.canbagi.server.storage.SightingRepository
 import com.canbagi.server.storage.SosMessageRepository
+import com.canbagi.server.storage.UnresolvedSightingRepository
 import com.canbagi.server.trust.TrustScoreEngine
 import com.canbagi.server.trust.TrustScoreInput
 import java.util.Base64
@@ -60,6 +64,7 @@ class UploadValidationPipeline(
     private val keyWrapper: KeyWrapper,
     private val ackSigner: AckSigner,
     private val rateLimiter: RateLimiter,
+    private val unresolvedSightingRepo: UnresolvedSightingRepository = InMemoryUnresolvedSightingRepository(),
     private val trustEngine: TrustScoreEngine = TrustScoreEngine(config.trustConfig),
     private val clockEpochSec: () -> Long = { System.currentTimeMillis() / 1000L }
 ) {
@@ -196,7 +201,46 @@ class UploadValidationPipeline(
         val kisaIdHex = HexUtils.toHex(verified.kisaId)
         val isTombstone = verified.note.startsWith("TOMBSTONE:")
 
-        // Adım 10 & 12: Mevcut gözlemlerle tutarlılık + Güven skoru hesaplama
+        // ADR-014 (A4): Önceden Mini-Beacon (kisa_id, seq) ile gelmiş çözülmemiş sighting'leri bu tam paketle çöz!
+        val pendingUnresolved = unresolvedSightingRepo.findUnresolvedByKisaId(kisaIdHex)
+        if (pendingUnresolved.isNotEmpty()) {
+            val resolvedIds = mutableListOf<String>()
+            for (u in pendingUnresolved) {
+                val obsInconsistent = if (u.observerLat != null && u.observerLon != null &&
+                    verified.plainLocation != null
+                ) {
+                    GeoDistance.haversineMeters(
+                        u.observerLat, u.observerLon,
+                        verified.plainLocation!!.latitude, verified.plainLocation!!.longitude
+                    ) > config.observerConsistencyThresholdMeters
+                } else {
+                    false
+                }
+                val promoted = StoredSighting(
+                    id = "sg-res-${u.id}",
+                    dedupKey = "${u.observerDeviceIdHex}|$messageIdHex|${u.observationAgeMin / config.sightingDedupWindowMinutes.coerceAtLeast(1)}",
+                    observerDeviceIdHex = u.observerDeviceIdHex,
+                    targetMessageIdHex = messageIdHex,
+                    targetKisaIdHex = u.targetKisaIdHex,
+                    targetSeq = u.targetSeq,
+                    rssiAvgDbm = u.rssiAvgDbm,
+                    rssiMaxDbm = u.rssiMaxDbm,
+                    sampleCount = u.sampleCount,
+                    observerLat = u.observerLat,
+                    observerLon = u.observerLon,
+                    observationAgeMin = u.observationAgeMin,
+                    receivedAtEpochSec = u.receivedAtEpochSec,
+                    reconstructedEpochSec = u.reconstructedEpochSec,
+                    inconsistentWithTarget = obsInconsistent,
+                    rawBytes = u.rawBytes
+                )
+                sightingRepo.insertIfAbsent(promoted)
+                resolvedIds.add(u.id)
+            }
+            unresolvedSightingRepo.markResolved(resolvedIds, messageIdHex)
+        }
+
+        // Adım 10 & 12: Mevcut gözlemlerle tutarlılık + Güven skoru hesaplama (kayıt yaşı ≥24s kontrolü dahil)
         val existingSightings = sightingRepo.findForTarget(messageIdHex, kisaIdHex)
         val inconsistent = checkSightingsConsistency(
             targetLat = verified.plainLocation?.latitude,
@@ -209,6 +253,8 @@ class UploadValidationPipeline(
             TrustScoreInput(
                 signatureValid = true,
                 isRegisteredDevice = !isUnregistered,
+                registeredAtEpochSec = registered?.registeredAtEpochSec,
+                eventEpochSec = reconstructedEpochSec,
                 independentObserverIds = observerIds,
                 hasInconsistentSighting = inconsistent,
                 isMockLocation = input.isMockLocation,
@@ -320,17 +366,28 @@ class UploadValidationPipeline(
             sightings = existingSightings
         )
 
-        val trust = trustEngine.evaluate(
-            TrustScoreInput(
-                signatureValid = hmacVerified,
-                isRegisteredDevice = isRegistered,
-                independentObserverIds = existingSightings.map { it.observerDeviceIdHex }.toSet(),
-                hasInconsistentSighting = inconsistent,
-                isMockLocation = input.isMockLocation,
-                isAutoTriggered = input.isAutoTriggered,
-                ageMinutes = beacon.ageMinutes
+        val trust = if (isRegistered) {
+            trustEngine.evaluate(
+                TrustScoreInput(
+                    signatureValid = hmacVerified,
+                    isRegisteredDevice = true,
+                    registeredAtEpochSec = registered?.registeredAtEpochSec,
+                    eventEpochSec = reconstructedEpochSec,
+                    independentObserverIds = existingSightings.map { it.observerDeviceIdHex }.toSet(),
+                    hasInconsistentSighting = inconsistent,
+                    isMockLocation = input.isMockLocation,
+                    isAutoTriggered = input.isAutoTriggered,
+                    ageMinutes = beacon.ageMinutes
+                )
             )
-        )
+        } else {
+            // ADR-014: Doğrulanamayan mini-beacon hiçbir zaman Düşük veya üstü güven almaz
+            com.canbagi.server.model.TrustEvaluation(
+                score = 0,
+                level = TrustLevel.UNVERIFIED,
+                reasons = listOf("doğrulanmamış mini-beacon (tam paket yok)")
+            )
+        }
 
         val recordId = "mb-$kisaIdHex-${beacon.seq}"
         val stored = StoredSosMessage(
@@ -447,8 +504,49 @@ class UploadValidationPipeline(
             if (targetKisaIdHex != null) addAll(messageRepo.findByKisaId(targetKisaIdHex))
         }.distinctBy { it.id }
 
-        var sightingInconsistent = false
+        val fullTargets = targetMessages.filter { it.kind == "full_packet" }
         val obsPoint = verified.observerLocation?.location
+
+        // ADR-014 (A4): ByTempKey (mini-beacon) sighting'i için henüz tam paket yoksa unresolved_sightings'e yaz!
+        if (targetMsgIdHex == null && targetKisaIdHex != null && fullTargets.isEmpty()) {
+            val claimedBeacon = targetMessages.firstOrNull { it.kind == "mini_beacon" }
+            val unresolvedId = "unr-${UUID.nameUUIDFromBytes(dedupKey.toByteArray(Charsets.UTF_8))}"
+            val insertedUnresolved = unresolvedSightingRepo.insertIfAbsent(
+                UnresolvedSighting(
+                    id = unresolvedId,
+                    dedupKey = dedupKey,
+                    observerDeviceIdHex = observerIdHex,
+                    targetKisaIdHex = targetKisaIdHex,
+                    targetSeq = targetSeq ?: 0,
+                    rssiAvgDbm = verified.rssiAvgDbm,
+                    rssiMaxDbm = verified.rssiMaxDbm,
+                    sampleCount = verified.rssiSampleCount,
+                    observerLat = obsPoint?.latitude,
+                    observerLon = obsPoint?.longitude,
+                    claimedLat = claimedBeacon?.latitude,
+                    claimedLon = claimedBeacon?.longitude,
+                    observationAgeMin = verified.observationAgeMinutes,
+                    receivedAtEpochSec = receivedEpochSec,
+                    reconstructedEpochSec = reconstructedEpochSec,
+                    resolvedToMessageId = null,
+                    rawBytes = rawBytes
+                )
+            )
+            val ack = issueSignedAck(unresolvedId, receivedEpochSec)
+            return UploadRecordResult(
+                index = index,
+                status = if (insertedUnresolved) "accepted" else "duplicate",
+                reasonCode = if (insertedUnresolved) UploadReasonCode.OK else UploadReasonCode.DUPLICATE,
+                recordId = unresolvedId,
+                reconstructedEpochSec = reconstructedEpochSec,
+                trustScore = 0,
+                trustLevel = TrustLevel.UNVERIFIED.label,
+                trustReasons = listOf("çözülmemiş mini-beacon sighting (tam paket bekleniyor)"),
+                flags = listOf("çözülmemiş_sighting")
+            ) to ack
+        }
+
+        var sightingInconsistent = false
         if (obsPoint != null) {
             for (target in targetMessages) {
                 if (target.latitude != null && target.longitude != null) {

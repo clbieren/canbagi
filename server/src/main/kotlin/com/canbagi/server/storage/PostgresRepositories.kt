@@ -7,6 +7,7 @@ import com.canbagi.server.model.RegisteredDevice
 import com.canbagi.server.model.SignedAckDto
 import com.canbagi.server.model.StoredSighting
 import com.canbagi.server.model.StoredSosMessage
+import com.canbagi.server.model.UnresolvedSighting
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
 import org.flywaydb.core.Flyway
@@ -505,6 +506,119 @@ class PostgresAuditLogRepository(private val ds: DataSource) : AuditLogRepositor
                                 details = rs.getString(6),
                                 ipAddress = rs.getString(7),
                                 createdAtEpochSec = rs.getLong(8)
+                            )
+                        )
+                    }
+                }
+            }
+        }
+        return list
+    }
+}
+
+class PostgresUnresolvedSightingRepository(private val ds: DataSource) : UnresolvedSightingRepository {
+    override fun insertIfAbsent(item: UnresolvedSighting): Boolean {
+        ds.connection.use { conn ->
+            conn.prepareStatement(
+                """
+                INSERT INTO unresolved_sightings (
+                    id, dedup_key, observer_device_id_hex, target_kisa_id_hex, target_seq,
+                    rssi_avg_dbm, rssi_max_dbm, sample_count, observer_geom, claimed_lat, claimed_lon,
+                    observation_age_min, received_at_epoch_sec, reconstructed_epoch_sec, resolved_to_message_id, raw_bytes
+                ) VALUES (
+                    ?, ?, ?, ?, ?,
+                    ?, ?, ?, CASE WHEN ? IS NOT NULL AND ? IS NOT NULL THEN ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography ELSE NULL END, ?, ?,
+                    ?, ?, ?, ?, ?
+                )
+                ON CONFLICT (dedup_key) DO NOTHING
+                """.trimIndent()
+            ).use { ps ->
+                ps.setString(1, item.id)
+                ps.setString(2, item.dedupKey)
+                ps.setString(3, item.observerDeviceIdHex)
+                ps.setString(4, item.targetKisaIdHex.lowercase())
+                ps.setInt(5, item.targetSeq)
+                ps.setInt(6, item.rssiAvgDbm)
+                ps.setInt(7, item.rssiMaxDbm)
+                ps.setInt(8, item.sampleCount)
+                if (item.observerLon != null && item.observerLat != null) {
+                    ps.setDouble(9, item.observerLon)
+                    ps.setDouble(10, item.observerLat)
+                    ps.setDouble(11, item.observerLon)
+                    ps.setDouble(12, item.observerLat)
+                } else {
+                    ps.setNull(9, Types.DOUBLE)
+                    ps.setNull(10, Types.DOUBLE)
+                    ps.setNull(11, Types.DOUBLE)
+                    ps.setNull(12, Types.DOUBLE)
+                }
+                if (item.claimedLat != null) ps.setDouble(13, item.claimedLat) else ps.setNull(13, Types.DOUBLE)
+                if (item.claimedLon != null) ps.setDouble(14, item.claimedLon) else ps.setNull(14, Types.DOUBLE)
+                ps.setInt(15, item.observationAgeMin)
+                ps.setLong(16, item.receivedAtEpochSec)
+                ps.setLong(17, item.reconstructedEpochSec)
+                ps.setString(18, item.resolvedToMessageId)
+                ps.setBytes(19, item.rawBytes)
+                return ps.executeUpdate() > 0
+            }
+        }
+    }
+
+    override fun findUnresolvedByKisaId(kisaIdHex: String): List<UnresolvedSighting> =
+        query("WHERE resolved_to_message_id IS NULL AND target_kisa_id_hex = ?", kisaIdHex.lowercase())
+
+    override fun findAllUnresolved(): List<UnresolvedSighting> =
+        query("WHERE resolved_to_message_id IS NULL", null)
+
+    override fun markResolved(ids: List<String>, messageIdHex: String) {
+        if (ids.isEmpty()) return
+        ds.connection.use { conn ->
+            conn.prepareStatement("UPDATE unresolved_sightings SET resolved_to_message_id = ? WHERE id = ?").use { ps ->
+                for (id in ids) {
+                    ps.setString(1, messageIdHex)
+                    ps.setString(2, id)
+                    ps.addBatch()
+                }
+                ps.executeBatch()
+            }
+        }
+    }
+
+    private fun query(where: String, param: String?): List<UnresolvedSighting> {
+        val list = mutableListOf<UnresolvedSighting>()
+        ds.connection.use { conn ->
+            conn.prepareStatement(
+                """
+                SELECT id, dedup_key, observer_device_id_hex, target_kisa_id_hex, target_seq,
+                       rssi_avg_dbm, rssi_max_dbm, sample_count,
+                       ST_Y(observer_geom::geometry), ST_X(observer_geom::geometry),
+                       claimed_lat, claimed_lon, observation_age_min,
+                       received_at_epoch_sec, reconstructed_epoch_sec, resolved_to_message_id, raw_bytes
+                FROM unresolved_sightings $where
+                """.trimIndent()
+            ).use { ps ->
+                if (param != null) ps.setString(1, param)
+                ps.executeQuery().use { rs ->
+                    while (rs.next()) {
+                        list.add(
+                            UnresolvedSighting(
+                                id = rs.getString(1),
+                                dedupKey = rs.getString(2),
+                                observerDeviceIdHex = rs.getString(3),
+                                targetKisaIdHex = rs.getString(4),
+                                targetSeq = rs.getInt(5),
+                                rssiAvgDbm = rs.getInt(6),
+                                rssiMaxDbm = rs.getInt(7),
+                                sampleCount = rs.getInt(8),
+                                observerLat = (rs.getObject(9) as? Number)?.toDouble(),
+                                observerLon = (rs.getObject(10) as? Number)?.toDouble(),
+                                claimedLat = (rs.getObject(11) as? Number)?.toDouble(),
+                                claimedLon = (rs.getObject(12) as? Number)?.toDouble(),
+                                observationAgeMin = rs.getInt(13),
+                                receivedAtEpochSec = rs.getLong(14),
+                                reconstructedEpochSec = rs.getLong(15),
+                                resolvedToMessageId = rs.getString(16),
+                                rawBytes = rs.getBytes(17)
                             )
                         )
                     }

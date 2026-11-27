@@ -76,3 +76,18 @@ Her önemli teknik karar burada kısa ADR formatında belgelenir.
 - **Gerekçe:** Mobil ve sunucu arasında protokol v1.1 ikili çözücülerini tek kaynakta tutarak şema sürüklenmesini (drift) sıfırlar.
 - **Ortak Hata Riski ve Azaltma:** İstemci ve sunucunun aynı `:protocol` kodeğini paylaşmasından doğabilecek ortak hata (shared-bug) riski, (1) `docs/golden/golden_vectors.json` altın vektörleri, (2) yalnızca `docs/PROTOCOL_V1_1.md` + `docs/api/openapi.yaml` üzerinden yazılan bağımsız Python doğrulayıcısı ve HTTP sözleşme testi (`tools/verify_py/`) ile kapatılır.
 - **Alternatifler:** Go veya Rust ile ayrı sunucu yazımı (çift kodek bakım maliyeti daha yüksek; v2 aşamasında yüksek ölçekli uç düğüm gerekirse yeniden değerlendirilir).
+
+## ADR-014: Mini-Beacon Kaynaklı Çözülmemiş Sighting Politikası (Faz 3.1 A4)
+- **Durum:** Kabul edildi
+- **Karar:** Tam paketi henüz sunucuya ulaşmamış Mini-Beacon (`(kisa_id, seq)`) gözlemleri (`SightingRecord` / `ByTempKey`) kriptografik olarak kaynak cihazla eşleştirilemediği için doğrulanamaz kabul edilir:
+  1. Bu gözlemler ayrı `unresolved_sightings` tablosunda/deposunda `(kisa_id, seq)` anahtarıyla saklanır; Mini-Beacon konumu sunucuda yalnızca "gözlemcilerin duyduğu iddia" (`claimed_location`) olarak tutulur.
+  2. Tam paket sonradan geldiğinde `kisa_id` eşleşmesiyle ilgili `unresolved_sightings` kayıtları çözülerek normal `sightings` hattına aktarılır ve hedef tam paketin güven skoru yeniden hesaplanır.
+  3. Çözülmemiş gözlemler hiçbir zaman `Düşük` veya üstü güven seviyesi almaz (`Doğrulanmamış` kalır) ve tek başına olay (`incident`) oluşturmaz.
+  4. Aynı `(kisa_id, seq)` için yapılandırılabilir bölge yarıçapı (varsayılan `250 m`) ve zaman penceresi (varsayılan `60 dk`) içinde **en az 2 bağımsız gözlemci** bildirim yaparsa (aynı gözlemcinin tekrarı sayılmaz), panelde açıkça **`"Doğrulanmamış Sinyal"`** adayı olarak gösterilir.
+  5. `sos_messages` tablosunda `kisa_id_hex` indeksi bulunur (`idx_sos_messages_kisa_id`).
+- **Gerekçe:** Sahte Mini-Beacon taşkınlarının (flood) sahte olay yaratmasını ve güven skorunu şişirmesini engellerken, tam paketi henüz aktarılamamış gerçek sinyallerin çoklu bağımsız gözlemle karar destek göstergesi olarak görünür kalmasını sağlar.
+
+## ADR-015: Operatör Kimlik Doğrulaması ve Gelecek OIDC/Keycloak Geçişi (Faz 4 B0)
+- **Durum:** Kabul edildi (Faz 4 başlangıcı)
+- **Karar:** Faz 4 yetkili web panelinde operatör girişi Argon2id parola özetleme + RFC 6238 TOTP + `HttpOnly; Secure; SameSite=Strict` oturum çerezi + mutasyon isteklerinde CSRF jetonu ile uygulanır; kullanıcı oluşturma yalnızca CLI/seed üzerinden yapılır (UI'dan kullanıcı yönetimi yoktur).
+- **Gelecek Yol Haritası:** Kurumsal üretim dağıtımında (AFAD/yetkili kurum) yerel kullanıcı tablosu yerine OIDC/Keycloak kimlik sağlayıcısına geçilmesi hedeflenir.

@@ -1,14 +1,31 @@
 package com.canbagi.server.config
 
+enum class AppEnv(val value: String) {
+    PROD("prod"),
+    DEV("dev"),
+    TEST("test");
+
+    companion object {
+        fun parse(raw: String?): AppEnv = when (raw?.trim()?.lowercase()) {
+            "prod", "production" -> PROD
+            "test" -> TEST
+            "dev", "development", null, "" -> DEV
+            else -> throw IllegalArgumentException("Geçersiz APP_ENV değeri: $raw (beklenen: prod, dev, test)")
+        }
+    }
+}
+
 /**
- * Faz 3 Sunucu yapılandırması.
- * Tüm güven skoru eşikleri ve tutarlılık/kümeleme parametreleri "başlangıç hipotezi"dir;
- * saha verisiyle kalibre edilmek üzere yapılandırılabilir tutulur.
+ * Faz 3 / 3.1 Sunucu yapılandırması.
+ * Tüm güven skoru eşikleri, kayıt olgunluk süresi ve kümeleme parametreleri "başlangıç hipotezi"dir.
+ * Kodda gömülü varsayılan sır (JWT secret vb.) BULUNMAZ; üretimde (APP_ENV=prod) eksik/zayıf sır sunucuyu başlatmaz.
  */
 data class TrustScoreConfig(
     // "başlangıç hipotezi" — kural tabanlı şeffaf güven puanlama ağırlıkları
     val validSignatureBonus: Int = 35,
     val registeredDeviceBonus: Int = 20,
+    val recentRegisteredDeviceBonus: Int = 5,            // <24 saat önce kayıtlı cihaz — "başlangıç hipotezi"
+    val matureRegistrationAgeSeconds: Long = 24L * 3600L, // 24 saat — "başlangıç hipotezi"
     val observerDiminishingBonuses: List<Int> = listOf(15, 10, 7, 5, 3),
     val maxObserverBonus: Int = 40,
     val unregisteredPenalty: Int = -20,
@@ -28,16 +45,23 @@ data class TrustScoreConfig(
 data class RateLimitConfig(
     val maxUploadsPerDevicePerMinute: Int = 60,
     val maxUploadsPerObserverPerMinute: Int = 120,
-    val maxRegistrationsPerIpPerMinute: Int = 30
+    val maxRegistrationsPerIpPerMinute: Int = 30,
+    val maxRegistrationsGlobalPerMinute: Int = 200,
+    val registrationBurstWarningPerMinute: Int = 100, // Toplu kayıt patlaması uyarı eşiği
+    val maxLoginAttemptsPerIpPerMinute: Int = 10
 )
 
 data class ClusteringConfig(
     // "başlangıç hipotezi" — aynı enkaz/bina çevresi kümeleme yarıçapı (metre)
     val dbscanEpsMeters: Double = 50.0,
-    val dbscanMinPoints: Int = 1
+    val dbscanMinPoints: Int = 1,
+    val unresolvedCandidateRadiusMeters: Double = 250.0,
+    val unresolvedCandidateWindowSeconds: Long = 3600L,
+    val unresolvedCandidateMinObservers: Int = 2
 )
 
 data class ServerConfig(
+    val appEnv: AppEnv = AppEnv.TEST,
     val port: Int = 8080,
     val allowInsecureHttpTest: Boolean = false,
     val maxEnvelopeCompressedBytes: Int = 256 * 1024,     // 256 KiB
@@ -46,11 +70,58 @@ data class ServerConfig(
     val maxTtlMinutes: Int = 7 * 24 * 60,                 // 7 gün (10080 dk)
     val observerConsistencyThresholdMeters: Double = 250.0, // Varsayılan 250 m
     val sightingDedupWindowMinutes: Int = 5,
-    val jwtSecret: String = "canbagi-dev-only-jwt-secret-change-in-prod-32b",
+    val jwtSecret: String = "",                           // Kodda gömülü varsayılan sır YOK!
     val jwtIssuer: String = "canbagi-server",
     val jwtAudience: String = "canbagi-panel",
-    val require2faForMutations: Boolean = false,          // 2FA yer tutucu bayrağı
+    val jwtClockSkewLeewaySeconds: Long = 5L,             // Küçük saat sapması toleransı (5 sn)
+    val require2faForMutations: Boolean = false,
     val trustConfig: TrustScoreConfig = TrustScoreConfig(),
     val rateLimitConfig: RateLimitConfig = RateLimitConfig(),
     val clusteringConfig: ClusteringConfig = ClusteringConfig()
-)
+) {
+    /**
+     * Faz 3.1 A5: Üretim profilinde (APP_ENV=prod) eksik/zayıf sır veya ALLOW_INSECURE_HTTP_TEST
+     * açıksa sunucu BAŞLAMAZ.
+     */
+    fun validateStartup() {
+        val forbiddenWeakFragments = listOf("replace_with", "changeme", "dev-only", "example", "secret123")
+        if (jwtSecret.isBlank()) {
+            throw IllegalStateException("CANBAGI_JWT_SECRET ortam değişkeni zorunludur (kodda varsayılan sır yoktur)")
+        }
+        if (appEnv == AppEnv.PROD) {
+            if (jwtSecret.length < 32) {
+                throw IllegalStateException("APP_ENV=prod için CANBAGI_JWT_SECRET en az 32 karakter olmalıdır")
+            }
+            if (forbiddenWeakFragments.any { jwtSecret.contains(it, ignoreCase = true) }) {
+                throw IllegalStateException("APP_ENV=prod için örnek/zayıf JWT sırrı kullanılamaz")
+            }
+            if (allowInsecureHttpTest) {
+                throw IllegalStateException("ALLOW_INSECURE_HTTP_TEST yalnızca APP_ENV=test ortamında etkinleştirilebilir; prod'da yasaktır")
+            }
+        } else if (allowInsecureHttpTest && appEnv != AppEnv.TEST) {
+            throw IllegalStateException("ALLOW_INSECURE_HTTP_TEST yalnızca APP_ENV=test ortamında etkinleştirilebilir (mevcut=${appEnv.value})")
+        }
+    }
+
+    companion object {
+        fun testDefault(
+            allowInsecureHttpTest: Boolean = true,
+            maxEnvelopeDecompressedBytes: Int = 2 * 1024 * 1024,
+            maxTtlMinutes: Int = 7 * 24 * 60,
+            observerConsistencyThresholdMeters: Double = 250.0,
+            rateLimitConfig: RateLimitConfig = RateLimitConfig(),
+            trustConfig: TrustScoreConfig = TrustScoreConfig(),
+            clusteringConfig: ClusteringConfig = ClusteringConfig()
+        ): ServerConfig = ServerConfig(
+            appEnv = AppEnv.TEST,
+            allowInsecureHttpTest = allowInsecureHttpTest,
+            maxEnvelopeDecompressedBytes = maxEnvelopeDecompressedBytes,
+            maxTtlMinutes = maxTtlMinutes,
+            observerConsistencyThresholdMeters = observerConsistencyThresholdMeters,
+            jwtSecret = "test-suite-ephemeral-signing-key-not-for-production-0123456789",
+            rateLimitConfig = rateLimitConfig,
+            trustConfig = trustConfig,
+            clusteringConfig = clusteringConfig
+        )
+    }
+}

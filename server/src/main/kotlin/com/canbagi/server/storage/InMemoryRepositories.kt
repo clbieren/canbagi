@@ -1,10 +1,11 @@
-﻿package com.canbagi.server.storage
+package com.canbagi.server.storage
 
 import com.canbagi.server.model.AuditLogEntry
 import com.canbagi.server.model.RegisteredDevice
 import com.canbagi.server.model.SignedAckDto
 import com.canbagi.server.model.StoredSighting
 import com.canbagi.server.model.StoredSosMessage
+import com.canbagi.server.model.UnresolvedSighting
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -107,4 +108,28 @@ class InMemoryAuditLogRepository : AuditLogRepository {
     }
 
     override fun findAll(): List<AuditLogEntry> = list.toList()
+}
+
+class InMemoryUnresolvedSightingRepository : UnresolvedSightingRepository {
+    private val byDedup = ConcurrentHashMap<String, UnresolvedSighting>()
+
+    override fun insertIfAbsent(item: UnresolvedSighting): Boolean =
+        byDedup.putIfAbsent(item.dedupKey, item) == null
+
+    override fun findUnresolvedByKisaId(kisaIdHex: String): List<UnresolvedSighting> =
+        byDedup.values.filter {
+            it.resolvedToMessageId == null && it.targetKisaIdHex.equals(kisaIdHex, ignoreCase = true)
+        }
+
+    override fun findAllUnresolved(): List<UnresolvedSighting> =
+        byDedup.values.filter { it.resolvedToMessageId == null }
+
+    override fun markResolved(ids: List<String>, messageIdHex: String) {
+        val idSet = ids.toSet()
+        for ((k, v) in byDedup) {
+            if (v.id in idSet) {
+                byDedup[k] = v.copy(resolvedToMessageId = messageIdHex)
+            }
+        }
+    }
 }

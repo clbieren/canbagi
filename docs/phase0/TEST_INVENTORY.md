@@ -46,3 +46,61 @@ Her test sınıfı, test metodu ve kanıtladığı iddia aşağıda listelenmiş
 | `GattBenchmarkCoordinatorTest` | `multithreadedRace_timeoutAndCallbackSimultaneously_recordedExactlyOnceAcross50Runs` | 50 gerçek çok-threadli timeout+callback yarışında her zaman tam 1 kayıt alındığını kanıtlar |
 | `BatteryBenchmarkRecorderTest` | `compute_calculatesExactOneHourDropRateAndCleanNote` | 60 dk pil düşüşü `%/saat` oranını ve CSV not biçimini kanıtlar |
 | `BatteryBenchmarkRecorderTest` | `compute_flagsShortSessionAndChargingWarning` | Şarj takılı, <55 dk ve pil artışı durumlarında uyarı bayraklarını kanıtlar |
+
+## C) `:app` Modülü — Faz 2 & Faz 3 Eklenen Testler (7 Yeni Test -> Toplam 24 Test)
+
+| Test Sınıfı | Test Adı | Neyi İddia Eder / Kanıtlar |
+|-------------|----------|----------------------------|
+| `VictimSosControllerTest` | `triggerSos_startsBleAnd112DialerDoesNotStopBroadcast` | SOS başlatınca BLE yayınının açıldığını, 112 `ACTION_DIAL` çağrısının BLE yayınını durdurmadığını kanıtlar |
+| `VictimSosControllerTest` | `markSafe_producesSignedTombstoneAndStopsAdvertising` | "Güvendeyim" eyleminin imzalı tombstone üretip yayını kapattığını kanıtlar |
+| `VictimSosControllerTest` | `outboxUploader_uploadsPendingRecordsAndRecordsAck` | `OutboxUploader` çevrimdışı kayıtları yükleyip ACK işaretlediğini kanıtlar |
+| `VictimSosComposeUiTest` | `sosButtonStartsFakeAdvertiser_and112FiresActionDialWithoutStoppingBroadcast` | (Robolectric + Compose UI) SOS tıklaması fake `BleAdvertiser` başlatır; 112 tıklaması `ACTION_DIAL` (`tel:112`) niyeti açar ve BLE yayını DURMAZ |
+| `VictimSosComposeUiTest` | `cancelAndMarkSafeButtonsBothProduceSignedTombstones` | (Robolectric + Compose UI) "İptal Et" (`TOMBSTONE:CANCELLED`) ve "Güvendeyim" (`TOMBSTONE:SAFE`) butonlarının ikisinin de `seq=1` imzalı tombstone ürettiğini kanıtlar |
+| `HttpUploadApiTest` | `rejectsPlainHttpWhenTestFlagDisabled` | `allowInsecureHttpForTest=false` iken düz `http://` adresinin reddedildiğini (TLS zorunluluğu) kanıtlar |
+| `HttpUploadApiTest` | `gzipUploadWithExponentialBackoffRetriesAndOutboxIntegration` | Gerçek `ServerSocket` sahte HTTP sunucusunda gzip sıkıştırma, 503 hatalarında üstel geri çekilme (`100ms, 200ms`) ve `OutboxUploader` entegrasyonunu kanıtlar |
+
+## D) `:server` Modülü — Faz 3 & Faz 3.1 (25 Test)
+
+| Test Sınıfı | Test Adı | Neyi İddia Eder / Kanıtlar |
+|-------------|----------|----------------------------|
+| `TrustAndValidationUnitTest` | `trustScoreEngine_allFactorsAndLevelsAndCaps` | Tüm güven faktörleri, azalan getiri, 0–100 kırpma ve 4 güven seviyesini kanıtlar |
+| `TrustAndValidationUnitTest` | `pipeline_timeReconstructionIgnoresSkewedDeviceClock_andTtlRejectsExpired` | Sunucunun cihaz saatine güvenmeyip `ALIM_ZAMANI - age` kurduğunu ve TTL aşan kaydı `ERR_TTL_EXPIRED` ile reddettiğini kanıtlar |
+| `TrustAndValidationUnitTest` | `pipeline_unregisteredDeviceWithTlv05AcceptedAsLowTrust_andWithoutTlv05Rejected` | TLV `0x05` olmadan kayıtsız cihazın reddedildiğini, TLV `0x05` ile `"kayıtsız/düşük güven"` olarak kabul edildiğini kanıtlar |
+| `TrustAndValidationUnitTest` | `observerConsistencyFlag_flagsFarObserverOver250m_andNotNullLocationObserver` | >250 m uzaktaki gözlemcide `"tutarsız"` bayrağı, konumsuz gözlemcide bayrak olmadığını kanıtlar |
+| `TrustAndValidationUnitTest` | `tombstoneWithHigherSeq_closesRecordAndIncidentMembership` | Daha yüksek `seq`'li imzalı tombstone kaydının olayı kapatıp aktif cihaz sayısını düşürdüğünü kanıtlar |
+| `TrustAndValidationUnitTest` | `deviceRateLimit_rejectsRequestsBeyondPerMinuteLimit` | Cihaz başı dakikalık hız sınırı aşılınca `ERR_RATE_LIMITED` döndüğünü kanıtlar |
+| `TrustAndValidationUnitTest` | `pipeline_10kFakeIdentityFloodRejectedWithoutCrash` | 10.000 sahte kimlik taşkınının (flood) çökmeden reddedildiğini kanıtlar |
+| `TrustAndValidationUnitTest` | `pipeline_coversAllValidationEdgeCasesAndBranches` | Bozuk base64, 0/201 B sınır, bilinmeyen kind, bozuk TLV `0x05`, `ERR_ID_MISMATCH`, mock bayrağı ve gözlemci hız sınırını kanıtlar |
+| `ServerHttpApiTest` | `all70GoldenVectorsOverHttp_validAcceptedAndInvalidRejected` | 70/70 altın vektörün HTTP `POST /v1/uploads` üzerinden beklenen kabul/red sonuçlarını verdiğini kanıtlar |
+| `ServerHttpApiTest` | `registerDevice_tlsGuardAndCompressed33BKey` | 33 B sıkıştırılmış P-256 kaydı, TLS zorunluluğu (`403`/`201`) ve uyumsuz `device_id` reddini (`400`) kanıtlar |
+| `ServerHttpApiTest` | `gzipUpload_idempotency3x_gzipBomb413_malformedJsonAndSqlInjection` | Gzip yükleme, 3x idempotency, imzalı `/v1/acks` doğrulaması, gzip bombası (`413`), bozuk JSON (`400`) ve SQL/kontrol karakterli not güvenliğini kanıtlar |
+| `ServerHttpApiTest` | `incidentsRbac_viewerForbiddenOnMutation_operatorSucceeds_andAuditLogRecorded` | JWT+RBAC (`401`/`403`/`200`), cihaz/kişi sayısı ayrımı, denetim izi ve yanıtta koordinat sızmadığını kanıtlar |
+| `Faz31HardeningTest` | `a3_recentRegistrationScoresLowerThanMature24hRegistration` | <24 saat kayıtlı cihazın güven skorunun ≥24 saat kayıtlı cihazdan düşük olduğunu kanıtlar |
+| `Faz31HardeningTest` | `a3_registrationBurst1000Requests_rateLimitedAndEmitsBurstWarningAudit` | 1000 kayıt patlamasının hız sınırıyla kesildiğini ve `REGISTRATION_BURST_WARNING` kaydı ürettiğini kanıtlar |
+| `Faz31HardeningTest` | `a4_fakeBeaconOnlyFlood10000_neverRaisesTrustAndCreatesZeroIncidents` | 10.000 sahte mini-beacon taşkınının güveni yükseltmediğini (`0`) ve olay oluşturmadığını kanıtlar |
+| `Faz31HardeningTest` | `a4_twoIndependentObserversCreateCandidate_sameObserverNotCounted_fullPacketResolves_wrongKisaDoesNotMatch` | ADR-014: 2 bağımsız gözlemci adayı, aynı gözlemci tekrarı reddi, tam paketle çözümleme ve yanlış `kisa_id` eşleşmemesini kanıtlar |
+| `Faz31HardeningTest` | `a5_prodEnvRefusesEmptyWeakSecretOrInsecureHttp` | `APP_ENV=prod` profilinde boş/zayıf sır veya `ALLOW_INSECURE_HTTP_TEST=true` durumunda sunucunun başlamadığını kanıtlar |
+| `Faz31HardeningTest` | `a5_jwtRejectsExpiredToken_futureNbf_andAlgNone` | Süresi dolmuş `exp`, gelecekte `nbf` ve `alg:none` JWT'lerin `401` ile reddedildiğini kanıtlar |
+| `Faz31HardeningTest` | `a5_rejectedRecordReceivesNoAck_andServerLogsContainNoCoordinates` | Reddedilen kayda ACK dönülmediğini ve gerçek Logback çıktısında koordinat bulunmadığını kanıtlar |
+| `Faz31HardeningTest` | `a1_sameObserverReportedTwiceInSameTarget_neverDoubleCountedInTrustScore` | Aynı gözlemcinin iki farklı zaman penceresinde bildirim yapsa da güven skorunda çift sayılmadığını kanıtlar |
+| `Faz31HardeningTest` | `a2_deviceClockYearsAheadAndBehind_bothReconstructedFromServerTimeMinusAge` | Cihaz saati yıllarca geri (2000) veya ileri (2100) olsa da sunucunun `ALIM_ZAMANI - age` kurduğunu kanıtlar |
+| `PostgresPostGisIntegrationTest` | `flywayFreshInstall_andAllPostgresRepositoriesRoundTrip` | (Gerçek Docker PostGIS) Flyway V1+V2+V3 sıfırdan kurulum, tüm depolar, `audit_log` DB append-only trigger (`UPDATE`/`DELETE` reddi) ve `unresolved_sightings` |
+| `PostgresPostGisIntegrationTest` | `flywayUpgradeFromV1ToV2_preservesExistingDataAndAddsV2Schema` | (Gerçek Docker PostGIS) Flyway V1->V2->V3 yükseltmede mevcut verinin korunduğunu kanıtlar |
+| `PostgresPostGisIntegrationTest` | `postgisStClusterDbscan_matchesPureKotlinDbscanEquivalence` | (Gerçek Docker PostGIS) `ST_ClusterDBSCAN` ile saf Kotlin DBSCAN küme bölümlemesinin %100 aynı olduğunu kanıtlar |
+| `PythonContractIntegrationTest` | `independentPythonContractVerifier_passesAll70GoldenVectorsOverLiveHttp` | Canlı Ktor/Netty sunucusuna karşı bağımsız Python HTTP sözleşme testinin 70/70 geçtiğini kanıtlar |
+
+## E) Faz 3 B7 Senaryo Eşleştirme Tablosu (A2)
+
+| Faz 3 B7 İstenen Senaryo | Karşılayan Test(ler) | Durum |
+|--------------------------|----------------------|-------|
+| 10.000'lik flood | `pipeline_10kFakeIdentityFloodRejectedWithoutCrash`, `a4_fakeBeaconOnlyFlood10000_neverRaisesTrustAndCreatesZeroIncidents` | GEÇTİ |
+| Gzip bombası | `gzipUpload_idempotency3x_gzipBomb413_malformedJsonAndSqlInjection` (413) | GEÇTİ |
+| Replay / Idempotency x3 | `gzipUpload_idempotency3x_gzipBomb413_malformedJsonAndSqlInjection`, `tombstoneWithHigherSeq_closesRecordAndIncidentMembership` | GEÇTİ |
+| Kayıtsız cihaz (TLV `0x05` / yok) | `pipeline_unregisteredDeviceWithTlv05AcceptedAsLowTrust_andWithoutTlv05Rejected` | GEÇTİ |
+| Bozuk JSON / Base64 | `gzipUpload_idempotency3x...`, `pipeline_coversAllValidationEdgeCasesAndBranches` | GEÇTİ |
+| Çok büyük zarf | `gzipUpload_idempotency3x...` (413), `pipeline_coversAllValidationEdgeCasesAndBranches` (201 B) | GEÇTİ |
+| SQL / kontrol karakterli alanlar | `gzipUpload_idempotency3x_gzipBomb413_malformedJsonAndSqlInjection` (`'; DROP TABLE...\u0000`) | GEÇTİ |
+| Yanlış cihaz saati (yıllarca ileri/geri) | `a2_deviceClockYearsAheadAndBehind_bothReconstructedFromServerTimeMinusAge` (2000 & 2100) | GEÇTİ |
+| RBAC (`viewer`/`operator`/`admin`) | `incidentsRbac_viewerForbiddenOnMutation_operatorSucceeds_andAuditLogRecorded` | GEÇTİ |
+| Log'da koordinat yok | `a5_rejectedRecordReceivesNoAck_andServerLogsContainNoCoordinates` (Logback `ListAppender`) | GEÇTİ |
+| Hız sınırı (cihaz, gözlemci, register) | `deviceRateLimit_...`, `pipeline_coversAllValidationEdgeCasesAndBranches`, `a3_registrationBurst1000Requests_...` | GEÇTİ |

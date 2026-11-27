@@ -121,6 +121,25 @@ data class IncidentStatusUpdateRequest(
     val note: String? = null
 )
 
+@Serializable
+data class UnverifiedSignalCandidateDto(
+    @SerialName("signal_id") val signalId: String,
+    val label: String = "Doğrulanmamış Sinyal",
+    @SerialName("kisa_id_hex") val kisaIdHex: String,
+    val seq: Int,
+    @SerialName("independent_observer_count") val independentObserverCount: Int,
+    @SerialName("claimed_lat") val claimedLat: Double? = null,
+    @SerialName("claimed_lon") val claimedLon: Double? = null,
+    @SerialName("first_seen_epoch_sec") val firstSeenEpochSec: Long,
+    @SerialName("last_seen_epoch_sec") val lastSeenEpochSec: Long,
+    @SerialName("trust_level") val trustLevel: String = "Doğrulanmamış"
+)
+
+@Serializable
+data class UnverifiedSignalsResponse(
+    val signals: List<UnverifiedSignalCandidateDto>
+)
+
 // ==================== Domain Modelleri ====================
 
 object UploadReasonCode {
@@ -232,4 +251,24 @@ data class AuditLogEntry(
     val details: String,
     val ipAddress: String,
     val createdAtEpochSec: Long
+)
+
+data class UnresolvedSighting(
+    val id: String,
+    val dedupKey: String,
+    val observerDeviceIdHex: String,
+    val targetKisaIdHex: String,
+    val targetSeq: Int,
+    val rssiAvgDbm: Int,
+    val rssiMaxDbm: Int,
+    val sampleCount: Int,
+    val observerLat: Double?,
+    val observerLon: Double?,
+    val claimedLat: Double?,
+    val claimedLon: Double?,
+    val observationAgeMin: Int,
+    val receivedAtEpochSec: Long,
+    val reconstructedEpochSec: Long,
+    val resolvedToMessageId: String? = null,
+    val rawBytes: ByteArray
 )

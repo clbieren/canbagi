@@ -1,4 +1,4 @@
-﻿package com.canbagi.server.ratelimit
+package com.canbagi.server.ratelimit
 
 import java.util.ArrayDeque
 import java.util.concurrent.ConcurrentHashMap

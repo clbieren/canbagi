@@ -71,7 +71,7 @@ class ServerHttpApiTest {
     @Test
     fun all70GoldenVectorsOverHttp_validAcceptedAndInvalidRejected() = testApplication {
         val deps = ServerDependencies(
-            config = ServerConfig(
+            config = ServerConfig.testDefault(
                 allowInsecureHttpTest = true,
                 maxTtlMinutes = 65_535,
                 rateLimitConfig = RateLimitConfig(maxUploadsPerDevicePerMinute = 1000, maxUploadsPerObserverPerMinute = 1000)
@@ -159,7 +159,7 @@ class ServerHttpApiTest {
 
     @Test
     fun registerDevice_tlsGuardAndCompressed33BKey() = testApplication {
-        val deps = ServerDependencies(config = ServerConfig(allowInsecureHttpTest = false))
+        val deps = ServerDependencies(config = ServerConfig.testDefault(allowInsecureHttpTest = false))
         application { canBagiModule(deps) }
 
         val signer = JvmEcdsaP256Signer()
@@ -201,7 +201,7 @@ class ServerHttpApiTest {
     @Test
     fun gzipUpload_idempotency3x_gzipBomb413_malformedJsonAndSqlInjection() = testApplication {
         val deps = ServerDependencies(
-            config = ServerConfig(allowInsecureHttpTest = true, maxEnvelopeDecompressedBytes = 64 * 1024),
+            config = ServerConfig.testDefault(allowInsecureHttpTest = true, maxEnvelopeDecompressedBytes = 64 * 1024),
             clockEpochSec = { 1_760_000_000L }
         )
         application { canBagiModule(deps) }
@@ -313,13 +313,14 @@ class ServerHttpApiTest {
 
     @Test
     fun incidentsRbac_viewerForbiddenOnMutation_operatorSucceeds_andAuditLogRecorded() = testApplication {
+        val nowSec = System.currentTimeMillis() / 1000L
         val deps = ServerDependencies(
-            config = ServerConfig(allowInsecureHttpTest = true),
-            clockEpochSec = { 1_760_000_000L }
+            config = ServerConfig.testDefault(allowInsecureHttpTest = true),
+            clockEpochSec = { nowSec }
         )
         application { canBagiModule(deps) }
 
-        val jwt = JwtTokenService(deps.config)
+        val jwt = JwtTokenService(deps.config, clockMs = { nowSec * 1000L })
         val viewerToken = jwt.issueToken("u-viewer", OperatorRole.VIEWER)
         val operatorToken = jwt.issueToken("u-op", OperatorRole.OPERATOR, totpVerified = true)
 

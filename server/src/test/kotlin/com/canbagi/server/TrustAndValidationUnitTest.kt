@@ -77,7 +77,7 @@ class TrustAndValidationUnitTest {
     fun trustScoreEngine_allFactorsAndLevelsAndCaps() {
         val engine = TrustScoreEngine()
 
-        // Kayıtlı + imza geçerli + 3 bağımsız gözlemci => Yüksek (>=75)
+        // Kayıtlı (≥24s) + imza geçerli + 3 bağımsız gözlemci => Yüksek (>=75)
         val high = engine.evaluate(
             TrustScoreInput(
                 signatureValid = true,
@@ -318,29 +318,22 @@ class TrustAndValidationUnitTest {
     }
 
     @Test
-    fun pipeline_observerConsistencyFlag_tombstoneClosure_andRateLimit() {
+    fun observerConsistencyFlag_flagsFarObserverOver250m_andNotNullLocationObserver() {
         val devRepo = InMemoryDeviceRepository()
         val msgRepo = InMemorySosMessageRepository()
         val sightRepo = InMemorySightingRepository()
         val ackRepo = InMemoryAckRepository()
-        val statusRepo = InMemoryIncidentStatusRepository()
 
         val victimSigner = JvmEcdsaP256Signer()
         val victimKey = ByteArray(32) { (0x51 + it).toByte() }
         val obs1Signer = JvmEcdsaP256Signer()
-        val obs1Key = ByteArray(32) { (0x61 + it).toByte() }
         val obs2Signer = JvmEcdsaP256Signer()
-        val obs2Key = ByteArray(32) { (0x71 + it).toByte() }
-
         registerHelper(devRepo, victimSigner, victimKey)
-        registerHelper(devRepo, obs1Signer, obs1Key)
-        registerHelper(devRepo, obs2Signer, obs2Key)
+        registerHelper(devRepo, obs1Signer, ByteArray(32) { (0x61 + it).toByte() })
+        registerHelper(devRepo, obs2Signer, ByteArray(32) { (0x71 + it).toByte() })
 
         val pipeline = UploadValidationPipeline(
-            config = ServerConfig(
-                observerConsistencyThresholdMeters = 250.0,
-                rateLimitConfig = RateLimitConfig(maxUploadsPerDevicePerMinute = 3, maxUploadsPerObserverPerMinute = 5)
-            ),
+            config = ServerConfig.testDefault(observerConsistencyThresholdMeters = 250.0),
             deviceRepo = devRepo,
             messageRepo = msgRepo,
             sightingRepo = sightRepo,
@@ -372,37 +365,25 @@ class TrustAndValidationUnitTest {
             signer = victimSigner,
             privacyMode = LocationPrivacyMode.PRECISE_PLAIN
         )
-
-        // Gözlemci 1: konumu YOK -> tutarsız bayrağı OLMAMALI
         val sNoLoc = SightingRecordCodec.encode(
             SightingRecord(
                 isTest = true,
                 observerDeviceId = DeviceIdDeriver.derive(obs1Signer.publicKeyX509()),
                 target = SightingTarget.ByMessageId(msgId),
-                rssiAvgDbm = -72,
-                rssiMaxDbm = -68,
-                rssiSampleCount = 4,
-                phy = BlePhyType.LE_1M,
-                observerLocation = null,
-                observationAgeMinutes = 2,
-                carrierHopCount = 0
+                rssiAvgDbm = -72, rssiMaxDbm = -68, rssiSampleCount = 4,
+                phy = BlePhyType.LE_1M, observerLocation = null, observationAgeMinutes = 2
             ),
             observerSigner = obs1Signer
         )
-
-        // Gözlemci 2: ~1.5 km uzakta -> "tutarsız" bayrağı SET edilmeli!
         val sFar = SightingRecordCodec.encode(
             SightingRecord(
                 isTest = true,
                 observerDeviceId = DeviceIdDeriver.derive(obs2Signer.publicKeyX509()),
                 target = SightingTarget.ByMessageId(msgId),
-                rssiAvgDbm = -80,
-                rssiMaxDbm = -75,
-                rssiSampleCount = 2,
+                rssiAvgDbm = -80, rssiMaxDbm = -75, rssiSampleCount = 2,
                 phy = BlePhyType.LE_1M,
                 observerLocation = ObserverLocationFix(GeoPoint(39.9350, 32.8541), 15, 3),
-                observationAgeMinutes = 1,
-                carrierHopCount = 1
+                observationAgeMinutes = 1
             ),
             observerSigner = obs2Signer
         )
@@ -417,52 +398,123 @@ class TrustAndValidationUnitTest {
             )
         )
         assertEquals("accepted", r1.results[0].status)
-        assertFalse(r1.results[1].flags.contains("tutarsız"))
-        assertTrue(r1.results[2].flags.contains("tutarsız"))
+        assertFalse("Konumu olmayan gözlemci tutarsız bayrağı üretmemeli", r1.results[1].flags.contains("tutarsız"))
+        assertTrue(">250 m uzaktaki gözlemci tutarsız bayrağı üretmeli", r1.results[2].flags.contains("tutarsız"))
+    }
 
-        // İmzalı daha yüksek seq'li tombstone kaydı kapatır
+    @Test
+    fun tombstoneWithHigherSeq_closesRecordAndIncidentMembership() {
+        val devRepo = InMemoryDeviceRepository()
+        val msgRepo = InMemorySosMessageRepository()
+        val sightRepo = InMemorySightingRepository()
+        val ackRepo = InMemoryAckRepository()
+        val statusRepo = InMemoryIncidentStatusRepository()
+
+        val victimSigner = JvmEcdsaP256Signer()
+        val victimKey = ByteArray(32) { (0x51 + it).toByte() }
+        registerHelper(devRepo, victimSigner, victimKey)
+
+        val pipeline = UploadValidationPipeline(
+            config = ServerConfig.testDefault(),
+            deviceRepo = devRepo,
+            messageRepo = msgRepo,
+            sightingRepo = sightRepo,
+            ackRepo = ackRepo,
+            keyWrapper = keyWrapper,
+            ackSigner = EcdsaAckSigner(),
+            rateLimiter = InMemorySlidingWindowRateLimiter(),
+            clockEpochSec = { 1_760_000_000L }
+        )
+
+        val msgId = ByteArray(16) { (0x81 + it).toByte() }
+        val kisaId = KisaIdDeriver.derive(victimKey, msgId)
+        val sosBytes = FullPacketCodec.encode(
+            FullPacket(
+                isTest = true,
+                deviceId = DeviceIdDeriver.derive(victimSigner.publicKeyX509()),
+                messageId = msgId, kisaId = kisaId, seq = 0, ageMinutes = 5,
+                createdEpochSecHint = 0L, batteryPercent = 40,
+                plainLocation = GeoPoint(39.9207, 32.8541), isCoarsePlain = false,
+                accuracyMeters = 10, peopleCount = 3
+            ),
+            deviceKey = victimKey, signer = victimSigner, privacyMode = LocationPrivacyMode.PRECISE_PLAIN
+        )
         val tombBytes = FullPacketCodec.encode(
             FullPacket(
                 isTest = true,
                 deviceId = DeviceIdDeriver.derive(victimSigner.publicKeyX509()),
-                messageId = msgId,
-                kisaId = kisaId,
-                seq = 1,
-                ageMinutes = 1,
-                createdEpochSecHint = 0L,
-                batteryPercent = 39,
-                plainLocation = null,
-                isCoarsePlain = false,
-                accuracyMeters = null,
-                peopleCount = null,
+                messageId = msgId, kisaId = kisaId, seq = 1, ageMinutes = 1,
+                createdEpochSecHint = 0L, batteryPercent = 39,
+                plainLocation = null, isCoarsePlain = false,
+                accuracyMeters = null, peopleCount = null,
                 note = "TOMBSTONE:SAFE"
             ),
-            deviceKey = victimKey,
-            signer = victimSigner,
-            privacyMode = LocationPrivacyMode.PRECISE_PLAIN
+            deviceKey = victimKey, signer = victimSigner, privacyMode = LocationPrivacyMode.PRECISE_PLAIN
         )
+
+        pipeline.processEnvelope(UploadEnvelopeRequest(records = listOf(UploadRecordInput("full_packet", b64(sosBytes)))))
         val r2 = pipeline.processEnvelope(UploadEnvelopeRequest(records = listOf(UploadRecordInput("full_packet", b64(tombBytes)))))
         assertEquals("accepted", r2.results[0].status)
-        assertTrue(r2.results[0].flags.contains("tombstone"))
+        assertTrue("Tombstone bayrağı set edilmeli", r2.results[0].flags.contains("tombstone"))
 
         val incidents = IncidentAggregator().buildIncidents(msgRepo.findAll(), sightRepo.findAll(), statusRepo)
         assertEquals(1, incidents.size)
         assertEquals("kapatıldı", incidents[0].incident.status)
         assertEquals(0, incidents[0].incident.deviceCount)
         assertFalse(incidents[0].members[0].active)
+    }
 
-        // Rate limit: maxUploadsPerDevicePerMinute = 3 -> 3. istek geçer, 4. istek ERR_RATE_LIMITED
-        val r3 = pipeline.processEnvelope(
+    @Test
+    fun deviceRateLimit_rejectsRequestsBeyondPerMinuteLimit() {
+        val devRepo = InMemoryDeviceRepository()
+        val msgRepo = InMemorySosMessageRepository()
+        val sightRepo = InMemorySightingRepository()
+        val ackRepo = InMemoryAckRepository()
+
+        val victimSigner = JvmEcdsaP256Signer()
+        val victimKey = ByteArray(32) { (0x51 + it).toByte() }
+        registerHelper(devRepo, victimSigner, victimKey)
+
+        val pipeline = UploadValidationPipeline(
+            config = ServerConfig.testDefault(
+                rateLimitConfig = RateLimitConfig(maxUploadsPerDevicePerMinute = 2, maxUploadsPerObserverPerMinute = 5)
+            ),
+            deviceRepo = devRepo,
+            messageRepo = msgRepo,
+            sightingRepo = sightRepo,
+            ackRepo = ackRepo,
+            keyWrapper = keyWrapper,
+            ackSigner = EcdsaAckSigner(),
+            rateLimiter = InMemorySlidingWindowRateLimiter(),
+            clockEpochSec = { 1_760_000_000L }
+        )
+
+        val msgId = ByteArray(16) { (0x81 + it).toByte() }
+        val sosBytes = FullPacketCodec.encode(
+            FullPacket(
+                isTest = true,
+                deviceId = DeviceIdDeriver.derive(victimSigner.publicKeyX509()),
+                messageId = msgId, kisaId = KisaIdDeriver.derive(victimKey, msgId),
+                seq = 0, ageMinutes = 5, createdEpochSecHint = 0L, batteryPercent = 40,
+                plainLocation = GeoPoint(39.9207, 32.8541), isCoarsePlain = false,
+                accuracyMeters = 10, peopleCount = 1
+            ),
+            deviceKey = victimKey, signer = victimSigner, privacyMode = LocationPrivacyMode.PRECISE_PLAIN
+        )
+
+        val r = pipeline.processEnvelope(
             UploadEnvelopeRequest(
                 records = listOf(
+                    UploadRecordInput("full_packet", b64(sosBytes)),
                     UploadRecordInput("full_packet", b64(sosBytes)),
                     UploadRecordInput("full_packet", b64(sosBytes))
                 )
             )
         )
-        assertEquals("duplicate", r3.results[0].status)
-        assertEquals("rejected", r3.results[1].status)
-        assertEquals(UploadReasonCode.ERR_RATE_LIMITED, r3.results[1].reasonCode)
+        assertEquals("accepted", r.results[0].status)
+        assertEquals("duplicate", r.results[1].status)
+        assertEquals("rejected", r.results[2].status)
+        assertEquals(UploadReasonCode.ERR_RATE_LIMITED, r.results[2].reasonCode)
     }
 
     @Test

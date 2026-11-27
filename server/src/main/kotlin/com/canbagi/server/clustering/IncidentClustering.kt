@@ -7,6 +7,8 @@ import com.canbagi.server.model.IncidentMemberSummaryDto
 import com.canbagi.server.model.IncidentSummaryDto
 import com.canbagi.server.model.StoredSighting
 import com.canbagi.server.model.StoredSosMessage
+import com.canbagi.server.model.UnresolvedSighting
+import com.canbagi.server.model.UnverifiedSignalCandidateDto
 import com.canbagi.server.storage.IncidentStatusRepository
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -101,10 +103,13 @@ class IncidentAggregator(
         sightings: List<StoredSighting>,
         statusRepo: IncidentStatusRepository
     ): List<IncidentDetailResponse> {
-        if (messages.isEmpty()) return emptyList()
+        // ADR-014: Yalnızca Tam Paket kayıtları olay (incident) oluşturabilir;
+        // çözülmemiş Mini-Beacon kayıtları tek başına olay oluşturmaz.
+        val fullMessages = messages.filter { it.kind == "full_packet" }
+        if (fullMessages.isEmpty()) return emptyList()
 
         // 1) Aynı cihaz/mesaj zincirindeki farklı seq'leri tek güncel kayda indirge
-        val byDevice = messages.groupBy { it.deviceIdHex.lowercase() }
+        val byDevice = fullMessages.groupBy { it.deviceIdHex.lowercase() }
         val latestPerDevice = byDevice.mapValues { (_, list) ->
             // Aynı cihazda en yüksek (mod-256) seq'li kayıt kazanır; eşitse daha yeni receivedAt
             list.reduce { best, cand ->
@@ -209,5 +214,74 @@ class IncidentAggregator(
             result.add(IncidentDetailResponse(incident = summary, members = memberDtos))
         }
         return result.sortedBy { it.incident.incidentId }
+    }
+}
+
+/**
+ * Faz 3.1 A4 (ADR-014): Çözülmemiş Mini-Beacon sighting'lerinden "Doğrulanmamış Sinyal" adayları üretir.
+ * - Aynı (kisa_id, seq) için yapılandırılabilir bölge yarıçapı ve zaman aralığında EN AZ 2 BAĞIMSIZ gözlemci gerekir.
+ * - Aynı gözlemcinin tekrarı sayılmaz.
+ * - Hiçbir zaman Düşük veya üstü güven almaz; her zaman "Doğrulanmamış Sinyal" etiketi taşır.
+ */
+class UnverifiedSignalAggregator(
+    private val config: ClusteringConfig = ClusteringConfig()
+) {
+    fun buildCandidates(unresolved: List<UnresolvedSighting>): List<UnverifiedSignalCandidateDto> {
+        if (unresolved.isEmpty()) return emptyList()
+        val grouped = unresolved.groupBy { "${it.targetKisaIdHex.lowercase()}:${it.targetSeq}" }
+        val candidates = mutableListOf<UnverifiedSignalCandidateDto>()
+
+        for ((key, items) in grouped) {
+            // Aynı gözlemciyi tekilleştir (en yeni gözlemini tut)
+            val byObserver = items.groupBy { it.observerDeviceIdHex.lowercase() }
+                .mapValues { (_, list) -> list.maxBy { it.reconstructedEpochSec } }
+                .values
+                .toList()
+            if (byObserver.size < config.unresolvedCandidateMinObservers) continue
+
+            // Bölge yarıçapı ve zaman penceresi içinde birbirine uyumlu en büyük alt kümeyi bul
+            var bestCluster: List<UnresolvedSighting> = emptyList()
+            for (anchor in byObserver) {
+                val compatible = byObserver.filter { cand ->
+                    val timeOk = kotlin.math.abs(cand.reconstructedEpochSec - anchor.reconstructedEpochSec) <=
+                        config.unresolvedCandidateWindowSeconds
+                    val geoOk = if (anchor.observerLat != null && anchor.observerLon != null &&
+                        cand.observerLat != null && cand.observerLon != null
+                    ) {
+                        GeoDistance.haversineMeters(
+                            anchor.observerLat, anchor.observerLon,
+                            cand.observerLat, cand.observerLon
+                        ) <= config.unresolvedCandidateRadiusMeters
+                    } else {
+                        true
+                    }
+                    timeOk && geoOk
+                }
+                if (compatible.size > bestCluster.size) {
+                    bestCluster = compatible
+                }
+            }
+
+            if (bestCluster.size >= config.unresolvedCandidateMinObservers) {
+                val first = bestCluster.first()
+                val claimedLat = bestCluster.firstNotNullOfOrNull { it.claimedLat }
+                val claimedLon = bestCluster.firstNotNullOfOrNull { it.claimedLon }
+                candidates.add(
+                    UnverifiedSignalCandidateDto(
+                        signalId = "unv-$key",
+                        label = "Doğrulanmamış Sinyal",
+                        kisaIdHex = first.targetKisaIdHex.lowercase(),
+                        seq = first.targetSeq,
+                        independentObserverCount = bestCluster.size,
+                        claimedLat = claimedLat,
+                        claimedLon = claimedLon,
+                        firstSeenEpochSec = bestCluster.minOf { it.reconstructedEpochSec },
+                        lastSeenEpochSec = bestCluster.maxOf { it.reconstructedEpochSec },
+                        trustLevel = "Doğrulanmamış"
+                    )
+                )
+            }
+        }
+        return candidates.sortedBy { it.signalId }
     }
 }

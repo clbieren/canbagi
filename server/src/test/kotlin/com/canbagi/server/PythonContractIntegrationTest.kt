@@ -37,7 +37,7 @@ class PythonContractIntegrationTest {
         val parsed = P256KeyUtils.parsePublicKey(pubX509)
 
         val deps = ServerDependencies(
-            config = ServerConfig(
+            config = ServerConfig.testDefault(
                 allowInsecureHttpTest = true,
                 maxTtlMinutes = 65_535,
                 rateLimitConfig = RateLimitConfig(maxUploadsPerDevicePerMinute = 1000, maxUploadsPerObserverPerMinute = 1000)

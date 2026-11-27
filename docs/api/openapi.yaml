@@ -333,6 +333,47 @@ components:
           maxLength: 256
           nullable: true
 
+    UnverifiedSignalCandidate:
+      type: object
+      required: [signal_id, label, kisa_id_hex, seq, independent_observer_count, first_seen_epoch_sec, last_seen_epoch_sec, trust_level]
+      properties:
+        signal_id:
+          type: string
+        label:
+          type: string
+          enum: [Doğrulanmamış Sinyal]
+        kisa_id_hex:
+          type: string
+        seq:
+          type: integer
+        independent_observer_count:
+          type: integer
+          minimum: 2
+        claimed_lat:
+          type: number
+          nullable: true
+        claimed_lon:
+          type: number
+          nullable: true
+        first_seen_epoch_sec:
+          type: integer
+          format: int64
+        last_seen_epoch_sec:
+          type: integer
+          format: int64
+        trust_level:
+          type: string
+          enum: [Doğrulanmamış]
+
+    UnverifiedSignalsResponse:
+      type: object
+      required: [signals]
+      properties:
+        signals:
+          type: array
+          items:
+            $ref: "#/components/schemas/UnverifiedSignalCandidate"
+
 paths:
   /v1/devices/register:
     post:
@@ -432,6 +473,26 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AckListResponse"
+
+  /v1/unverified-signals:
+    get:
+      summary: En az 2 bağımsız gözlemci tarafından bildirilen çözülmemiş Mini-Beacon adaylarını listele (ADR-014)
+      operationId: listUnverifiedSignals
+      security:
+        - BearerJwt: []
+      responses:
+        "200":
+          description: Doğrulanmamış Sinyal adayları listesi
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnverifiedSignalsResponse"
+        "401":
+          description: Yetkisiz
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /v1/incidents:
     get:

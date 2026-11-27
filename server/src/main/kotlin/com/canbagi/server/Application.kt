@@ -1,10 +1,11 @@
-﻿package com.canbagi.server
+package com.canbagi.server
 
 import com.canbagi.server.auth.JwtTokenService
 import com.canbagi.server.auth.OperatorPrincipal
 import com.canbagi.server.clustering.IncidentAggregator
 import com.canbagi.server.clustering.PointClusterer
 import com.canbagi.server.clustering.PureKotlinDbscanClusterer
+import com.canbagi.server.clustering.UnverifiedSignalAggregator
 import com.canbagi.server.config.ServerConfig
 import com.canbagi.server.crypto.AckSigner
 import com.canbagi.server.crypto.AesGcmKeyWrapper
@@ -22,6 +23,7 @@ import com.canbagi.server.model.IncidentStatusUpdateRequest
 import com.canbagi.server.model.IncidentStatusValues
 import com.canbagi.server.model.OperatorRole
 import com.canbagi.server.model.RegisteredDevice
+import com.canbagi.server.model.UnverifiedSignalsResponse
 import com.canbagi.server.model.UploadEnvelopeRequest
 import com.canbagi.server.ratelimit.InMemorySlidingWindowRateLimiter
 import com.canbagi.server.ratelimit.RateLimiter
@@ -34,9 +36,11 @@ import com.canbagi.server.storage.InMemoryDeviceRepository
 import com.canbagi.server.storage.InMemoryIncidentStatusRepository
 import com.canbagi.server.storage.InMemorySightingRepository
 import com.canbagi.server.storage.InMemorySosMessageRepository
+import com.canbagi.server.storage.InMemoryUnresolvedSightingRepository
 import com.canbagi.server.storage.IncidentStatusRepository
 import com.canbagi.server.storage.SightingRepository
 import com.canbagi.server.storage.SosMessageRepository
+import com.canbagi.server.storage.UnresolvedSightingRepository
 import com.canbagi.server.validation.UploadValidationPipeline
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -76,10 +80,11 @@ private val log = LoggerFactory.getLogger("CanBagiServer")
 class PayloadTooLargeException(message: String) : RuntimeException(message)
 
 data class ServerDependencies(
-    val config: ServerConfig = ServerConfig(allowInsecureHttpTest = true),
+    val config: ServerConfig = ServerConfig.testDefault(),
     val deviceRepo: DeviceRepository = InMemoryDeviceRepository(),
     val messageRepo: SosMessageRepository = InMemorySosMessageRepository(),
     val sightingRepo: SightingRepository = InMemorySightingRepository(),
+    val unresolvedSightingRepo: UnresolvedSightingRepository = InMemoryUnresolvedSightingRepository(),
     val incidentStatusRepo: IncidentStatusRepository = InMemoryIncidentStatusRepository(),
     val ackRepo: AckRepository = InMemoryAckRepository(),
     val auditRepo: AuditLogRepository = InMemoryAuditLogRepository(),
@@ -98,7 +103,10 @@ private val apiJson = Json {
 
 fun Application.canBagiModule(deps: ServerDependencies = ServerDependencies()) {
     val config = deps.config
-    val jwtService = JwtTokenService(config)
+    // Faz 3.1 A5: Eksik/zayıf sır veya prod'da ALLOW_INSECURE_HTTP_TEST varsa sunucu BAŞLAMAZ!
+    config.validateStartup()
+
+    val jwtService = JwtTokenService(config, clockMs = { deps.clockEpochSec() * 1000L })
     val pipeline = UploadValidationPipeline(
         config = config,
         deviceRepo = deps.deviceRepo,
@@ -108,9 +116,11 @@ fun Application.canBagiModule(deps: ServerDependencies = ServerDependencies()) {
         keyWrapper = deps.keyWrapper,
         ackSigner = deps.ackSigner,
         rateLimiter = deps.rateLimiter,
+        unresolvedSightingRepo = deps.unresolvedSightingRepo,
         clockEpochSec = deps.clockEpochSec
     )
     val aggregator = IncidentAggregator(deps.clusterer, config.clusteringConfig)
+    val unverifiedAggregator = UnverifiedSignalAggregator(config.clusteringConfig)
     val csprng = SecureRandom()
 
     install(ContentNegotiation) {
@@ -150,6 +160,13 @@ fun Application.canBagiModule(deps: ServerDependencies = ServerDependencies()) {
         jwt("panel-jwt") {
             verifier(jwtService.verifier)
             validate { cred ->
+                val rawHeader = request.header(HttpHeaders.Authorization)?.removePrefix("Bearer ")?.trim()
+                    ?: return@validate null
+                try {
+                    jwtService.verifyStrict(rawHeader)
+                } catch (_: Exception) {
+                    return@validate null
+                }
                 val sub = cred.payload.subject ?: return@validate null
                 val roleStr = cred.payload.getClaim("role").asString() ?: return@validate null
                 val role = OperatorRole.fromString(roleStr) ?: return@validate null
@@ -185,7 +202,25 @@ fun Application.canBagiModule(deps: ServerDependencies = ServerDependencies()) {
 
                 val clientIp = call.clientIp()
                 val now = deps.clockEpochSec()
-                if (!deps.rateLimiter.tryAcquire("reg:$clientIp", config.rateLimitConfig.maxRegistrationsPerIpPerMinute, now)) {
+                // Faz 3.1 A3: Toplu kayıt patlaması uyarı kaydı + IP ve genel hız sınırı
+                if (!deps.rateLimiter.tryAcquire("reg:burst", config.rateLimitConfig.registrationBurstWarningPerMinute, now)) {
+                    log.warn("REGISTRATION_BURST_WARNING: threshold={} exceeded", config.rateLimitConfig.registrationBurstWarningPerMinute)
+                    deps.auditRepo.append(
+                        AuditLogEntry(
+                            id = UUID.randomUUID().toString(),
+                            actorId = "system",
+                            actorRole = "system",
+                            action = "REGISTRATION_BURST_WARNING",
+                            targetId = "register",
+                            details = "threshold=${config.rateLimitConfig.registrationBurstWarningPerMinute}",
+                            ipAddress = clientIp,
+                            createdAtEpochSec = now
+                        )
+                    )
+                }
+                if (!deps.rateLimiter.tryAcquire("reg:ip:$clientIp", config.rateLimitConfig.maxRegistrationsPerIpPerMinute, now) ||
+                    !deps.rateLimiter.tryAcquire("reg:global", config.rateLimitConfig.maxRegistrationsGlobalPerMinute, now)
+                ) {
                     call.respond(
                         HttpStatusCode.TooManyRequests,
                         ErrorResponse("ERR_RATE_LIMITED", "Kayıt hız sınırı aşıldı")
@@ -323,6 +358,24 @@ fun Application.canBagiModule(deps: ServerDependencies = ServerDependencies()) {
 
             // B1: Panel uç noktaları (JWT + RBAC + Denetim İzi)
             authenticate("panel-jwt") {
+                get("/unverified-signals") {
+                    val principal = call.principal<OperatorPrincipal>()!!
+                    val signals = unverifiedAggregator.buildCandidates(deps.unresolvedSightingRepo.findAllUnresolved())
+                    deps.auditRepo.append(
+                        AuditLogEntry(
+                            id = UUID.randomUUID().toString(),
+                            actorId = principal.userId,
+                            actorRole = principal.role.value,
+                            action = "LIST_UNVERIFIED_SIGNALS",
+                            targetId = "all",
+                            details = "count=${signals.size}",
+                            ipAddress = call.clientIp(),
+                            createdAtEpochSec = deps.clockEpochSec()
+                        )
+                    )
+                    call.respond(HttpStatusCode.OK, UnverifiedSignalsResponse(signals))
+                }
+
                 get("/incidents") {
                     val principal = call.principal<OperatorPrincipal>()!!
                     val statusFilter = call.request.queryParameters["status"]

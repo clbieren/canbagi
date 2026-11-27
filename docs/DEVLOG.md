@@ -206,3 +206,10 @@ Saat damgasız sıra numarasıyla her küçük adımın sonucu, karşılaşılan
 - **Hedef:** Gerçek Android `HttpUploadApi` (gzip + TLS zorunluluğu + üstel geri çekilmeli yeniden deneme) + `HttpUploadApiTest` + `README.md` Docker/PowerShell yönergeleri + 4 modülde tam doğrulama + `docs/phase0/AUDIT_SERVER.md` + `docs/FINAL_REPORT_3.md`.
 - **Sonuç:** GEÇTİ (`GRADLE_FULL_EXIT=0`, 82/82 birim/UI/entegrasyon testi, `lintStandardDebug` 0 hata, `verifyNoTestCryptoInRelease` geçti, `PYTHON_VECTORS_EXIT=0` 70/70, yasak taramalar 0).
 - **Cihaz Durumu:** `HttpUploadApi` ve tüm Android donanım/BLE/Keystore bileşenleri **`CİHAZ TESTİ BEKLİYOR`**.
+
+---
+
+## Adım 23 — Faz 3.1 Bölüm A Kapanışı (A1 S1..S19 Kanıtlı Mutasyonlar, A2 Test Envanteri, A3 Kayıt Kötüye Kullanımı, A4 ADR-014 `unresolved_sightings`, A5 Güvenlik Sertleştirmesi, A6 Doğrulama)
+- **Hedef:** Birleşik sunucu testini tek sorumluluklu testlere bölüp S1..S19'u gerçek başarısız test adları ve ilk 3 assertion satırıyla kanıtlamak; `TEST_INVENTORY.md` + Faz 3 B7 senaryo eşleştirmesi; `/v1/devices/register` IP+global hız sınırı, 1000 kayıt patlamasında `REGISTRATION_BURST_WARNING` ve <24s kayıtlı cihazda azaltılmış güven skoru; ADR-014 `unresolved_sightings` + 2 bağımsız gözlemci adayı + 10.000 beacon-only flood; `APP_ENV=prod` sır/TLS başlangıç kilidi, strict JWT `exp`/`nbf`/`alg:none`, PostgreSQL `V3` `audit_log` append-only tetikleyicisi, reddedilen kayda ACK dönmeme.
+- **Sonuç:** GEÇTİ (`:server:test` 25/25, Testcontainers PostGIS V3 `audit_log` `UPDATE`/`DELETE` reddi geçti, S1..S19 **19/19** yakalandı, tüm 4 modül temiz derleme/test/lint geçti).
+- **Kendini Denetim:** Bölüm A eksiksiz kapatıldı; Bölüm B (Faz 4 Yetkili Web Paneli)'ye geçilmeye hazır.
