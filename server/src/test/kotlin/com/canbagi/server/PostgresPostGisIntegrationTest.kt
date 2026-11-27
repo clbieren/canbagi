@@ -1,0 +1,239 @@
+package com.canbagi.server
+
+import com.canbagi.server.clustering.GeoClusterPoint
+import com.canbagi.server.clustering.PureKotlinDbscanClusterer
+import com.canbagi.server.model.AuditLogEntry
+import com.canbagi.server.model.RegisteredDevice
+import com.canbagi.server.model.SignedAckDto
+import com.canbagi.server.model.StoredSighting
+import com.canbagi.server.model.StoredSosMessage
+import com.canbagi.server.storage.PostGisDbscanClusterer
+import com.canbagi.server.storage.PostgresAckRepository
+import com.canbagi.server.storage.PostgresAuditLogRepository
+import com.canbagi.server.storage.PostgresDatabaseFactory
+import com.canbagi.server.storage.PostgresDeviceRepository
+import com.canbagi.server.storage.PostgresIncidentStatusRepository
+import com.canbagi.server.storage.PostgresSightingRepository
+import com.canbagi.server.storage.PostgresSosMessageRepository
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.ClassRule
+import org.junit.Test
+import org.testcontainers.containers.PostgreSQLContainer
+import org.testcontainers.utility.DockerImageName
+
+/**
+ * Faz 3 B4/B5 — Gerçek PostgreSQL + PostGIS Testcontainers entegrasyon testleri.
+ * Doğrulananlar:
+ *  1) Flyway sıfırdan kurulum (V1 + V2)
+ *  2) Flyway önceki sürümden yükseltme (V1 -> veri ekle -> V2'ye yükselt -> veri korunumu)
+ *  3) Tüm Postgres/PostGIS depoları (devices, device_keys, sos_messages, sightings, incidents, acks, audit_log)
+ *  4) PostGIS ST_ClusterDBSCAN ile saf Kotlin DBSCAN kümelemesinin BİREBİR aynı bölümlemeyi ürettiği
+ */
+class PostgresPostGisIntegrationTest {
+
+    companion object {
+        private val postgisImage = DockerImageName.parse("postgis/postgis:16-3.4-alpine")
+            .asCompatibleSubstituteFor("postgres")
+
+        @JvmField
+        @ClassRule
+        val postgres: PostgreSQLContainer<*> = PostgreSQLContainer(postgisImage)
+            .withDatabaseName("canbagi_test")
+            .withUsername("canbagi")
+            .withPassword("canbagi_test_pw")
+    }
+
+    private fun createIsolatedDatabase(dbName: String): String {
+        PostgresDatabaseFactory.createDataSource(postgres.jdbcUrl, postgres.username, postgres.password).use { adminDs ->
+            adminDs.connection.use { conn ->
+                conn.autoCommit = true
+                conn.createStatement().use { st ->
+                    st.execute("DROP DATABASE IF EXISTS $dbName")
+                    st.execute("CREATE DATABASE $dbName")
+                }
+            }
+        }
+        return postgres.jdbcUrl.replace("/canbagi_test", "/$dbName")
+    }
+
+    @Test
+    fun flywayFreshInstall_andAllPostgresRepositoriesRoundTrip() {
+        val url = createIsolatedDatabase("canbagi_fresh")
+        PostgresDatabaseFactory.createDataSource(url, postgres.username, postgres.password).use { ds ->
+            PostgresDatabaseFactory.migrate(ds)
+
+            val devRepo = PostgresDeviceRepository(ds)
+            val msgRepo = PostgresSosMessageRepository(ds)
+            val sightRepo = PostgresSightingRepository(ds)
+            val statusRepo = PostgresIncidentStatusRepository(ds)
+            val ackRepo = PostgresAckRepository(ds)
+            val auditRepo = PostgresAuditLogRepository(ds)
+
+            devRepo.save(
+                RegisteredDevice(
+                    deviceIdHex = "0102030405060708",
+                    altDeviceIdHex = "a1a2a3a4a5a6a7a8",
+                    publicKeyX509 = ByteArray(91) { 1 },
+                    publicKeyCompressed33 = ByteArray(33) { 2 },
+                    wrappedKCihaz = ByteArray(60) { 3 },
+                    keyVersion = "test-v1",
+                    platform = "android",
+                    appVersion = "0.1.0",
+                    registeredAtEpochSec = 1_760_000_000L
+                )
+            )
+            assertNotNull(devRepo.findByDeviceId("0102030405060708"))
+            assertNotNull(devRepo.findByDeviceId("a1a2a3a4a5a6a7a8"))
+            assertEquals(1, devRepo.count())
+
+            val msg = StoredSosMessage(
+                id = "fp-1",
+                kind = "full_packet",
+                deviceIdHex = "0102030405060708",
+                messageIdHex = "00112233445566778899aabbccddeeff",
+                kisaIdHex = "deadbeef",
+                seq = 0,
+                ageMinutes = 4,
+                createdEpochHintSec = 1_760_000_000L,
+                receivedAtEpochSec = 1_760_000_240L,
+                reconstructedEpochSec = 1_760_000_000L,
+                latitude = 39.9207,
+                longitude = 32.8541,
+                isCoarseLocation = false,
+                peopleCount = 3,
+                batteryPercent = 45,
+                accuracyMeters = 12,
+                isTombstone = false,
+                isUnregistered = false,
+                isMockLocation = false,
+                isAutoTriggered = false,
+                hasInconsistentSighting = false,
+                signatureValid = true,
+                trustScore = 55,
+                trustLevel = "Orta",
+                trustReasons = listOf("imza geçerli (+35)", "kayıtlı cihaz (+20)"),
+                rawBytes = ByteArray(122) { 7 }
+            )
+            assertTrue(msgRepo.insertIfAbsent(msg))
+            assertFalse("Aynı (message_id, seq) idempotent reddedilmeli", msgRepo.insertIfAbsent(msg))
+            val loaded = msgRepo.findAll().single()
+            assertEquals(39.9207, loaded.latitude!!, 1e-6)
+            assertEquals(32.8541, loaded.longitude!!, 1e-6)
+
+            val sighting = StoredSighting(
+                id = "sg-1",
+                dedupKey = "obs1|msg1|0",
+                observerDeviceIdHex = "1122334455667788",
+                targetMessageIdHex = msg.messageIdHex,
+                targetKisaIdHex = null,
+                targetSeq = 0,
+                rssiAvgDbm = -70,
+                rssiMaxDbm = -65,
+                sampleCount = 3,
+                observerLat = 39.9208,
+                observerLon = 32.8542,
+                observationAgeMin = 1,
+                receivedAtEpochSec = 1_760_000_240L,
+                reconstructedEpochSec = 1_760_000_180L,
+                inconsistentWithTarget = false,
+                rawBytes = ByteArray(90) { 9 }
+            )
+            assertTrue(sightRepo.insertIfAbsent(sighting))
+            assertFalse(sightRepo.insertIfAbsent(sighting))
+            assertEquals(1, sightRepo.findForTarget(msg.messageIdHex, null).size)
+
+            statusRepo.setStatus("inc-0102030405060708", "kurtarıldı", 1_760_000_300L)
+            assertEquals("kurtarıldı", statusRepo.getStatus("inc-0102030405060708"))
+
+            ackRepo.save(SignedAckDto("ack-1", "target-1", 1_760_000_240L, "AAAA"))
+            assertEquals(1, ackRepo.findSince(1_760_000_000L).size)
+
+            auditRepo.append(
+                AuditLogEntry("au-1", "op1", "operator", "UPDATE_INCIDENT_STATUS", "inc-1", "status=kurtarıldı", "127.0.0.1", 1_760_000_300L)
+            )
+            assertEquals(1, auditRepo.findAll().size)
+        }
+    }
+
+    @Test
+    fun flywayUpgradeFromV1ToV2_preservesExistingDataAndAddsV2Schema() {
+        val url = createIsolatedDatabase("canbagi_upgrade")
+        PostgresDatabaseFactory.createDataSource(url, postgres.username, postgres.password).use { ds ->
+            // Önce yalnızca V1 kur
+            PostgresDatabaseFactory.migrate(ds, targetVersion = "1")
+
+            // V1 şemasına bir operatör ekle
+            ds.connection.use { conn ->
+                conn.createStatement().use { st ->
+                    st.execute(
+                        "INSERT INTO operator_users (user_id, username, role, password_hash, created_at_epoch_sec) " +
+                            "VALUES ('u1', 'op_test', 'operator', 'hash_placeholder', 1760000000)"
+                    )
+                }
+            }
+
+            // V2'ye yükselt
+            PostgresDatabaseFactory.migrate(ds)
+
+            // Eski satır korunmuş + V2 sütunu (totp_enabled) ve rate_limit_events tablosu eklenmiş olmalı
+            ds.connection.use { conn ->
+                conn.createStatement().use { st ->
+                    st.executeQuery("SELECT username, totp_enabled FROM operator_users WHERE user_id='u1'").use { rs ->
+                        assertTrue(rs.next())
+                        assertEquals("op_test", rs.getString(1))
+                        assertFalse(rs.getBoolean(2))
+                    }
+                    st.execute("INSERT INTO rate_limit_events (bucket_key, event_epoch_sec) VALUES ('dev:1', 1760000000)")
+                }
+            }
+        }
+    }
+
+    @Test
+    fun postgisStClusterDbscan_matchesPureKotlinDbscanEquivalence() {
+        val url = createIsolatedDatabase("canbagi_cluster")
+        PostgresDatabaseFactory.createDataSource(url, postgres.username, postgres.password).use { ds ->
+            PostgresDatabaseFactory.migrate(ds)
+
+            // Sentetik Ankara koordinatları: 3 ayrı küme (iç mesafe ~15-25 m, kümeler arası >400 m) + 1 izole nokta
+            val points = listOf(
+                // Küme A
+                GeoClusterPoint("d1", 39.92070, 32.85410),
+                GeoClusterPoint("d2", 39.92082, 32.85420),
+                GeoClusterPoint("d3", 39.92075, 32.85430),
+                // Küme B (~500 m kuzey)
+                GeoClusterPoint("d4", 39.92520, 32.85410),
+                GeoClusterPoint("d5", 39.92530, 32.85422),
+                // Küme C (~600 m doğu)
+                GeoClusterPoint("d6", 39.92070, 32.86150),
+                GeoClusterPoint("d7", 39.92080, 32.86160),
+                // İzole nokta (~1 km güneybatı)
+                GeoClusterPoint("d8", 39.91200, 32.84500)
+            )
+
+            val pureMap = PureKotlinDbscanClusterer().cluster(points, epsMeters = 50.0, minPoints = 2)
+            val pgMap = PostGisDbscanClusterer(ds).cluster(points, epsMeters = 50.0, minPoints = 2)
+
+            // Küme kimliği numaraları farklı sıralanabilir; küme BÖLÜMLEMESİ (equivalence classes) birebir aynı olmalı!
+            fun toCanonicalPartition(m: Map<String, Int?>): Set<Set<String>> {
+                val clusters = m.entries.filter { it.value != null }
+                    .groupBy { it.value }
+                    .values
+                    .map { group -> group.map { it.key }.toSet() }
+                    .toSet()
+                return clusters
+            }
+
+            fun noiseIds(m: Map<String, Int?>): Set<String> =
+                m.entries.filter { it.value == null }.map { it.key }.toSet()
+
+            assertEquals("PostGIS ST_ClusterDBSCAN ile saf Kotlin DBSCAN küme bölümlemesi birebir aynı olmalı", toCanonicalPartition(pureMap), toCanonicalPartition(pgMap))
+            assertEquals("Gürültü noktaları birebir aynı olmalı", noiseIds(pureMap), noiseIds(pgMap))
+            assertEquals(setOf(setOf("d1", "d2", "d3"), setOf("d4", "d5"), setOf("d6", "d7")), toCanonicalPartition(pgMap))
+            assertEquals(setOf("d8"), noiseIds(pgMap))
+        }
+    }
+}

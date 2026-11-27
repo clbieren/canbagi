@@ -24,3 +24,5 @@ rootProject.name = "canbagi-android"
 include(":app")
 include(":protocol")
 include(":core")
+include(":server")
+project(":server").projectDir = file("../server")

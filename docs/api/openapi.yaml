@@ -1,0 +1,536 @@
+openapi: 3.0.3
+info:
+  title: CanBağı Sunucu API v1
+  version: 1.0.0
+  description: >
+    CanBağı Faz 3 sunucu sözleşmesi (Kotlin/Ktor + PostgreSQL/PostGIS).
+    Protokol v1.1 ham paketlerini (Mini-Beacon, Tam Paket, SightingRecord) alır,
+    12 adımlı doğrulama hattından geçirir, kural tabanlı şeffaf güven göstergesi
+    üretir ve olay kümelemesi yapar. Sunucu YALNIZCA karar destek göstergeleri
+    üretir; otomatik önceliklendirme veya ekip yönlendirmesi YAPMAZ.
+    Hata gövdeleri ve günlükler (log) ham koordinat veya kripto kahin (oracle)
+    bilgisi sızdırmaz.
+
+servers:
+  - url: https://api.canbagi.example
+    description: Üretim (TLS zorunlu)
+  - url: http://localhost:8080
+    description: Yerel test ortamı (yalnızca ALLOW_INSECURE_HTTP_TEST=true ile)
+
+components:
+  securitySchemes:
+    BearerJwt:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >
+        Operatör/panel uç noktaları için JWT doğrulaması.
+        Roller: viewer (salt okunur), operator (durum güncelleme), admin (tam yetki).
+        2FA doğrulama alanı (totp_verified claim) yer tutucu olarak desteklenir.
+
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [error_code, message]
+      properties:
+        error_code:
+          type: string
+          enum:
+            - ERR_BAD_REQUEST
+            - ERR_TLS_REQUIRED
+            - ERR_UNAUTHORIZED
+            - ERR_FORBIDDEN
+            - ERR_NOT_FOUND
+            - ERR_PAYLOAD_TOO_LARGE
+            - ERR_RATE_LIMITED
+            - ERR_INVALID_DEVICE_KEY
+            - ERR_INTERNAL
+        message:
+          type: string
+          description: Kripto kahini veya ham koordinat içermeyen genel hata açıklaması.
+
+    DeviceRegisterRequest:
+      type: object
+      required: [public_key_b64, device_id_hex, platform, app_version]
+      properties:
+        public_key_b64:
+          type: string
+          format: byte
+          description: >
+            33 bayt sıkıştırılmış SEC1 P-256 açık anahtar (Base64).
+            Geriye dönük test vektörü uyumu için 91 bayt X.509 SPKI DER de kabul edilir.
+        device_id_hex:
+          type: string
+          pattern: "^[0-9a-fA-F]{16}$"
+          description: >
+            İstemcinin türettiği 8 baytlık device_id (16 hex karakter).
+            Sunucu açık anahtardan kendi türettiği SHA-256(pub)[0..7] ile karşılaştırır.
+        platform:
+          type: string
+          minLength: 1
+          maxLength: 32
+          example: android
+        app_version:
+          type: string
+          minLength: 1
+          maxLength: 32
+          example: 0.1.0-spike
+
+    DeviceRegisterResponse:
+      type: object
+      required: [device_id_hex, k_cihaz_b64, registered_at_epoch_sec]
+      properties:
+        device_id_hex:
+          type: string
+          pattern: "^[0-9a-f]{16}$"
+        k_cihaz_b64:
+          type: string
+          format: byte
+          description: Sunucu tarafından CSPRNG ile üretilen 32 baytlık k_cihaz (Base64).
+        registered_at_epoch_sec:
+          type: integer
+          format: int64
+
+    UploadRecordInput:
+      type: object
+      required: [kind, payload_b64]
+      properties:
+        kind:
+          type: string
+          enum: [mini_beacon, full_packet, sighting]
+        payload_b64:
+          type: string
+          format: byte
+          description: Protokol v1.1 ham ikili paket baytları (Base64).
+        device_id_hex:
+          type: string
+          nullable: true
+          pattern: "^[0-9a-fA-F]{16}$"
+          description: Mini-Beacon kayıtlarında isteğe bağlı bilinen cihaz kimliği ipucu.
+        is_mock_location:
+          type: boolean
+          default: false
+          description: İstemcinin bildirdiği sahte konum bayrağı (güven skorunu düşürür).
+        is_auto_triggered:
+          type: boolean
+          default: false
+          description: Otomatik tetikleme bayrağı (güven skorunu düşürür).
+
+    UploadEnvelopeRequest:
+      type: object
+      required: [records]
+      properties:
+        uploader_device_id_hex:
+          type: string
+          nullable: true
+          pattern: "^[0-9a-fA-F]{16}$"
+        records:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items:
+            $ref: "#/components/schemas/UploadRecordInput"
+
+    UploadRecordResult:
+      type: object
+      required: [index, status, reason_code]
+      properties:
+        index:
+          type: integer
+        status:
+          type: string
+          enum: [accepted, duplicate, rejected]
+        reason_code:
+          type: string
+          enum:
+            - OK
+            - DUPLICATE
+            - ERR_SIZE_LIMIT
+            - ERR_DECODE_FAILED
+            - ERR_DEVICE_UNREGISTERED
+            - ERR_CRYPTO_INVALID
+            - ERR_ID_MISMATCH
+            - ERR_TTL_EXPIRED
+            - ERR_RATE_LIMITED
+            - ERR_INVALID_KIND
+        record_id:
+          type: string
+          nullable: true
+        reconstructed_epoch_sec:
+          type: integer
+          format: int64
+          nullable: true
+        trust_score:
+          type: integer
+          minimum: 0
+          maximum: 100
+          nullable: true
+        trust_level:
+          type: string
+          enum: [Doğrulanmamış, Düşük, Orta, Yüksek]
+          nullable: true
+        trust_reasons:
+          type: array
+          items:
+            type: string
+        flags:
+          type: array
+          items:
+            type: string
+          description: "Ek göstergeler: kayıtsız/düşük güven, tutarsız, mock_location, tombstone"
+
+    SignedAck:
+      type: object
+      required: [ack_id, target_id, issued_at_epoch_sec, signature_b64]
+      properties:
+        ack_id:
+          type: string
+        target_id:
+          type: string
+          description: Onaylanan message_id_hex:seq veya sighting_id.
+        issued_at_epoch_sec:
+          type: integer
+          format: int64
+        signature_b64:
+          type: string
+          format: byte
+          description: Sunucunun ayrı ACK imzalama anahtarıyla (ECDSA P-256) imzalanmış 64 B ham R||S imza.
+
+    UploadEnvelopeResponse:
+      type: object
+      required: [results, acks]
+      properties:
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/UploadRecordResult"
+        acks:
+          type: array
+          items:
+            $ref: "#/components/schemas/SignedAck"
+
+    AckListResponse:
+      type: object
+      required: [server_public_key_b64, acks]
+      properties:
+        server_public_key_b64:
+          type: string
+          format: byte
+        acks:
+          type: array
+          items:
+            $ref: "#/components/schemas/SignedAck"
+
+    IncidentStatus:
+      type: string
+      enum: [aranıyor, boş, kurtarıldı, kapatıldı]
+
+    IncidentSummary:
+      type: object
+      required:
+        - incident_id
+        - status
+        - device_count
+        - people_count
+        - oldest_signal_epoch_sec
+        - newest_signal_epoch_sec
+        - independent_observer_count
+        - trust_score
+        - trust_level
+        - trust_reasons
+      properties:
+        incident_id:
+          type: string
+        status:
+          $ref: "#/components/schemas/IncidentStatus"
+        device_count:
+          type: integer
+          description: Kümedeki benzersiz cihaz sayısı (kişi sayısından AYRI tutulur).
+        people_count:
+          type: integer
+          description: Kümedeki bildirilen toplam kişi sayısı (bilinmeyenler hariç, cihaz sayısından AYRI).
+        min_battery_percent:
+          type: integer
+          nullable: true
+        oldest_signal_epoch_sec:
+          type: integer
+          format: int64
+        newest_signal_epoch_sec:
+          type: integer
+          format: int64
+        independent_observer_count:
+          type: integer
+        trust_score:
+          type: integer
+          minimum: 0
+          maximum: 100
+        trust_level:
+          type: string
+          enum: [Doğrulanmamış, Düşük, Orta, Yüksek]
+        trust_reasons:
+          type: array
+          items:
+            type: string
+        inconsistent_sighting:
+          type: boolean
+        unregistered_device:
+          type: boolean
+
+    IncidentMemberSummary:
+      type: object
+      required: [device_id_hex, message_id_hex, seq, active, trust_score, trust_level]
+      properties:
+        device_id_hex:
+          type: string
+        message_id_hex:
+          type: string
+        seq:
+          type: integer
+        active:
+          type: boolean
+        people_count:
+          type: integer
+          nullable: true
+        battery_percent:
+          type: integer
+          nullable: true
+        reconstructed_epoch_sec:
+          type: integer
+          format: int64
+        trust_score:
+          type: integer
+        trust_level:
+          type: string
+
+    IncidentDetailResponse:
+      type: object
+      required: [incident, members]
+      properties:
+        incident:
+          $ref: "#/components/schemas/IncidentSummary"
+        members:
+          type: array
+          items:
+            $ref: "#/components/schemas/IncidentMemberSummary"
+
+    IncidentListResponse:
+      type: object
+      required: [incidents]
+      properties:
+        incidents:
+          type: array
+          items:
+            $ref: "#/components/schemas/IncidentSummary"
+
+    IncidentStatusUpdateRequest:
+      type: object
+      required: [status]
+      properties:
+        status:
+          $ref: "#/components/schemas/IncidentStatus"
+        note:
+          type: string
+          maxLength: 256
+          nullable: true
+
+paths:
+  /v1/devices/register:
+    post:
+      summary: Cihaz açık anahtarını kaydet ve k_cihaz al
+      operationId: registerDevice
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeviceRegisterRequest"
+      responses:
+        "201":
+          description: Cihaz kaydedildi ve k_cihaz üretildi
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeviceRegisterResponse"
+        "400":
+          description: Geçersiz anahtar veya device_id uyuşmazlığı
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: TLS gerekli (üretim modunda düz HTTP reddedilir)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: Hız sınırı aşıldı
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/uploads:
+    post:
+      summary: Ham BLE paketleri ve gözlem kayıtlarını yükle (gzip destekli, idempotent)
+      operationId: uploadPackets
+      parameters:
+        - name: Content-Encoding
+          in: header
+          required: false
+          schema:
+            type: string
+            enum: [gzip, identity]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UploadEnvelopeRequest"
+      responses:
+        "200":
+          description: Kayıt bazlı doğrulama sonuçları ve imzalı ACK listesi
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UploadEnvelopeResponse"
+        "400":
+          description: Bozuk JSON/Base64 veya geçersiz zarf
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          description: Zarf veya açılmış gzip boyut sınırı aşıldı
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: Hız sınırı aşıldı
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/acks:
+    get:
+      summary: Belirli zamandan sonraki imzalı sunucu ACK listesini getir
+      operationId: listAcks
+      parameters:
+        - name: since
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+            default: 0
+      responses:
+        "200":
+          description: İmzalı ACK listesi
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AckListResponse"
+
+  /v1/incidents:
+    get:
+      summary: Kümelenmiş olay kartlarını listele (karar destek göstergesi)
+      operationId: listIncidents
+      security:
+        - BearerJwt: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/IncidentStatus"
+      responses:
+        "200":
+          description: Olay listesi
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentListResponse"
+        "401":
+          description: Yetkisiz
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/incidents/{id}:
+    get:
+      summary: Tek bir olay kartının ayrıntısını getir (denetim izi yazılır)
+      operationId: getIncident
+      security:
+        - BearerJwt: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Olay ayrıntısı
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentDetailResponse"
+        "401":
+          description: Yetkisiz
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Olay bulunamadı
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/incidents/{id}/status:
+    post:
+      summary: Olay durumunu güncelle (yalnızca operator/admin; denetim izi yazılır)
+      operationId: updateIncidentStatus
+      security:
+        - BearerJwt: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IncidentStatusUpdateRequest"
+      responses:
+        "200":
+          description: Güncellenmiş olay özeti
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentSummary"
+        "401":
+          description: Yetkisiz
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Yetersiz rol (viewer durum değiştiremez)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Olay bulunamadı
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"

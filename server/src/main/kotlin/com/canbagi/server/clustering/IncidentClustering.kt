@@ -1,0 +1,213 @@
+package com.canbagi.server.clustering
+
+import com.canbagi.protocol.SeqWrapHelper
+import com.canbagi.server.config.ClusteringConfig
+import com.canbagi.server.model.IncidentDetailResponse
+import com.canbagi.server.model.IncidentMemberSummaryDto
+import com.canbagi.server.model.IncidentSummaryDto
+import com.canbagi.server.model.StoredSighting
+import com.canbagi.server.model.StoredSosMessage
+import com.canbagi.server.storage.IncidentStatusRepository
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+data class GeoClusterPoint(
+    val id: String,
+    val latitude: Double,
+    val longitude: Double
+)
+
+/**
+ * Kümeleme arayüzü: hem saf Kotlin DBSCAN hem PostGIS ST_ClusterDBSCAN aynı sözleşmeyi uygular.
+ * Dönen eşleme: point.id -> küme kimliği (gürültü noktası için null).
+ */
+interface PointClusterer {
+    fun cluster(points: List<GeoClusterPoint>, epsMeters: Double, minPoints: Int): Map<String, Int?>
+}
+
+object GeoDistance {
+    private const val EARTH_RADIUS_METERS = 6_371_000.0
+
+    fun haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+        val dLat = Math.toRadians(lat2 - lat1)
+        val dLon = Math.toRadians(lon2 - lon1)
+        val a = sin(dLat / 2) * sin(dLat / 2) +
+            cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) *
+            sin(dLon / 2) * sin(dLon / 2)
+        val c = 2 * atan2(sqrt(a), sqrt(1 - a))
+        return EARTH_RADIUS_METERS * c
+    }
+}
+
+/**
+ * Faz 3 B5 — Saf Kotlin DBSCAN kümeleyici (Haversine metre mesafesi).
+ * PostGIS ST_ClusterDBSCAN ile birebir aynı küme bölümlemesini üretmek üzere tasarlanmıştır.
+ */
+class PureKotlinDbscanClusterer : PointClusterer {
+    override fun cluster(points: List<GeoClusterPoint>, epsMeters: Double, minPoints: Int): Map<String, Int?> {
+        val sorted = points.sortedBy { it.id }
+        val visited = HashSet<String>()
+        val labels = HashMap<String, Int?>()
+        var nextClusterId = 0
+
+        fun regionQuery(p: GeoClusterPoint): List<GeoClusterPoint> =
+            sorted.filter { q -> GeoDistance.haversineMeters(p.latitude, p.longitude, q.latitude, q.longitude) <= epsMeters }
+
+        for (p in sorted) {
+            if (!visited.add(p.id)) continue
+            val neighbors = regionQuery(p)
+            if (neighbors.size < minPoints) {
+                labels[p.id] = null
+                continue
+            }
+            val cid = nextClusterId++
+            labels[p.id] = cid
+            val queue = ArrayDeque(neighbors)
+            while (queue.isNotEmpty()) {
+                val q = queue.removeFirst()
+                if (visited.add(q.id)) {
+                    val qNeighbors = regionQuery(q)
+                    if (qNeighbors.size >= minPoints) {
+                        for (n in qNeighbors) {
+                            if (n.id !in visited) queue.addLast(n)
+                        }
+                    }
+                }
+                if (labels[q.id] == null) {
+                    labels[q.id] = cid
+                }
+            }
+        }
+        return labels
+    }
+}
+
+/**
+ * Olay kümeleme ve olay kartı üretici (B5).
+ * - Aynı cihazdan farklı seq = güncelleme (yeni üye değil)
+ * - Farklı cihazlar = ayrı üyeler
+ * - İmzalı daha yüksek seq'li tombstone kaydı kapatır ve olay üyeliğini günceller
+ * - Cihaz sayısı ve kişi sayısı KESİNLİKLE ayrı tutulur
+ * - OSM bina ayak izi KULLANILMAZ
+ */
+class IncidentAggregator(
+    private val clusterer: PointClusterer = PureKotlinDbscanClusterer(),
+    private val config: ClusteringConfig = ClusteringConfig()
+) {
+    fun buildIncidents(
+        messages: List<StoredSosMessage>,
+        sightings: List<StoredSighting>,
+        statusRepo: IncidentStatusRepository
+    ): List<IncidentDetailResponse> {
+        if (messages.isEmpty()) return emptyList()
+
+        // 1) Aynı cihaz/mesaj zincirindeki farklı seq'leri tek güncel kayda indirge
+        val byDevice = messages.groupBy { it.deviceIdHex.lowercase() }
+        val latestPerDevice = byDevice.mapValues { (_, list) ->
+            // Aynı cihazda en yüksek (mod-256) seq'li kayıt kazanır; eşitse daha yeni receivedAt
+            list.reduce { best, cand ->
+                when {
+                    cand.messageIdHex == best.messageIdHex && cand.seq != best.seq ->
+                        if (SeqWrapHelper.compareFreshness(best.seq, 0, cand.seq, 0) > 0) cand else best
+                    cand.reconstructedEpochSec != best.reconstructedEpochSec ->
+                        if (cand.reconstructedEpochSec > best.reconstructedEpochSec) cand else best
+                    else ->
+                        if (cand.receivedAtEpochSec >= best.receivedAtEpochSec) cand else best
+                }
+            }
+        }
+
+        // Tombstone ile kapanmış cihazları ayrı takip et (aktif üye listesinde active=false)
+        val activeWithGeo = latestPerDevice.values.filter { !it.isTombstone && it.latitude != null && it.longitude != null }
+        val noGeoOrClosed = latestPerDevice.values.filter { it.isTombstone || it.latitude == null || it.longitude == null }
+
+        val clusterPoints = activeWithGeo.map { GeoClusterPoint(it.deviceIdHex, it.latitude!!, it.longitude!!) }
+        val assignments = clusterer.cluster(clusterPoints, config.dbscanEpsMeters, config.dbscanMinPoints)
+
+        // Küme gruplarını oluştur (her aktif geo kümesi + geo olmayan tekil aktif cihazlar)
+        val groups = LinkedHashMap<String, MutableList<StoredSosMessage>>()
+        for (msg in activeWithGeo.sortedBy { it.deviceIdHex }) {
+            val cid = assignments[msg.deviceIdHex]
+            val groupMembersKey = if (cid != null) "geo-$cid" else "single-${msg.deviceIdHex}"
+            groups.computeIfAbsent(groupMembersKey) { mutableListOf() }.add(msg)
+        }
+        for (msg in noGeoOrClosed.sortedBy { it.deviceIdHex }) {
+            // Konumsuz aktif kayıtlar veya kapanmış (tombstone) tekil cihazlar
+            groups.computeIfAbsent("single-${msg.deviceIdHex}") { mutableListOf() }.add(msg)
+        }
+
+        val result = mutableListOf<IncidentDetailResponse>()
+        for ((_, groupLatestMsgs) in groups) {
+            // Deterministik incident_id: kümedeki en küçük deviceIdHex
+            val sortedMembers = groupLatestMsgs.sortedBy { it.deviceIdHex }
+            val incidentId = "inc-${sortedMembers.first().deviceIdHex}"
+
+            // Bu kümedeki tüm ham mesaj geçmişi (en eski/en yeni sinyal için)
+            val memberDeviceIds = sortedMembers.map { it.deviceIdHex.lowercase() }.toSet()
+            val allGroupMessages = messages.filter { it.deviceIdHex.lowercase() in memberDeviceIds }
+            val activeMembers = sortedMembers.filter { !it.isTombstone }
+
+            // Bağımsız gözlemciler (kümedeki herhangi bir hedefi gören benzersiz observerDeviceIdHex)
+            val targetMsgIds = allGroupMessages.map { it.messageIdHex.lowercase() }.toSet()
+            val targetKisaIds = allGroupMessages.map { it.kisaIdHex.lowercase() }.toSet()
+            val groupSightings = sightings.filter { s ->
+                (s.targetMessageIdHex != null && s.targetMessageIdHex.lowercase() in targetMsgIds) ||
+                    (s.targetKisaIdHex != null && s.targetKisaIdHex.lowercase() in targetKisaIds)
+            }
+            val independentObservers = groupSightings.map { it.observerDeviceIdHex.lowercase() }.toSet()
+
+            // Cihaz sayısı ve kişi sayısı KESİNLİKLE AYRI tutulur
+            val deviceCount = activeMembers.size
+            val peopleCount = activeMembers.mapNotNull { it.peopleCount }.sum()
+            val minBattery = activeMembers.mapNotNull { it.batteryPercent }.minOrNull()
+            val oldestSignal = allGroupMessages.minOf { it.reconstructedEpochSec }
+            val newestSignal = allGroupMessages.maxOf { it.reconstructedEpochSec }
+
+            // En yüksek güven skorlu üyenin özet güven göstergesi (karar destek göstergesi)
+            val representative = (activeMembers.ifEmpty { sortedMembers }).maxBy { it.trustScore }
+            val anyInconsistent = sortedMembers.any { it.hasInconsistentSighting }
+            val anyUnregistered = sortedMembers.any { it.isUnregistered }
+
+            // Tüm üyeler tombstone ile kapandıysa ve operatör elle değiştirmediyse durum "kapatıldı" olur
+            val storedStatus = statusRepo.getStatus(incidentId)
+            val effectiveStatus = if (activeMembers.isEmpty() && storedStatus == "aranıyor") {
+                "kapatıldı"
+            } else {
+                storedStatus
+            }
+
+            val summary = IncidentSummaryDto(
+                incidentId = incidentId,
+                status = effectiveStatus,
+                deviceCount = deviceCount,
+                peopleCount = peopleCount,
+                minBatteryPercent = minBattery,
+                oldestSignalEpochSec = oldestSignal,
+                newestSignalEpochSec = newestSignal,
+                independentObserverCount = independentObservers.size,
+                trustScore = representative.trustScore,
+                trustLevel = representative.trustLevel,
+                trustReasons = representative.trustReasons,
+                inconsistentSighting = anyInconsistent,
+                unregisteredDevice = anyUnregistered
+            )
+            val memberDtos = sortedMembers.map { m ->
+                IncidentMemberSummaryDto(
+                    deviceIdHex = m.deviceIdHex,
+                    messageIdHex = m.messageIdHex,
+                    seq = m.seq,
+                    active = !m.isTombstone,
+                    peopleCount = m.peopleCount,
+                    batteryPercent = m.batteryPercent,
+                    reconstructedEpochSec = m.reconstructedEpochSec,
+                    trustScore = m.trustScore,
+                    trustLevel = m.trustLevel
+                )
+            }
+            result.add(IncidentDetailResponse(incident = summary, members = memberDtos))
+        }
+        return result.sortedBy { it.incident.incidentId }
+    }
+}

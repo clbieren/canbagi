@@ -1,0 +1,26 @@
+services:
+  postgres:
+    image: postgis/postgis:16-3.4-alpine
+    container_name: canbagi-postgres
+    environment:
+      POSTGRES_DB: ${CANBAGI_DB_NAME:-canbagi}
+      POSTGRES_USER: ${CANBAGI_DB_USER:-canbagi}
+      POSTGRES_PASSWORD: ${CANBAGI_DB_PASSWORD:-canbagi_dev_only}
+    ports:
+      - "5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${CANBAGI_DB_USER:-canbagi} -d ${CANBAGI_DB_NAME:-canbagi}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: canbagi-redis
+    ports:
+      - "6380:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
