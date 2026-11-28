@@ -249,3 +249,13 @@ Saat damgasız sıra numarasıyla her küçük adımın sonucu, karşılaşılan
 - **B1.2 (`f30cc4e`):** `:sim` (`tools/sim`) ayrık-zaman benzetimcisi, 30 tohum (Ort ± %95 CI), 15 `(p, r)` analitik Poisson doğrulaması (`< %5` bağıl hata), ACK açık/kapalı (~5.9x aktarım tasarrufu), 10.000 sahte flood (`9.840` ret), `docs/sim/sim_results.csv` ve `docs/sim/SIM_REPORT.md` üretildi.
 - **B2 + B3 (`bdbe435`):** `AutoTriggerMachine` (42 sentetik iz, `trigger=auto`, 30–60 sn iptal edilebilir geri sayım) + `SensorBatchingAdapter` (`CİHAZ TESTİ BEKLİYOR`), `SearchEngine` (medyan+EMA, histerezis, ızgara ısı haritası; ASLA mesafe/koordinat üretmez), `docs/COMMAND_V1.md` + `CommandPacketCodec` + `OfflineCommandVerifier` + `verify_command.py` (`5/5`, 0 fark) + 4/4 mutasyon (`CMD_M1..CMD_M4`) + sunucu `GET /v1/responder/cert` (operator/admin + `audit_log`) + `GattCommandExecutor` (`CİHAZ TESTİ BEKLİYOR`).
 - **Kapanış:** Tüm Gradle modülleri (`:protocol`, `:core`, `:server`, `:sim`, `:app:lintStandardDebug`, `:app:verifyNoTestCryptoInRelease`) ve `/panel` (`build` + `vitest`) yeşil; `docs/FINAL_REPORT_5.md` yazıldı.
+
+
+---
+
+## Faz 4.2 + Simülatör v2 + Test Hijyeni (`fcc43bb`, `2169753`, `a4a763a`)
+
+- **Bölüm A (`fcc43bb`):** Harita `ResizeObserver` tam genişlik (`1440x900`: `1000 vs 998 px`, `1024x768`: `584 vs 582 px`), her zoom'da görünür `≥14 px` işaret + `fitBounds` (`15..18`) + 3 zoom WebGL piksel doğrulaması (`3km=1414`, `500m=1144`, `100m=37840`), olay güveni kuralı etiketi (`"Olay güveni: en güvenilir üyeye göre"`), üye güven kırılımı + gözlemci sayısı, sighting hedef cihazı + göreli zaman, `"Kayıtsız cihaz"` kısa nedeni, `"≥24 saat"`, gerçekçi seed ve `"Veriler SENTETİK TEST verisidir"` alt bilgisi.
+- **Bölüm B (`2169753`):** `docs/sim/DETECTION_MODEL.md`, `SimV2.kt` + `SimV2Runner.kt` + `SimV2Test.kt`, `docs/sim/SIM_REPORT_V2.md` + `sim_v2_results.csv` (30 tohum, Ort ± %95 CI, tornado, 3 ısı tablosu, kırılma analizi; eski v1 `%99.5` -> pilot temel `%68.3 ± %5.9`, ağır enkaz `%1.3 ± %1.2`), `SIM_M1..SIM_M5` 5/5 mutasyon yakalandı.
+- **Bölüm C (`a4a763a`):** Mega testler tek sorumluluklu testlere bölündü (`CMD_M1..M6` 6/6 tekil, `S24/S27/S28` 3/3 tekil), gerçek Docker Postgres üzerinde `S26` SQLi mutasyonu `c2_s26_sqlInjectionPayloadsSafeAcrossAllPostgresQueries` ile yakalandı, `sync_vectors.json` (30/30) ve `command_vectors.json` (30/30) bağımsız Python doğrulayıcılarıyla 0 farkla geçti, `AUDIT_CORE/SERVER/PANEL.md` ve `TEST_INVENTORY.md` güncellendi.
+- **Bölüm D:** Yasak ifade taraması temiz (kod/manifestte 0 ihlal), `docs/FINAL_REPORT_6.md` yazıldı.
