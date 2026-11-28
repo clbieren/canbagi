@@ -253,22 +253,12 @@ Saat damgasız sıra numarasıyla her küçük adımın sonucu, karşılaşılan
 
 ---
 
-## Faz 4.2 + Simülatör v2 + Test Hijyeni (`fcc43bb`, `2169753`, `a4a763a`)
+## Faz 4.2 + Simülatör v2 + Test Hijyeni (`fcc43bb`, `2169753`, `a4a763a`) — Kapanış
 
-- **Bölüm A (`fcc43bb`):** Harita `ResizeObserver` tam genişlik (`1440x900`: `1000 vs 998 px`, `1024x768`: `584 vs 582 px`), her zoom'da görünür `≥14 px` işaret + `fitBounds` (`15..18`) + 3 zoom WebGL piksel doğrulaması (`3km=1414`, `500m=1144`, `100m=37840`), olay güveni kuralı etiketi (`"Olay güveni: en güvenilir üyeye göre"`), üye güven kırılımı + gözlemci sayısı, sighting hedef cihazı + göreli zaman, `"Kayıtsız cihaz"` kısa nedeni, `"≥24 saat"`, gerçekçi seed ve `"Veriler SENTETİK TEST verisidir"` alt bilgisi.
-- **Bölüm B (`2169753`):** `docs/sim/DETECTION_MODEL.md`, `SimV2.kt` + `SimV2Runner.kt` + `SimV2Test.kt`, `docs/sim/SIM_REPORT_V2.md` + `sim_v2_results.csv` (30 tohum, Ort ± %95 CI, tornado, 3 ısı tablosu, kırılma analizi; eski v1 `%99.5` -> pilot temel `%68.3 ± %5.9`, ağır enkaz `%1.3 ± %1.2`), `SIM_M1..SIM_M5` 5/5 mutasyon yakalandı.
-- **Bölüm C (`a4a763a`):** Mega testler tek sorumluluklu testlere bölündü (`CMD_M1..M6` 6/6 tekil, `S24/S27/S28` 3/3 tekil), gerçek Docker Postgres üzerinde `S26` SQLi mutasyonu `c2_s26_sqlInjectionPayloadsSafeAcrossAllPostgresQueries` ile yakalandı, `sync_vectors.json` (30/30) ve `command_vectors.json` (30/30) bağımsız Python doğrulayıcılarıyla 0 farkla geçti, `AUDIT_CORE/SERVER/PANEL.md` ve `TEST_INVENTORY.md` güncellendi.
+- **Bölüm A (`fcc43bb`):** Harita `ResizeObserver` + `min-width: 0` ile tam genişlik (`1440x900`: `1000 vs 998 px`, `1024x768`: `584 vs 582 px`), her zoom'da görünür `≥14 px` işaret + gerçek metre doğruluk dairesi + `fitBounds` (`15..18`), 3 zoom WebGL piksel doğrulaması (`3km=1414`, `500m=1144`, `100m=37840`), olay güveni türetim kuralı + üye kırılımı + hedef cihazlı sighting, `"Kayıtsız cihaz"`, `"≥24 saat"`, gerçekçi seed ve sentetik alt bilgi tamamlandı.
+- **Bölüm B (`2169753`):** `docs/sim/DETECTION_MODEL.md`, `SimV2.kt`, `SimV2Runner.kt`, `SimV2Test.kt`, `docs/sim/SIM_REPORT_V2.md` + `sim_v2_results.csv` (30 tohum, 24s ufuk, Ort ± %95 CI, Tornado + 3 ısı tablosu + kırılma analizi `< %50`; eski v1 `%99.5` -> pilot temel `%68.3 ± %5.9`, ağır enkaz `%1.3 ± %1.2`), `SIM_M1..SIM_M5` 5/5 mutasyon yakalandı; `Ta/Ts` tam kat faz kilitlenmesi keşfedilip belgelendi.
+- **Bölüm C (`a4a763a`):** Mega testler tek sorumluluklu testlere bölündü (`CMD_M1..M6`, `S24/S27/S28` 1-e-1 yakalandı), gerçek Docker Postgres üzerinde `S26` SQL enjeksiyonu yakalandı, `sync_vectors.json` (30/30) ve `command_vectors.json` (30/30) bağımsız Python doğrulayıcılarıyla 0 farkla geçti, `AUDIT_CORE/SERVER/PANEL.md` ve `TEST_INVENTORY.md` güncellendi.
 - **Bölüm D:** Yasak ifade taraması temiz (kod/manifestte 0 ihlal), `docs/FINAL_REPORT_6.md` yazıldı.
-
-
----
-
-## Faz 4.2 + Simülatör v2 + Test Hijyeni (Bölüm A–D) — Kapanış
-
-- **Bölüm A (`fcc43bb`):** Harita `ResizeObserver` + `min-width: 0` ile tam genişlik (`1440x900`: `1000 vs 998 px`, `1024x768`: `584 vs 582 px`), ≥14 px görünür işaret + gerçek metre doğruluk dairesi + `fitBounds`, 3 zoom WebGL piksel doğrulaması (`3km=1414, 500m=1144, 100m=37840`), olay güveni türetim kuralı + üye kırılımı + hedef cihazlı sighting, `"Kayıtsız cihaz"`, `"≥24 saat"`, gerçekçi seed ve sentetik alt bilgi tamamlandı.
-- **Bölüm B (`2169753`):** `DETECTION_MODEL.md`, `SimV2.kt`, `SimV2Runner.kt`, `SIM_REPORT_V2.md` + `sim_v2_results.csv` (30 tohum, 24s ufuk, afetzede pil ölümü, Tornado + 3 ısı tablosu + kırılma analizi `< %50`), `SIM_M1..SIM_M5` 5/5 mutasyon yakalandı; `Ta/Ts` tam kat faz kilitlenmesi keşfedilip belgelendi.
-- **Bölüm C (`a4a763a`):** Mega testler tek sorumluluklu testlere bölündü (`CMD_M1..M6`, `S24/S27/S28` 1-e-1 yakalandı), gerçek Docker Postgres üzerinde `S26` SQL enjeksiyonu yakalandı, `sync_vectors.json` ve `command_vectors.json` 30'ar vektöre çıkarıldı (`verify_sync.py` 30/30, `verify_command.py` 30/30, 0 fark), tüm denetim/envanter belgeleri güncellendi.
-- **Bölüm D:** Yasak ifade taraması temiz (0 gerçek ihlal), `docs/FINAL_REPORT_6.md` yazıldı.
 
 
 ---
@@ -309,3 +299,4 @@ Saat damgasız sıra numarasıyla her küçük adımın sonucu, karşılaşılan
 - **Görev 6:** `docs/DECISIONS.md` içine **ADR-018: Acil Durum Rızası** eklendi (`HUKUKİ GÖRÜŞ BEKLİYOR · KARAR BEKLİYOR`; uygulama/kod yazılmadı).
 - **Görev 7:** Koyu tema WCAG AA kontrast hatası (`CanBagiPalette` ile açık/koyu tema ≥4.5:1) ve ekran döndürme/süreç yeniden oluşturmada SOS UI durumu kaybı (`SharedPrefsSosUiStateStore`) düzeltildi. `%200` yazı boyutu, WCAG AA, TalkBack odak sırası ve durum kalıcılığı `AccessibilityAndResilienceComposeTest` (4/4) ile doğrulandı.
 - **Görev 8:** `UserErrorMessages.kt` (9 hata yolu; ≤120 karakter, teknik jargonsuz, "ne yapmalıyım" eylemli), `docs/phase0/ERROR_MESSAGES.md` tablosu ve `ErrorPathsAndMessagesTest` (3/3) eklendi.
+- **Görev 9 & 10:** `DEVLOG.md` yinelenen Faz 4.2 bölümü tek bölüme indirildi; `FINAL_REPORT_8.md` tam test sayıları (199 toplam, `FINAL_REPORT_7`'ye göre +53), G4/G5/G7/G8 hata tablosu, doğrulanmayan varsayımlar, güvenmediğimiz 5 nokta, tasarım kararı bekleyen maddeler ve 5/5 yeni mutasyon (`F91_M1`–`F91_M5`) ile tamamlandı. Tüm Gradle (79 görev), `/panel` (build + 8/8 Vitest), yasak tarama (0 ihlal) ve 5 `.ps1` Parser (`parseErrors=0`) doğrulamaları geçti.
