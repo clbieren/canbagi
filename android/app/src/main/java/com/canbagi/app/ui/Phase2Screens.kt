@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.canbagi.app.R
+import com.canbagi.app.domain.SessionSummary
 import com.canbagi.app.domain.VictimSosUiState
 import com.canbagi.core.SosState
 import com.canbagi.core.StoredMessageRecord
@@ -232,6 +233,49 @@ fun VolunteerNearbySection(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Faz 9 C3 / 9.1 G3 — Seans Raporu ekran bileşeni (MainActivity ve ekran görüntüsü testi ortak kullanır).
+ */
+@Composable
+fun SessionReportSection(
+    deviceSummaryLine: String,
+    sessionSummary: SessionSummary,
+    onRefreshSummary: () -> Unit,
+    onShareReport: () -> Unit
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "Seans Raporu (Tanılama — Koordinatsız)",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = deviceSummaryLine,
+                style = MaterialTheme.typography.bodySmall
+            )
+            Text(
+                text = sessionSummary.formatText(),
+                style = MaterialTheme.typography.bodySmall
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = onRefreshSummary,
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics { contentDescription = "Seans özetini yenile" }
+                ) { Text("Özeti Yenile") }
+                Button(
+                    onClick = onShareReport,
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics { contentDescription = "Seans raporunu metin dosyası olarak paylaş" }
+                ) { Text("Raporu Paylaş (.txt)") }
             }
         }
     }
