@@ -41,6 +41,11 @@ class AndroidBleAdvertiser(private val context: Context) : BleAdvertiser {
     private var advCallback: AdvertiseCallback? = null
     private var active = false
 
+    /** Son onStartFailure kodu (yoksa null). Sorun giderme için; CİHAZ TESTİ BEKLİYOR. */
+    @Volatile
+    var lastFailureCode: Int? = null
+        private set
+
     @SuppressLint("MissingPermission")
     override fun startAdvertising(
         miniBeaconBytes: ByteArray,
@@ -75,7 +80,14 @@ class AndroidBleAdvertiser(private val context: Context) : BleAdvertiser {
 
         val cb = object : AdvertiseCallback() {
             override fun onStartSuccess(settingsInEffect: AdvertiseSettings?) { active = true }
-            override fun onStartFailure(errorCode: Int) { active = false }
+            override fun onStartFailure(errorCode: Int) {
+                active = false
+                lastFailureCode = errorCode
+                android.util.Log.w(
+                    SpikeConfig.LOG_TAG,
+                    "ADV_START_FAILURE code=$errorCode ${com.canbagi.app.domain.AdvertiseFailureCodes.describe(errorCode)}"
+                )
+            }
         }
         advCallback = cb
         return runCatching {

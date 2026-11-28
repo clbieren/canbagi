@@ -249,7 +249,7 @@ private fun CanBagiSpikeScreen() {
                     demoErrorNote = "Kayıt hız sınırına ulaşıldı; kısa süre sonra tekrar deneyin."
                 }
                 is RegistrationResult.NetworkError -> {
-                    serverStatusLabel = "sunucu: yok"
+                    serverStatusLabel = "sunucu: ulaşılamıyor"
                     deviceRegLabel = "cihaz: kayıtsız (TLV 0x05 yerel mod)"
                     demoErrorNote = "Sunucuya ulaşılamadı; SOS kayıtsız modda çalışmaya devam eder."
                 }

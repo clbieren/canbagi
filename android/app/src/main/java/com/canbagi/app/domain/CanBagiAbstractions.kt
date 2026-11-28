@@ -56,6 +56,21 @@ object AdvertisingStrategySelector {
     }
 }
 
+/**
+ * Faz 9.1 G1 — AdvertiseCallback.onStartFailure kodlarının Türkçe anlamı (sorun giderme için).
+ * Değerler Android AdvertiseCallback.ADVERTISE_FAILED_* sabitleriyle aynıdır (1..5).
+ */
+object AdvertiseFailureCodes {
+    fun describe(code: Int): String = when (code) {
+        1 -> "DATA_TOO_LARGE: yayın verisi çok büyük"
+        2 -> "TOO_MANY_ADVERTISERS: cihazda boş yayıncı yok (başka BLE uygulamalarını kapatın)"
+        3 -> "ALREADY_STARTED: yayın zaten başlatılmış"
+        4 -> "INTERNAL_ERROR: Bluetooth iç hatası (Bluetooth'u kapatıp açın)"
+        5 -> "FEATURE_UNSUPPORTED: donanım bu yayın türünü desteklemiyor"
+        else -> "UNKNOWN($code)"
+    }
+}
+
 interface BleAdvertiser {
     fun startAdvertising(
         miniBeaconBytes: ByteArray,

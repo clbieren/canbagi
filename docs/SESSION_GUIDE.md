@@ -1,45 +1,91 @@
-# CanBağı — 2 Telefon İlk Saha/Masaüstü Seans Rehberi (Tek Sayfa)
+# CanBağı — 2 Telefon İlk Seans Rehberi
 
-> **Not:** Bu bir **TEST** seansıdır. Uygulama gerçek 112/AFAD sistemine veri göndermez. Kurtarıcı değilsiniz; enkaza girmeyin.
+> **TEST seansıdır.** Uygulama gerçek 112/AFAD sistemine veri göndermez. Kurtarıcı değilsiniz; enkaza girmeyin.
+> Bu rehberdeki hiçbir adım henüz gerçek cihazda denenmedi (**CİHAZ TESTİ BEKLİYOR**). Beklenen sonuçlar tasarım hedefidir, ölçüm değildir.
 
-## 1. Hazırlık (İki Telefonda)
-1. **Geliştirici Seçenekleri:** Ayarlar → Telefon Hakkında → *Derleme Numarası*na 7 kez dokun.
-2. **USB Hata Ayıklama:** Geliştirici Seçenekleri → *USB Hata Ayıklama*yı aç.
-3. **Xiaomi / Redmi / Poco Ek Adım:** Geliştirici Seçenekleri içinde *USB üzerinden yükle* ve *USB hata ayıklama (Güvenlik ayarları)* aç; Pil tasarrufu = **Kısıtlama yok**, *Otomatik başlatma* = **Açık**.
-4. Bilgisayarda ön kontrol: `.\tools\session\kontrol.ps1`
+Roller: **A = afetzede (SOS yayınlar)**, **B = gönüllü (yakalar, saklar, sonra yükler)**.
 
-## 2. Kurulum ve Sunucu Başlatma
-1. Sunucu + PostgreSQL + Paneli başlat: `.\tools\session\baslat.ps1` (sorulan admin kullanıcı/parolasını gir).
-2. APK derle ve bağlı iki telefona kur: `.\tools\session\kur.ps1` (`adb` yoksa `app-standard-debug.apk` dosyasını telefona atıp kur).
-3. İki telefonda da ilk açılan **7 Adımlı Kurulum Sihirbazı**nı tamamla:
-   - Adım 2: KVKK TASLAK aydınlatma kutusunu işaretle (onay olmadan SOS ve yükleme kapalıdır; yalnızca 112 çalışır).
-   - Adım 3–4: Bluetooth, Konum, Bildirim izinlerini ve Pil Optimizasyonu muafiyetini ver.
-4. B telefonunda üstteki *Demo Sunucu URL* alanına `http://127.0.0.1:8080` (USB `adb reverse` ile) veya bilgisayarın yerel IP'sini (`http://192.168.x.x:8080`) yazıp **Kaydet & Kayıt Ol**'a bas.
+## 1. Hazırlık (iki telefonda)
+1. Ayarlar → Telefon Hakkında → *Derleme Numarası*na 7 kez dokun → Geliştirici Seçenekleri açılır.
+2. Geliştirici Seçenekleri → *USB Hata Ayıklama* = Açık.
+3. **Xiaomi / Redmi / Poco:** *USB üzerinden yükle* ve *USB hata ayıklama (Güvenlik ayarları)* = Açık; uygulama pil ayarı = **Kısıtlama yok**; *Otomatik başlatma* = **Açık**.
+4. Bilgisayarda: `.\tools\session\kontrol.ps1`
 
-## 3. Test Senaryoları (S1–S8)
-| # | Senaryo | Yapılacak İşlem | Beklenen Sonuç |
+## 2. Kurulum
+1. Sunucu + veritabanı + panel: `.\tools\session\baslat.ps1` (admin kullanıcı/parola sorulur).
+2. APK kur: `.\tools\session\kur.ps1` — **varsayılan olarak `adb reverse` KURMAZ**. (`adb` yoksa APK dosyasını telefona kopyalayıp elle kurun.)
+3. İki telefonda **7 adımlı kurulum sihirbazını** tamamlayın: Adım 2'de KVKK TASLAK rızasını işaretleyin (rıza yoksa SOS ve yükleme kapalıdır, yalnızca 112 düğmesi çalışır); Adım 3–4'te izinleri ve pil muafiyetini verin.
+4. **Cihaz kaydı:** Kayıt için sunucu gerekir. Kaydı S6 hazırlığında yapın (Bölüm 4). Kayıtsız telefon S1–S5'te normal çalışır (yerel mod).
+
+## 3. S1–S5: İNTERNETSİZ ölçüm (yükleme yolu tamamen kapalı)
+**Her S1–S5 öncesi B telefonunda kontrol listesi:**
+- [ ] Wi-Fi **KAPALI**, mobil veri **KAPALI**.
+- [ ] **Uçak modu AÇIK**, ardından **Bluetooth elle yeniden AÇIK**.
+- [ ] Telefon **USB ile bağlı DEĞİL**. Daha önce bağlandıysa çıkarmadan önce: `adb -s <B_SERI> reverse --remove-all` (veya `.\tools\session\temizle.ps1`).
+- [ ] Ekranda **"sunucu: ulaşılamıyor"** veya **"sunucu: ayarlı değil"** görünmesi **BEKLENEN** durumdur; hata değildir.
+
+| # | Senaryo | Yapılacak | Beklenen (doğrulanmadı) |
 |---|---|---|---|
-| **S1** | Yan yana (1 m) | A: Afetzede → **SOS Başlat**; B: Gönüllü → **BLE Taramayı Başlat** | B'de `Kısa ID` kartı + `Cihazda Saklandı` rozeti |
-| **S2** | Ekran kilitli (10 dk) | İki telefonun ekranını kilitle, 10 dk bekle | Kalıcı bildirim düşmez; `Rapor` sekmesinde sessizlik/yakalama kayıtlı |
-| **S3** | Arka plan | B'de uygulamayı alta al (Ana Ekran) | FGS çalışır; yakalama sürer |
-| **S4** | Pil tasarrufu | A veya B'de sistem Pil Tasarrufunu aç | Yayın/tarama davranışı ve düşme varsa `Rapor`a işlenir |
-| **S5** | Duvar arkası | A ile B arasına 1–2 duvar koy (5–10 m) | RSSI düşer ama yakalama sürer; GATT başarısı/133 sayısı `Rapor`da |
-| **S6** | İnternet → Panel | B'yi internete bağla → **Şimdi Yükle** → tarayıcıda `http://localhost:5173` aç | Rozet `Sunucuya İletildi` olur; olay panelde ve haritada görünür |
-| **S7** | Yeniden başlatma | Telefonu kapatıp aç, uygulamayı aç | `BOOT_COMPLETED` yoktur; Koruma Modu açıktıysa **"Koruma Modu durdu"** uyarısı ve tek dokunuşla yeniden başlatma çıkar; outbox korunur |
-| **S8** | A ↔ B değişimi | A'da **Güvendeyim**'e bas; rolleri değiştir (B SOS, A gönüllü) | A'da imzalı tombstone; B→A yakalama ve yükleme çalışır |
+| S1 | Yan yana (1 m) | A: Afetzede → SOS; B: Gönüllü → Taramayı Başlat | B'de `Kısa ID` kartı + **"Cihazda Saklandı (İnternet Bekleniyor)"** |
+| S2 | Ekran kilitli 10 dk | İki telefonun ekranını kilitle, 10 dk bekle (pil kuralları Bölüm 5) | Kalıcı bildirim durur; Rapor'da yakalama sürer |
+| S3 | Arka plan | B'de uygulamayı Ana Ekran'a al | Yakalama sürer |
+| S4 | Pil tasarrufu | A ve B'de sistem pil tasarrufunu aç (pil kuralları Bölüm 5) | Değişiklik varsa Rapor'a işlenir |
+| S5 | Duvar arkası | Araya 1–2 duvar, 5–10 m | RSSI düşer; GATT başarısı / hata 133 Rapor'da |
 
-## 4. Seans Sonu Geri Gönderilecekler (`adb` Gerekmez)
-1. Her iki telefonda **Rapor** sekmesi → **Özeti Yenile** → **Raporu Paylaş (.txt)** (tek dosya: üstte özet + donanım, altta koordinatsız olaylar).
-2. Bilgisayar bağlıysa isteğe bağlı logcat: `.\tools\session\log.ps1 -SessionLabel "S1_S8" -DumpAndExit`
-3. Panel ekran görüntüsü (`http://localhost:5173`) + varsa hata notu.
-4. Temizlik: `.\tools\session\temizle.ps1`
+## 4. S6: Yükleme → Panel (yalnızca bu adımda internet/USB açılır)
+B'de uçak modunu kapatın ve **aşağıdaki iki yoldan birini** seçin:
 
-## 5. Seans Raporu → `docs/phase0/device_matrix.csv` Sütun Eşlemesi (D3)
-| Seans Raporu Alanı | `device_matrix.csv` Sütunu |
+| Yol | Ne zaman seçilir | Adımlar | URL |
+|---|---|---|---|
+| **(i) Aynı Wi-Fi** | Kablo yoksa, telefon USB'den bağımsız kalmalıysa, gerçekçi "internet gelince yükle" denemesi isteniyorsa | Bilgisayar ve B aynı Wi-Fi'de; bilgisayar IPv4: `ipconfig`; güvenlik duvarı kuralı: **README → "Seçenek 2: Aynı Wi-Fi / LAN IP Üzerinden"** (yönetici PowerShell, yalnızca Private profil) | `http://<BILGISAYAR_IP>:8080` |
+| **(ii) USB + reverse** | Güvenlik duvarı kuralı eklenemiyorsa / misafir veya kurumsal Wi-Fi istemciler arası trafiği engelliyorsa | B'yi USB ile bağla: `.\tools\session\kur.ps1 -SkipBuild -Reverse` (veya `adb -s <B_SERI> reverse tcp:8080 tcp:8080`) | `http://127.0.0.1:8080` |
+
+Sonra: B'de URL'yi yaz → **Kaydet & Kayıt Ol** → **Şimdi Yükle** → bilgisayarda panel `http://localhost:5173`.
+Beklenen (doğrulanmadı): rozet **"Sunucuya İletildi"**, olay panelde görünür. İş bitince yol (ii) seçildiyse `.\tools\session\temizle.ps1` ile reverse kaldırılır.
+
+| # | Senaryo | Yapılacak | Beklenen (doğrulanmadı) |
+|---|---|---|---|
+| S7 | Yeniden başlatma | A'yı kapat/aç, uygulamayı aç | `BOOT_COMPLETED` yok; Koruma açıktıysa **"Koruma Modu durdu"** + tek dokunuş yeniden başlatma; B'de bekleyen outbox korunur |
+| S8 | A ↔ B değişimi | A'da **Güvendeyim**; rolleri değiştir | A'da imzalı tombstone; ters yönde yakalama çalışır |
+
+## 5. Pil ölçümü kuralları (S2, S4 ve ayrı 1 saatlik ölçüm)
+- Telefon **şarja takılı DEĞİL** ve **USB ile bağlı DEĞİL**. **USB çıkarılmadan alınan pil sonucu GEÇERSİZDİR.**
+- Her ölçüm için şu satırı doldurun (uçak modu açık ve kapalı **AYRI satır**):
+
+| Telefon | Senaryo | Uçak modu | Başlangıç % | Bitiş % | Ekran kapalı süre (dk) | USB/şarj yok? | Not |
+|---|---|---|---|---|---|---|---|
+| A | S2 | Açık | | | | ☐ | |
+| A | S2 | Kapalı | | | | ☐ | |
+| B | S4 | Açık | | | | ☐ | |
+| A/B | 1 saat (Spike → Modül 7) | Açık | | | 60 | ☐ | |
+| A/B | 1 saat (Spike → Modül 7) | Kapalı | | | 60 | ☐ | |
+
+## 6. Sorun giderme
+| Belirti | Ne bakılır | Ne denenir | Bana gönderilecek dosya |
+|---|---|---|---|
+| Bluetooth kapalı | Üstteki sarı kart "Bluetooth kapalı" diyor mu? Uçak modu sonrası BT elle açıldı mı? | Karttaki **Bluetooth'u Aç** düğmesi; uçak modunda BT'yi tekrar aç | Rapor .txt + ekran görüntüsü |
+| İzin reddedilmiş | Sarı kart "Eksik izinler" diyor mu? | **İzinleri Ver**; "bir daha sorma" seçildiyse Sihirbaz Adım 3 → **Uygulama Ayarlarını Aç** → İzinler | Ekran görüntüsü (Ayarlar → İzinler) |
+| Yayın başlamıyor | logcat `ADV_START_FAILURE code=<N>` (USB + `log.ps1 -DumpAndExit`). Kodlar: **1** veri çok büyük · **2** cihazda boş yayıncı yok (başka BLE uygulamalarını kapat) · **3** zaten başlatılmış · **4** Bluetooth yığını iç hatası (BT kapat/aç) · **5** donanım desteklemiyor | BT kapat/aç; diğer BLE uygulamalarını kapat; telefonu yeniden başlat | `log.ps1` çıktısı + Rapor .txt |
+| Hiçbir şey yakalanmıyor | B'de tarama düğmesi "Durdur" mu gösteriyor? Rapor'da `SCAN_START` var mı? A'da yayın aktif mi? Konum servisi açık mı (Android ≤ 11 ve standard varyant)? | 1 m mesafe; iki telefonda BT kapat/aç; taramayı durdur/başlat | İki telefonun Rapor .txt dosyası |
+| Tarama ekran kapanınca duruyor | Rapor'da "En uzun sessizlik" değeri; kalıcı bildirim var mı? | Pil = Kısıtlama yok; OEM ayarı (Sihirbaz Adım 4); Koruma Modu açık mı | Rapor .txt + üretici/model |
+| Kayıt olunamıyor | Durum satırı: "sunucu: ulaşılamıyor" / "yoğun (429)" / "geçersiz yanıt" | URL ve yol (i)/(ii) kontrolü; bilgisayar tarayıcısında `http://localhost:8080/health`; 429'da 1 dk bekle | Ekran görüntüsü + `docker compose logs` çıktısı |
+| Yükleme reddediliyor | Kırmızı not "Kalıcı ret: <kod>" mu, "ACK imzası doğrulanamadı" mı? | Kalıcı ret tekrar denenmez (tasarım gereği); kodu not edin | Ekran görüntüsü + Rapor .txt + `docker compose logs` |
+| Uygulama kapanıyor | Ne yaparken kapandı? | Tekrar aç; Koruma uyarısını not et | USB ile: `adb logcat -b crash -d \| Out-File -Encoding utf8 docs\phase0\logs\crash.log` + Rapor .txt |
+
+## 7. Geri gönderilecekler
+1. **Seans Raporu her telefon için 3 kez:** S1–S3 sonrası, S4–S5 sonrası, S6–S8 sonrası. Rapor sekmesi → **Özeti Yenile** → **Raporu Paylaş (.txt)**.
+   Uygulama dosyayı `canbagi_seans_raporu.txt` adıyla paylaşır; kaydederken **`rapor_<A|B>_<model>_<senaryo aralığı>.txt`** olarak yeniden adlandırın. Örnek: `rapor_B_RedmiNote12_S1-S3.txt`.
+2. Bölüm 5 pil tablosu.
+3. Panel ekran görüntüsü + varsa hata notları.
+4. (İsteğe bağlı, USB bağlıyken) `.\tools\session\log.ps1 -SessionLabel "B_S6-S8" -DumpAndExit`
+5. Temizlik: `.\tools\session\temizle.ps1`
+
+## 8. Seans Raporu → `docs/phase0/device_matrix.csv` sütun eşlemesi
+| Seans Raporu alanı | `device_matrix.csv` sütunu |
 |---|---|
-| `Cihaz: <Üretici> <Model> (API <N>)` + CSV satırı | `manufacturer`, `model`, `android_version`, `api_level` |
-| `BLE Yetenekleri` (`Multi-Adv`, `ExtAdv`, `MaxAdvLen`, `CodedPHY`, `2M`, `Offload`) | `multi_adv`, `ext_adv`, `max_adv_len`, `coded_phy`, `phy_2m`, `offload_filter`, `offload_batch` |
-| `Yayin suresi (ms)` + `ADV_START`/`ADV_FAILURE` | `legacy_adv_ok`, `ext_adv_rx_ok`, `coded_phy_rx_ok` |
-| `En uzun sessizlik (ms)` + `FGS_LIFECYCLE` / `Surec baslatma` | `fgs_screen_off_min` |
-| `GATT: <başarı>/<deneme> (%<oran>), hata133=<N>` | `gatt_success_pct`, `gatt_err133_count`, `gatt_avg_ms` |
-| `Guc kademesi dagilimi` + Modül 7 pil notu | `battery_pct_per_hr`, `battery_test_notes` |
+| Cihaz satırı + CSV satırı | `manufacturer`, `model`, `android_version`, `api_level` |
+| BLE yetenekleri (Multi-Adv, ExtAdv, MaxAdvLen, CodedPHY, 2M, Offload) | `multi_adv`, `ext_adv`, `max_adv_len`, `coded_phy`, `phy_2m`, `offload_filter`, `offload_batch` |
+| Yayın süresi + `ADV_START` / `ADV_FAILURE` | `legacy_adv_ok`, `ext_adv_rx_ok`, `coded_phy_rx_ok` |
+| En uzun sessizlik + süreç başlatma | `fgs_screen_off_min` |
+| GATT başarı/deneme, hata 133 | `gatt_success_pct`, `gatt_err133_count`, `gatt_avg_ms` |
+| Bölüm 5 pil tablosu | `battery_pct_per_hr`, `battery_test_notes` |

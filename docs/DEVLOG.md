@@ -297,3 +297,8 @@ Saat damgasız sıra numarasıyla her küçük adımın sonucu, karşılaşılan
 - **Bölüm C (`f776556`):** Tüm Android log etiketleri `CANBAGI` olarak tekleştirildi; 5 MB halka tamponlu, koordinat filtreli `SessionRecorder`, `FileProvider` + tek dokunuşla `.txt` Seans Raporu paylaşımı ve birim testleri.
 - **Bölüm D (`1341ac3`):** `tools/session/{kontrol,kur,baslat,log,temizle}.ps1` (Parser 0 hata + `-WhatIf` kuru koşu tamam) + 1 sayfalık `docs/SESSION_GUIDE.md` + `device_matrix.csv` sütun eşlemesi.
 - **Bölüm E:** 6/6 tek sorumluluklu mutasyon (`F9_M1`–`F9_M6`) yakalandı; tüm Gradle + `/panel` testleri, release korumaları, lint ve yasaklı ifade taramaları (0 ihlal) geçti.
+
+---
+
+## 2026-11-28 — Faz 9.1 (10 Görev — Denetim, Hata Düzeltme ve Seans Sertleştirme)
+- **Görev 1:** `docs/SESSION_GUIDE.md` güncellendi: S1–S5 internetsiz + uçak modu + BT açık + `adb reverse` kapalı; S6 için iki yol (Wi-Fi/LAN IP vs USB+`adb reverse`); pil ölçümü kuralları (USB/şarj yasak, uçak modu ayrı satırlar); 8 maddelik sorun giderme tablosu (`onStartFailure` 1–5 kodları dahil); `rapor_<A|B>_<model>_<senaryo aralığı>.txt` dışa aktarma kuralı. `AdvertiseFailureCodes` + `AndroidBleTransports.onStartFailure` loglaması + `AdvertiseFailureCodesTest` eklendi.
