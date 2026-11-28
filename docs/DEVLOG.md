@@ -259,3 +259,13 @@ Saat damgasız sıra numarasıyla her küçük adımın sonucu, karşılaşılan
 - **Bölüm B (`2169753`):** `docs/sim/DETECTION_MODEL.md`, `SimV2.kt` + `SimV2Runner.kt` + `SimV2Test.kt`, `docs/sim/SIM_REPORT_V2.md` + `sim_v2_results.csv` (30 tohum, Ort ± %95 CI, tornado, 3 ısı tablosu, kırılma analizi; eski v1 `%99.5` -> pilot temel `%68.3 ± %5.9`, ağır enkaz `%1.3 ± %1.2`), `SIM_M1..SIM_M5` 5/5 mutasyon yakalandı.
 - **Bölüm C (`a4a763a`):** Mega testler tek sorumluluklu testlere bölündü (`CMD_M1..M6` 6/6 tekil, `S24/S27/S28` 3/3 tekil), gerçek Docker Postgres üzerinde `S26` SQLi mutasyonu `c2_s26_sqlInjectionPayloadsSafeAcrossAllPostgresQueries` ile yakalandı, `sync_vectors.json` (30/30) ve `command_vectors.json` (30/30) bağımsız Python doğrulayıcılarıyla 0 farkla geçti, `AUDIT_CORE/SERVER/PANEL.md` ve `TEST_INVENTORY.md` güncellendi.
 - **Bölüm D:** Yasak ifade taraması temiz (kod/manifestte 0 ihlal), `docs/FINAL_REPORT_6.md` yazıldı.
+
+
+---
+
+## Faz 4.2 + Simülatör v2 + Test Hijyeni (Bölüm A–D) — Kapanış
+
+- **Bölüm A (`fcc43bb`):** Harita `ResizeObserver` + `min-width: 0` ile tam genişlik (`1440x900`: `1000 vs 998 px`, `1024x768`: `584 vs 582 px`), ≥14 px görünür işaret + gerçek metre doğruluk dairesi + `fitBounds`, 3 zoom WebGL piksel doğrulaması (`3km=1414, 500m=1144, 100m=37840`), olay güveni türetim kuralı + üye kırılımı + hedef cihazlı sighting, `"Kayıtsız cihaz"`, `"≥24 saat"`, gerçekçi seed ve sentetik alt bilgi tamamlandı.
+- **Bölüm B (`2169753`):** `DETECTION_MODEL.md`, `SimV2.kt`, `SimV2Runner.kt`, `SIM_REPORT_V2.md` + `sim_v2_results.csv` (30 tohum, 24s ufuk, afetzede pil ölümü, Tornado + 3 ısı tablosu + kırılma analizi `< %50`), `SIM_M1..SIM_M5` 5/5 mutasyon yakalandı; `Ta/Ts` tam kat faz kilitlenmesi keşfedilip belgelendi.
+- **Bölüm C (`a4a763a`):** Mega testler tek sorumluluklu testlere bölündü (`CMD_M1..M6`, `S24/S27/S28` 1-e-1 yakalandı), gerçek Docker Postgres üzerinde `S26` SQL enjeksiyonu yakalandı, `sync_vectors.json` ve `command_vectors.json` 30'ar vektöre çıkarıldı (`verify_sync.py` 30/30, `verify_command.py` 30/30, 0 fark), tüm denetim/envanter belgeleri güncellendi.
+- **Bölüm D:** Yasak ifade taraması temiz (0 gerçek ihlal), `docs/FINAL_REPORT_6.md` yazıldı.
