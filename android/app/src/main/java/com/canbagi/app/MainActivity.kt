@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.location.LocationManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -50,6 +51,7 @@ import com.canbagi.app.domain.AdvertisingStrategyLabel
 import com.canbagi.app.domain.PrerequisiteAction
 import com.canbagi.app.domain.PrerequisiteChecker
 import com.canbagi.app.domain.ProtectionWatchdog
+import com.canbagi.app.domain.SharedPrefsConsentStore
 import com.canbagi.app.domain.VerifiedOutboxSyncer
 import com.canbagi.app.domain.VolunteerCapturePipeline
 import com.canbagi.app.platform.AndroidBleScanner
@@ -94,6 +96,7 @@ import com.canbagi.app.spike.LegacyBleTester
 import com.canbagi.app.spike.PendingIntentScanManager
 import com.canbagi.app.spike.SpikeBleForegroundService
 import com.canbagi.app.spike.SpikeConfig
+import com.canbagi.app.ui.OnboardingWizardScreen
 import com.canbagi.app.ui.VictimSosSection
 import com.canbagi.app.ui.VolunteerNearbySection
 import com.canbagi.core.StoredMessageRecord
@@ -124,6 +127,10 @@ private fun CanBagiSpikeScreen() {
     var missingPermissions by remember { mutableStateOf(BlePermissions.missingPermissions(context)) }
     var capabilities by remember { mutableStateOf(BleCapabilityProbe.probe(context)) }
 
+    val consentStore = remember { SharedPrefsConsentStore(context.applicationContext) }
+    var consentRecord by remember { mutableStateOf(consentStore.load()) }
+    var showWizard by remember { mutableStateOf(!consentRecord.onboardingCompleted) }
+
     val victimController = remember {
         val appCtx = context.applicationContext
         VictimSosController(
@@ -140,7 +147,8 @@ private fun CanBagiSpikeScreen() {
                 codedPhySupported = capabilities.isLeCodedPhySupported == true,
                 maxAdvDataLen = capabilities.leMaximumAdvertisingDataLength ?: 31
             ),
-            isTestBuild = AppCryptoProvider.isTestBuild
+            isTestBuild = AppCryptoProvider.isTestBuild,
+            consentProvider = { consentStore.load().accepted }
         )
     }
     var victimUiState by remember { mutableStateOf(victimController.uiState) }
@@ -243,6 +251,10 @@ private fun CanBagiSpikeScreen() {
     }
 
     fun triggerOutboxSync() {
+        if (!consentStore.load().accepted) {
+            demoErrorNote = "Açık rıza olmadan sunucuya yükleme yapılmaz."
+            return
+        }
         val url = serverUrl.trim()
         if (url.isBlank()) return
         scope.launch {
@@ -322,6 +334,61 @@ private fun CanBagiSpikeScreen() {
                 text = stringResource(R.string.spike_subtitle),
                 style = MaterialTheme.typography.bodyMedium
             )
+
+            OutlinedButton(
+                onClick = { showWizard = !showWizard },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (showWizard) "Kurulum Sihirbazını Kapat" else stringResource(R.string.btn_open_wizard))
+            }
+
+            if (showWizard) {
+                OnboardingWizardScreen(
+                    consent = consentRecord,
+                    missingPermissions = missingPermissions,
+                    manufacturer = Build.MANUFACTURER ?: "Android",
+                    deviceRegLabel = deviceRegLabel,
+                    onConsentChanged = { accepted ->
+                        consentRecord = consentStore.saveConsent(accepted, System.currentTimeMillis() / 1000L)
+                        if (!accepted) {
+                            victimUiState = victimController.stopIfConsentRevoked()
+                            bleScanner.stopScanning()
+                            volunteerScanActive = false
+                            ProtectionDesiredStore.setDesired(context, false)
+                            protectionDesired = false
+                            ProtectionModeService.stop(context)
+                        }
+                    },
+                    onRequestPermissions = {
+                        if (missingPermissions.isNotEmpty()) {
+                            permissionLauncher.launch(missingPermissions.toTypedArray())
+                        }
+                    },
+                    onOpenAppSettings = {
+                        runCatching {
+                            val intent = Intent(
+                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.fromParts("package", context.packageName, null)
+                            )
+                            context.startActivity(intent)
+                        }
+                    },
+                    onRequestBatteryOptimization = {
+                        runCatching {
+                            val intent = Intent(
+                                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                Uri.parse("package:${context.packageName}")
+                            )
+                            context.startActivity(intent)
+                        }
+                    },
+                    onCall112 = { victimUiState = victimController.open112Dialer() },
+                    onFinish = {
+                        consentRecord = consentStore.markOnboardingCompleted()
+                        showWizard = false
+                    }
+                )
+            }
 
             // Güvenlik ve kapsam uyarısı + Faz 8 A5 Demo Durum Satırı
             Card(
@@ -501,9 +568,11 @@ private fun CanBagiSpikeScreen() {
                     state = victimUiState,
                     onSelectPeople = { victimUiState = victimController.selectPeopleCount(it) },
                     onTriggerSos = {
-                        ProtectionDesiredStore.setDesired(context, true)
-                        protectionDesired = true
-                        ProtectionModeService.start(context)
+                        if (consentStore.load().accepted) {
+                            ProtectionDesiredStore.setDesired(context, true)
+                            protectionDesired = true
+                            ProtectionModeService.start(context)
+                        }
                         victimUiState = victimController.triggerSos()
                     },
                     onCall112 = { victimUiState = victimController.open112Dialer() },

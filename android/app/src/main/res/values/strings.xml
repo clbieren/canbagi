@@ -37,4 +37,31 @@
     <string name="badge_stored_offline">Cihazda Saklandı (İnternet Bekleniyor)</string>
     <string name="badge_uploaded_server">Sunucuya İletildi</string>
     <string name="notification_protection_active">CanBağı BLE Koruma Modu Aktif (TEST)</string>
+
+    <!-- Faz 9 B: İlk Kurulum Sihirbazı (7 Adım) ve KVKK Taslak Rıza -->
+    <string name="btn_open_wizard">Kurulum Sihirbazı / KVKK Rıza</string>
+    <string name="wizard_title">CanBağı İlk Kurulum (%1$d / 7)</string>
+    <string name="wizard_step1_title">1. CanBağı Nedir / Ne Değildir?</string>
+    <string name="wizard_step1_body">CanBağı, afet sonrası şebeke kesildiğinde Bluetooth (BLE) ile yakındaki telefonlara yardım sinyali ulaştırmaya yardımcı olan bir tamamlayıcı araçtır.\n\n• 112 ve AFAD yerine GEÇMEZ.\n• Sizi kurtarıcı yapmaz; kesinlikle enkaza girmeyin.\n• Her zaman önce 112\'yi aramayı deneyin.</string>
+    <string name="wizard_step2_title">2. KVKK Aydınlatma ve Açık Rıza (TASLAK)</string>
+    <string name="wizard_step2_banner">TASLAK: hukuki görüş bekliyor</string>
+    <string name="wizard_step2_body">Toplanan veriler: rastgele cihaz kimliği, acil durum sinyali (kişi sayısı, pil düzeyi, yaklaşık/açık konum varsa), sinyal gücü (RSSI).\nToplanmayan veriler: ad, soyad, telefon numarası, T.C. kimlik numarası, rehber veya mesajlar ASLA toplanmaz.\nAmaç: afet yardım sinyallerinin yetkili koordinasyon paneline ulaştırılması.\nAlıcı: yetkili afet koordinasyon sunucusu.\nSaklama süresi: [ADR-016 yer tutucu — yasal görüş sonrası kesinleştirilecektir].\nGeri çekme: rızanızı istediğiniz an bu ekrandan geri çekebilirsiniz; geri çekince yayın ve yükleme durur.</string>
+    <string name="wizard_consent_checkbox">Yukarıdaki TASLAK aydınlatma metnini okudum, açık rıza veriyorum.</string>
+    <string name="wizard_consent_required_warning">Açık rıza olmadan SOS yayını ve sunucuya yükleme başlatılamaz. Yalnızca 112\'yi Ara düğmesi çalışır.</string>
+    <string name="wizard_btn_revoke_consent">Rızayı Geri Çek</string>
+    <string name="wizard_step3_title">3. İzinler ve Reddedilirse Ne Olur?</string>
+    <string name="wizard_step3_body">• Bluetooth (Tarama/Yayın/Bağlantı): Reddedilirse telefon SOS yayını yapamaz ve yakındaki sinyalleri yakalayamaz.\n• Konum (BLE keşfi): Reddedilirse bu Android sürümünde BLE taraması engellenir.\n• Bildirimler: Reddedilirse Koruma Modu ön plan bildirimi görünmeyebilir.\n• Arka plan konumu yalnızca gönüllü gözlemci konumu için ayrıca sorulur.</string>
+    <string name="wizard_btn_open_settings">Uygulama Ayarlarını Aç</string>
+    <string name="wizard_step4_title">4. Pil Optimizasyonu ve Üretici Ayarları</string>
+    <string name="wizard_step4_body">Android ve telefon üreticileri ekran kapalıyken arka plan taramasını durdurabilir. İlk seansın kesintisiz sürmesi için pil kısıtlamasını kapatın.</string>
+    <string name="wizard_btn_battery_opt">Pil Optimizasyonundan Muaf Tut</string>
+    <string name="wizard_step5_title">5. Herkes Hem Afetzede Hem Gönüllüdür</string>
+    <string name="wizard_step5_body">Aynı uygulama acil durumda yardım sinyali (SOS) yayınlar, normal durumda ise yakındaki yardım sinyallerini sessizce saklayıp internet bulduğunda yetkili sunucuya iletir.</string>
+    <string name="wizard_step6_title">6. Cihaz Kayıt Durumu</string>
+    <string name="wizard_step6_body">Uygulama ilk açılışta sunucu adresi ayarlıysa cihaz anahtarını kaydeder. Sunucu yoksa cihaz kayıtsız yerel modda çalışmaya devam eder.</string>
+    <string name="wizard_step7_title">7. Kısa İki Telefon Test Rehberi</string>
+    <string name="wizard_step7_body">1) İki telefonda da Bluetooth açık ve izinler verilmiş olsun.\n2) A telefonunda Afetzede sekmesinden SOS başlatın.\n3) B telefonunda Gönüllü sekmesinden taramayı açın ve yakalamayı doğrulayın.\n4) B telefonu internete bağlanınca Şimdi Yükle\'ye basın ve panelde görünmesini kontrol edin.</string>
+    <string name="wizard_btn_prev">Geri</string>
+    <string name="wizard_btn_next">İleri</string>
+    <string name="wizard_btn_finish">Kurulumu Tamamla</string>
 </resources>

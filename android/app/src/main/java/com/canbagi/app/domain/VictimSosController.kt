@@ -37,7 +37,8 @@ class VictimSosController(
     private val hardwareProfile: BleHardwareProfile,
     private val isTestBuild: Boolean = true,
     private val privacyMode: LocationPrivacyMode = LocationPrivacyMode.PRECISE_PLAIN,
-    private val powerStateMachine: PowerStateMachine = PowerStateMachine()
+    private val powerStateMachine: PowerStateMachine = PowerStateMachine(),
+    private val consentProvider: () -> Boolean = { true }
 ) {
     private val random = SecureRandom()
     private val lifecycle = SosLifecycle(
@@ -73,8 +74,16 @@ class VictimSosController(
 
     /**
      * SOS çağrısını başlatır ve BLE yayınını 112'den bağımsız olarak hemen açar.
+     * Faz 9 B: Açık rıza verilmeden SOS BLE yayını BAŞLATILMAZ (yalnızca 112 düğmesi çalışır).
      */
     fun triggerSos(): VictimSosUiState {
+        if (!consentProvider()) {
+            uiState = uiState.copy(
+                protectionModeActive = false,
+                statusNote = "Açık rıza olmadan SOS yayını başlatılamaz. Yalnızca 112 düğmesi çalışır."
+            )
+            return uiState
+        }
         val loc = locationSource.lastKnownLocation()
         val msgId = ByteArray(16).also { random.nextBytes(it) }
         val emission = lifecycle.startSos(
@@ -159,6 +168,22 @@ class VictimSosController(
                 sosState = tombstone.state,
                 protectionModeActive = false,
                 statusNote = "Güvendeyim (imzalı tombstone üretildi)"
+            )
+        }
+        return uiState
+    }
+
+    /**
+     * Faz 9 B: Kullanıcı rızayı geri çektiğinde aktif SOS yayınını ve GATT sunucusunu derhal durdurur.
+     */
+    fun stopIfConsentRevoked(): VictimSosUiState {
+        if (!consentProvider()) {
+            advertiser.stopAdvertising()
+            gattServer.stopServer()
+            uiState = uiState.copy(
+                sosState = SosState.IDLE,
+                protectionModeActive = false,
+                statusNote = "Rıza geri çekildi; SOS yayını durduruldu."
             )
         }
         return uiState
