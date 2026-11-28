@@ -460,4 +460,51 @@ class Faz4ServerB0Test {
         }
         assertEquals("Gzip bombası 413 ile reddedilmeli", HttpStatusCode.PayloadTooLarge, bombResp.status)
     }
+
+    @Test
+    fun b3_responderCertEndpoint_viewerForbidden_operatorIssuedAndAuditedAndOfflineVerifiable() = testApplication {
+        val now = System.currentTimeMillis() / 1000L
+        val deps = ServerDependencies(
+            config = ServerConfig.testDefault(allowInsecureHttpTest = true),
+            clockEpochSec = { now }
+        )
+        application { canBagiModule(deps) }
+
+        val responderSigner = JvmEcdsaP256Signer()
+        val pubStdB64 = Base64.getEncoder().encodeToString(responderSigner.publicKeyX509())
+        val encodedParam = java.net.URLEncoder.encode(pubStdB64, "UTF-8")
+
+        val jwt = com.canbagi.server.auth.JwtTokenService(deps.config, clockMs = { now * 1000L })
+        // 1) Viewer -> 403
+        val viewerToken = jwt.issueToken("viewer-1", OperatorRole.VIEWER, totpVerified = true)
+        val viewerResp = client.get("/v1/responder/cert?responder_pub_b64=$encodedParam") {
+            header(HttpHeaders.Authorization, "Bearer $viewerToken")
+        }
+        assertEquals(HttpStatusCode.Forbidden, viewerResp.status)
+
+        // 2) Operator -> 200 + audit_log + offline COMMAND_V1 verify succeeds
+        val opToken = jwt.issueToken("op-1", OperatorRole.OPERATOR, totpVerified = true)
+        val opResp = client.get("/v1/responder/cert?responder_pub_b64=$encodedParam&scope_mask=3&ttl_seconds=43200") {
+            header(HttpHeaders.Authorization, "Bearer $opToken")
+        }
+        assertEquals(HttpStatusCode.OK, opResp.status)
+        val bodyMap = json.decodeFromString<Map<String, String>>(opResp.bodyAsText())
+        val certBytes = Base64.getDecoder().decode(bodyMap.getValue("cert_b64"))
+        val serverPubBytes = Base64.getDecoder().decode(bodyMap.getValue("server_public_key_b64"))
+        val responderId = com.canbagi.protocol.DeviceIdDeriver.derive(responderSigner.publicKeyX509())
+        val cmdBytes = com.canbagi.protocol.CommandPacketCodec.encodeAndSignCommand(
+            commandType = com.canbagi.protocol.CommandType.BEEP,
+            targetKisaId = byteArrayOf(1, 2, 3, 4),
+            nonce = ByteArray(8) { it.toByte() },
+            ageSeconds = 10,
+            responderId = responderId,
+            responderSigner = responderSigner
+        )
+        val offlineVerifier = com.canbagi.protocol.OfflineCommandVerifier(serverPubBytes)
+        assertEquals(
+            com.canbagi.protocol.CommandVerifyStatus.ACCEPTED,
+            offlineVerifier.verify(certBytes, cmdBytes, nowMonoMs = 1_000L, isLastBreathMode = false)
+        )
+        assertTrue(deps.auditRepo.findAll().any { it.action == "RESPONDER_CERT_ISSUED" && it.actorId == "op-1" })
+    }
 }

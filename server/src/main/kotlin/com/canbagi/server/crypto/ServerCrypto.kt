@@ -65,6 +65,7 @@ class AesGcmKeyWrapper(
 interface AckSigner {
     fun publicKeyX509(): ByteArray
     fun signAck(ackId: String, targetId: String, issuedAtEpochSec: Long): ByteArray
+    fun signRaw(payload: ByteArray): ByteArray
 }
 
 class EcdsaAckSigner(
@@ -76,6 +77,8 @@ class EcdsaAckSigner(
         val canonical = "CANBAGI_ACK_V1|$ackId|$targetId|$issuedAtEpochSec".toByteArray(Charsets.UTF_8)
         return signer.sign(canonical)
     }
+
+    override fun signRaw(payload: ByteArray): ByteArray = signer.sign(payload)
 
     companion object {
         fun verifyAck(

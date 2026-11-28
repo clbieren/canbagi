@@ -847,6 +847,68 @@ fun Application.canBagiModule(deps: ServerDependencies = ServerDependencies()) {
                 ).first { it.incident.incidentId == id }
                 call.respond(HttpStatusCode.OK, updated.incident)
             }
+
+            // Faz 5 B3: GET /v1/responder/cert (yalnizca operator/admin; her sertifika audit_log'a; en fazla 12 saat)
+            get("/responder/cert") {
+                val auth = requireAuth(call) ?: return@get
+                if (auth.principal.role == OperatorRole.VIEWER) {
+                    call.respond(HttpStatusCode.Forbidden, ErrorResponse("ERR_FORBIDDEN", "Kurtarıcı sertifikası yalnızca operator veya admin tarafından alınabilir"))
+                    return@get
+                }
+                val pubB64 = call.request.queryParameters["responder_pub_b64"]?.trim().orEmpty()
+                if (pubB64.isBlank()) {
+                    call.respond(HttpStatusCode.BadRequest, ErrorResponse("ERR_BAD_REQUEST", "responder_pub_b64 parametresi zorunludur"))
+                    return@get
+                }
+                val pubBytes = runCatching { Base64.getDecoder().decode(pubB64) }.getOrNull()
+                if (pubBytes == null || pubBytes.size !in 32..256) {
+                    call.respond(HttpStatusCode.BadRequest, ErrorResponse("ERR_BAD_REQUEST", "Geçersiz responder_pub_b64"))
+                    return@get
+                }
+                val scopeMask = (call.request.queryParameters["scope_mask"]?.toIntOrNull() ?: 0x0F) and 0x0F
+                if (scopeMask == 0) {
+                    call.respond(HttpStatusCode.BadRequest, ErrorResponse("ERR_BAD_REQUEST", "scope_mask en az 1 komut içermelidir"))
+                    return@get
+                }
+                val ttlSeconds = (call.request.queryParameters["ttl_seconds"]?.toLongOrNull() ?: 43_200L).coerceIn(60L, 43_200L)
+                val now = deps.clockEpochSec()
+                val responderId = com.canbagi.protocol.DeviceIdDeriver.derive(pubBytes)
+                val serverPacketSigner = object : com.canbagi.protocol.PacketSigner {
+                    override fun sign(payload: ByteArray): ByteArray = deps.ackSigner.signRaw(payload)
+                    override fun publicKeyX509(): ByteArray = deps.ackSigner.publicKeyX509()
+                }
+                val certBytes = com.canbagi.protocol.CommandPacketCodec.encodeAndSignCert(
+                    responderId = responderId,
+                    scopeMask = scopeMask,
+                    issuedAtEpochSec = now,
+                    ttlSeconds = ttlSeconds,
+                    responderPublicKeyX509 = pubBytes,
+                    serverSigner = serverPacketSigner
+                )
+                val responderIdHex = responderId.joinToString("") { "%02x".format(it) }
+                deps.auditRepo.append(
+                    AuditLogEntry(
+                        id = UUID.randomUUID().toString(),
+                        actorId = auth.principal.userId,
+                        actorRole = auth.principal.role.value,
+                        action = "RESPONDER_CERT_ISSUED",
+                        targetId = responderIdHex,
+                        details = "ttl=${ttlSeconds}s,scope=0x${scopeMask.toString(16)}",
+                        ipAddress = call.clientIp(),
+                        createdAtEpochSec = now
+                    )
+                )
+                call.respond(
+                    HttpStatusCode.OK,
+                    mapOf(
+                        "cert_b64" to Base64.getEncoder().encodeToString(certBytes),
+                        "server_public_key_b64" to Base64.getEncoder().encodeToString(deps.ackSigner.publicKeyX509()),
+                        "responder_id_hex" to responderIdHex,
+                        "ttl_seconds" to ttlSeconds.toString(),
+                        "issued_at_epoch_sec" to now.toString()
+                    )
+                )
+            }
         }
     }
 }
