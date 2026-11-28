@@ -269,3 +269,12 @@ Saat damgasız sıra numarasıyla her küçük adımın sonucu, karşılaşılan
 - **Bölüm B (`2169753`):** `DETECTION_MODEL.md`, `SimV2.kt`, `SimV2Runner.kt`, `SIM_REPORT_V2.md` + `sim_v2_results.csv` (30 tohum, 24s ufuk, afetzede pil ölümü, Tornado + 3 ısı tablosu + kırılma analizi `< %50`), `SIM_M1..SIM_M5` 5/5 mutasyon yakalandı; `Ta/Ts` tam kat faz kilitlenmesi keşfedilip belgelendi.
 - **Bölüm C (`a4a763a`):** Mega testler tek sorumluluklu testlere bölündü (`CMD_M1..M6`, `S24/S27/S28` 1-e-1 yakalandı), gerçek Docker Postgres üzerinde `S26` SQL enjeksiyonu yakalandı, `sync_vectors.json` ve `command_vectors.json` 30'ar vektöre çıkarıldı (`verify_sync.py` 30/30, `verify_command.py` 30/30, 0 fark), tüm denetim/envanter belgeleri güncellendi.
 - **Bölüm D:** Yasak ifade taraması temiz (0 gerçek ihlal), `docs/FINAL_REPORT_6.md` yazıldı.
+
+
+---
+
+## Faz 8 — Uçtan Uca Bağlama (Cihazsız) + Simülatör Düzeltmeleri + `FINAL_REPORT_7.md`
+
+- **MainActivity Denetimi (Önce -> Sonra):** Öncesinde `INTERNET` izni, `network_security_config`, `POST /v1/devices/register` istemcisi, Keystore HMAC içe aktarımı, imzalı ACK doğrulamalı outbox ve demo durum satırı eksikti. Faz 8'de (`d1f5a15`) `DeviceRegistrationClient`, `AndroidKeystoreHmacStore` (ADR-010 uygulandı), `ServerSettingsStore`, `verifyNoCleartextInRelease`, `VerifiedOutboxSyncer`, `VolunteerRelayCoordinator`, `HttpUploadApi.uploadWithAck`, `MainActivity` demo durum arayüzü, `ADR-017` ve 10 adımlı `EndToEndDemoPipelineTest` tamamlandı.
+- **Simülatör v2 & Panel B1–B5:** `QuantileMath` ile `Medyan ≤ P90` hatası düzeltildi; `%0` internet (ölçüm farkı) ve `100` afetzede (`maxHop=3` sızıntısı) açıklandı/düzeltildi; `hop=1/3` ayrı koşuldu; eski v1 `GEÇERSİZ/İYİMSER` işaretlendi; 5 cümlelik jüri özeti eklendi; `window.__canbagiSetZoom` `import.meta.env.DEV` içine alındı (`PROD_BUNDLE_SETZOOM_HITS: []`).
+- **Mutasyon & Doğrulama:** 79 Gradle görevi `BUILD SUCCESSFUL`, `F8_M1..F8_M6` 6/6 tekil testle yakalandı (`EXIT=1`), `docs/FINAL_REPORT_7.md` yazıldı.
