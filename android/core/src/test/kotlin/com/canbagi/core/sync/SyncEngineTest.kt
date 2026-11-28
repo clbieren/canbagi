@@ -269,20 +269,79 @@ class SyncEngineTest {
         val now = 1_764_200_000_000L
         val (msgId1, pkt1) = makeSignedFullPacket(101, seq = 0, note = "SYNC_GOLDEN_1")
         val (msgId2, pkt2) = makeSignedFullPacket(102, seq = 1, note = "SYNC_GOLDEN_ACK")
+        val (msgId3, pkt3) = makeSignedFullPacket(103, seq = 2, note = "SYNC_GOLDEN_TOMB")
         engineA.ingestDirectFullPacket(pkt1, victimSigner.publicKeyX509(), 28, false, now)
         engineA.ingestDirectFullPacket(pkt2, victimSigner.publicKeyX509(), 64, false, now)
-
         val ackTs = 1_764_200_500L
         val ackSig = serverSigner.sign(SyncCodec.ackSigningInput(msgId2, ackTs))
         engineA.ingestServerAck(SignedServerAck(msgId2, ackTs, ackSig))
 
+        val emptySummary = engineB.buildSummaryVectorBytes(0)
         val summaryBytes = engineA.buildSummaryVectorBytes(0)
-        val transferBytes = engineA.buildTransferFrameBytes(engineB.localDeviceId, engineB.buildSummaryVectorBytes(0), 1_764_200_600L)
+        val transferBytes = engineA.buildTransferFrameBytes(engineB.localDeviceId, emptySummary, 1_764_200_600L)
 
+        val engineSingle = SyncEngine(carrierASigner, serverSigner.publicKeyX509(), config = SyncEngineConfig(multiHopEnabled = false))
+        engineSingle.ingestDirectFullPacket(pkt1, victimSigner.publicKeyX509(), 15, false, now)
+        val singleHopTransfer = engineSingle.buildTransferFrameBytes(engineB.localDeviceId, emptySummary, 1_764_200_610L)
+
+        val engineTomb = SyncEngine(carrierASigner, serverSigner.publicKeyX509())
+        engineTomb.ingestDirectFullPacket(pkt3, victimSigner.publicKeyX509(), null, true, now)
+        val tombTransfer = engineTomb.buildTransferFrameBytes(engineB.localDeviceId, emptySummary, 1_764_200_620L)
+
+        val vectors = ArrayList<String>()
+        // 15 GEÇERLİ vektör (özet + aktarım, tek/çok atlama, tombstone, bilinmeyen pil, ACK, boş özet)
+        vectors += "    {\"id\": \"SYNC_V01_SUMMARY_2E_1A\", \"kind\": \"summary\", \"valid\": true, \"hex\": \"${summaryBytes.toHex()}\", \"expected_entries\": 2, \"expected_acks\": 1}"
+        vectors += "    {\"id\": \"SYNC_V02_SUMMARY_EMPTY\", \"kind\": \"summary\", \"valid\": true, \"hex\": \"${emptySummary.toHex()}\", \"expected_entries\": 0, \"expected_acks\": 0}"
+        vectors += "    {\"id\": \"SYNC_V03_TRANSFER_1R_1A\", \"kind\": \"transfer\", \"valid\": true, \"hex\": \"${transferBytes.toHex()}\", \"expected_records\": 1, \"expected_acks\": 1, \"expected_record_msg_id\": \"${msgId1.toHex()}\", \"expected_ack_msg_id\": \"${msgId2.toHex()}\"}"
+        vectors += "    {\"id\": \"SYNC_V04_TRANSFER_SINGLE_HOP\", \"kind\": \"transfer\", \"valid\": true, \"hex\": \"${singleHopTransfer.toHex()}\", \"expected_records\": 1, \"expected_acks\": 0}"
+        vectors += "    {\"id\": \"SYNC_V05_TRANSFER_TOMBSTONE_NULL_BATT\", \"kind\": \"transfer\", \"valid\": true, \"hex\": \"${tombTransfer.toHex()}\", \"expected_records\": 1, \"expected_acks\": 0}"
+        for (idx in 6..15) {
+            val eng = SyncEngine(carrierASigner, serverSigner.publicKeyX509())
+            val (_, pk) = makeSignedFullPacket(150 + idx, seq = idx % 5, note = "SYNC_V$idx")
+            eng.ingestDirectFullPacket(pk, victimSigner.publicKeyX509(), (idx * 7) % 100, idx % 3 == 0, now)
+            if (idx % 2 == 0) {
+                val sum = eng.buildSummaryVectorBytes(0)
+                vectors += "    {\"id\": \"SYNC_V${"%02d".format(idx)}_SUMMARY\", \"kind\": \"summary\", \"valid\": true, \"hex\": \"${sum.toHex()}\", \"expected_entries\": 1, \"expected_acks\": 0}"
+            } else {
+                val tr = eng.buildTransferFrameBytes(engineB.localDeviceId, emptySummary, 1_764_200_700L + idx)
+                vectors += "    {\"id\": \"SYNC_V${"%02d".format(idx)}_TRANSFER\", \"kind\": \"transfer\", \"valid\": true, \"hex\": \"${tr.toHex()}\", \"expected_records\": 1, \"expected_acks\": 0}"
+            }
+        }
+
+        // 15 GEÇERSİZ / SALDIRI vektörü
         val badTransferMagic = transferBytes.copyOf().apply { this[0] = 0x00 }
+        val badTransferVer = transferBytes.copyOf().apply { this[2] = 0x02 }
+        val badTransferType = transferBytes.copyOf().apply { this[3] = 0x09 }
+        val badTransferFlags = transferBytes.copyOf().apply { this[4] = 0x40 }
         val badTransferTrailing = transferBytes + byteArrayOf(0xFF.toByte())
+        val badTransferHopGtTtl = transferBytes.copyOf().apply { this[7] = 0x04 }
+        val badTransferBatt150 = transferBytes.copyOf().apply { this[8] = 150.toByte() }
+        val badTransferTomb2 = transferBytes.copyOf().apply { this[11] = 2.toByte() }
+        val badTransferTrunc = transferBytes.copyOfRange(0, transferBytes.size - 10)
+        val badTransferCarrierSig = transferBytes.copyOf().apply { this[transferBytes.size - 85] = (this[transferBytes.size - 85].toInt() xor 0xFF).toByte() }
+        val badTransferAckSig = transferBytes.copyOf().apply { this[transferBytes.size - 1] = (this[transferBytes.size - 1].toInt() xor 0xFF).toByte() }
+        val badSummaryMagic = summaryBytes.copyOf().apply { this[1] = 0x00 }
         val badSummaryReserved = summaryBytes.copyOf().apply { this[10 + 18] = 0x80.toByte() }
+        val badSummaryTrailing = summaryBytes + byteArrayOf(0x01)
+        val badSummaryOversized = summaryBytes
 
+        vectors += "    {\"id\": \"SYNC_INV01_BAD_TRANSFER_MAGIC\", \"kind\": \"transfer\", \"valid\": false, \"hex\": \"${badTransferMagic.toHex()}\"}"
+        vectors += "    {\"id\": \"SYNC_INV02_BAD_TRANSFER_VERSION\", \"kind\": \"transfer\", \"valid\": false, \"hex\": \"${badTransferVer.toHex()}\"}"
+        vectors += "    {\"id\": \"SYNC_INV03_BAD_TRANSFER_TYPE\", \"kind\": \"transfer\", \"valid\": false, \"hex\": \"${badTransferType.toHex()}\"}"
+        vectors += "    {\"id\": \"SYNC_INV04_RESERVED_TRANSFER_FLAG\", \"kind\": \"transfer\", \"valid\": false, \"hex\": \"${badTransferFlags.toHex()}\"}"
+        vectors += "    {\"id\": \"SYNC_INV05_TRANSFER_TRAILING_BYTES\", \"kind\": \"transfer\", \"valid\": false, \"hex\": \"${badTransferTrailing.toHex()}\"}"
+        vectors += "    {\"id\": \"SYNC_INV06_HOP_EXCEEDS_TTL\", \"kind\": \"transfer\", \"valid\": false, \"hex\": \"${badTransferHopGtTtl.toHex()}\"}"
+        vectors += "    {\"id\": \"SYNC_INV07_BAD_BATTERY_150\", \"kind\": \"transfer\", \"valid\": false, \"hex\": \"${badTransferBatt150.toHex()}\"}"
+        vectors += "    {\"id\": \"SYNC_INV08_BAD_TOMBSTONE_2\", \"kind\": \"transfer\", \"valid\": false, \"hex\": \"${badTransferTomb2.toHex()}\"}"
+        vectors += "    {\"id\": \"SYNC_INV09_TRUNCATED_TRANSFER\", \"kind\": \"transfer\", \"valid\": false, \"hex\": \"${badTransferTrunc.toHex()}\"}"
+        vectors += "    {\"id\": \"SYNC_INV10_BAD_CARRIER_SIG\", \"kind\": \"transfer\", \"valid\": false, \"hex\": \"${badTransferCarrierSig.toHex()}\"}"
+        vectors += "    {\"id\": \"SYNC_INV11_BAD_SERVER_ACK_SIG\", \"kind\": \"transfer\", \"valid\": false, \"hex\": \"${badTransferAckSig.toHex()}\"}"
+        vectors += "    {\"id\": \"SYNC_INV12_BAD_SUMMARY_MAGIC\", \"kind\": \"summary\", \"valid\": false, \"hex\": \"${badSummaryMagic.toHex()}\"}"
+        vectors += "    {\"id\": \"SYNC_INV13_RESERVED_SUMMARY_FLAG\", \"kind\": \"summary\", \"valid\": false, \"hex\": \"${badSummaryReserved.toHex()}\"}"
+        vectors += "    {\"id\": \"SYNC_INV14_SUMMARY_TRAILING_BYTE\", \"kind\": \"summary\", \"valid\": false, \"hex\": \"${badSummaryTrailing.toHex()}\"}"
+        vectors += "    {\"id\": \"SYNC_INV15_OVERSIZED_SUMMARY\", \"kind\": \"summary\", \"valid\": false, \"max_bytes\": 20, \"hex\": \"${badSummaryOversized.toHex()}\"}"
+
+        assertEquals(30, vectors.size)
         val json = buildString {
             appendLine("{")
             appendLine("  \"spec\": \"SYNC_V1\",")
@@ -294,16 +353,12 @@ class SyncEngineTest {
             appendLine("    \"victim_pub_x509_hex\": \"${victimSigner.publicKeyX509().toHex()}\"")
             appendLine("  },")
             appendLine("  \"vectors\": [")
-            appendLine("    {\"id\": \"SYNC_V01_SUMMARY_VALID\", \"kind\": \"summary\", \"valid\": true, \"hex\": \"${summaryBytes.toHex()}\", \"expected_entries\": 2, \"expected_acks\": 1},")
-            appendLine("    {\"id\": \"SYNC_V02_TRANSFER_VALID\", \"kind\": \"transfer\", \"valid\": true, \"hex\": \"${transferBytes.toHex()}\", \"expected_records\": 1, \"expected_acks\": 1, \"expected_record_msg_id\": \"${msgId1.toHex()}\", \"expected_ack_msg_id\": \"${msgId2.toHex()}\"},")
-            appendLine("    {\"id\": \"SYNC_INV01_BAD_MAGIC\", \"kind\": \"transfer\", \"valid\": false, \"hex\": \"${badTransferMagic.toHex()}\"},")
-            appendLine("    {\"id\": \"SYNC_INV02_TRAILING_BYTES\", \"kind\": \"transfer\", \"valid\": false, \"hex\": \"${badTransferTrailing.toHex()}\"},")
-            appendLine("    {\"id\": \"SYNC_INV03_RESERVED_SUMMARY_FLAG\", \"kind\": \"summary\", \"valid\": false, \"hex\": \"${badSummaryReserved.toHex()}\"}")
+            appendLine(vectors.joinToString(",\n"))
             appendLine("  ]")
             appendLine("}")
         }
         outFile.writeText(json, Charsets.UTF_8)
-        assertTrue(outFile.exists() && outFile.length() > 100)
+        assertTrue(outFile.exists() && outFile.length() > 500)
     }
 
     @Test

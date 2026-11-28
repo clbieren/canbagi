@@ -140,3 +140,16 @@ Her test sınıfı, test metodu ve kanıtladığı iddia aşağıda listelenmiş
 | `panel.spec.ts` (Playwright) | `4) Durum güncelleme + XSS (<script>/<img onerror>) kaçışı + localStorage/konsol temizliği` | XSS enjeksiyonunun çalıştırılmadan kaçırıldığını, `localStorage`'da token olmadığını kanıtlar |
 | `panel.spec.ts` (Playwright) | `5) Viewer rolü durum değiştiremez ve Denetim Kaydı sekmesi gizlidir + Doğrulanmamış Sinyal sekmesi` | Canlı oturumda `viewer` RBAC kısıtlarını ve Doğrulanmamış Sinyaller sekmesini kanıtlar |
 | `panel.spec.ts` (Playwright) | `6) SSE kopma uyarısı ve 401 oturum süresi dolunca giriş ekranına yönlendirme` | Canlı akış kopunca uyarı çıktığını ve 401'de giriş ekranına dönüldüğünü kanıtlar |
+
+## H) Faz 4.2 & Simülatör v2 & Test Hijyeni (Bölüm A–C Yeni/Bölünmüş Testler)
+
+| Modül | Test Sınıfı / Dosya | Test Adı | Neyi İddia Eder / Kanıtlar |
+|-------|---------------------|----------|----------------------------|
+| `:protocol` | `CommandPacketCodecTest` | `c1_acceptsValidSignedCommand` .. `c1_m5_rejectsRateLimitedBurst` (8 tek sorumluluklu test + `c3_generate30CommandGoldenVectorsJson`) | `COMMAND_V1` kabul, son-nefes reddi (`CMD_M6`), bozuk imza (`CMD_M1`), bozuk sertifika, yaş aşımı (`CMD_M2`), kapsam dışı (`CMD_M4`), nonce replay (`CMD_M3`), hız sınırı (`CMD_M5`) ve 30 altın vektör |
+| `:core` | `SyncEngineTest` | `syncCodec_...`, `syncEngine_...`, `generateSyncGoldenVectorsJson` (30 vektör) | `SYNC_V1` öncelik, ACK yayılımı, `TTL_HOP`, döngü koruması, bütçe, çift saymama, kötü niyetli taşıyıcı reddi ve 30 altın vektör (`SYNC_M1..M8`) |
+| `:core` | `AutoTriggerMachineTest` | `synthetic42Traces_...`, `countdownAlwaysCancellable_...` | 42 açıkça sentetik izde 0 yanlış alarm / 0 kaçırma (gerçek kalibrasyon DEĞİL) + 30–60 sn iptal edilebilir geri sayım |
+| `:core` | `SearchEngineTest` | `rssiFilterAndHysteresisClassifier_...`, `syntheticPropagationBenchmark_...` | Medyan+EMA, histerezis `WARMER/COLDER/STEADY`, ızgara bölgesi (mesafe/koordinat yok) + sentetik $\sigma \in \{4,8,12\}$ dB |
+| `:sim` | `SimV2Test` | `b1_discreteBleDetector_...`, `b4_determinism_...`, `b4_m1..b4_m5` (7 test + 2 v1 = 9) | Ayrık-olay tespit modeli analitik doğrulama (`< %5`), determinizm ve 5 tek sorumluluklu mutasyon (`SIM_M1..M5`) |
+| `:server` | `Faz4ServerB0Test` | `c1_s28_prodCookiesHaveSecureFlag`, `c1_s27_auditEndpointAllowedOnlyForAdmin`, `c1_s24_forgedUnsignedRoleCookieIgnoredAndRejected`, `b3_responderCertEndpoint_...` | Prod `Secure` çerez (`S28`), `/v1/audit` yalnız admin (`S27`), imzasız rol çerezi reddi (`S24`), `/v1/responder/cert` RBAC + `audit_log` + çevrimdışı doğrulama |
+| `:server` | `PostgresPostGisIntegrationTest` | `c2_s26_sqlInjectionPayloadsSafeAcrossAllPostgresQueries` | Gerçek Docker Postgres üzerinde SQLi yüklerinin (`' OR '1'='1`, `; DROP TABLE`, `UNION SELECT`, `' --`) güvenli olduğunu ve `S26` mutasyonunun yakalandığını kanıtlar |
+| `/panel` | `panel.test.tsx` + `screenshots.spec.ts` | `Faz 4.2 A3/A4` (Vitest 8/8) + `1440x900 & 1024x768 harita genişliği & 3 zoom WebGL` (Playwright 7/7) | Olay güveni kuralı, `"Kayıtsız cihaz"`, `±2 px` harita genişliği, 3 zoom WebGL piksel doğrulaması ve axe-core 0 ihlal |

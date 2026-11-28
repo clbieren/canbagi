@@ -369,11 +369,10 @@ class Faz4ServerB0Test {
     }
 
     @Test
-    fun a1_prodCookiesHaveSecureFlag_andAuditOnlyAdmin() = testApplication {
+    fun c1_s28_prodCookiesHaveSecureHttpOnlyAndSameSiteStrictFlags() = testApplication {
         val now = System.currentTimeMillis() / 1000L
         val totp = TotpService { now }
         val opSec = totp.generateSecret()
-        val admSec = totp.generateSecret()
         val prodCfg = ServerConfig(
             appEnv = AppEnv.PROD,
             allowInsecureHttpTest = false,
@@ -382,7 +381,6 @@ class Faz4ServerB0Test {
         )
         val deps = ServerDependencies(config = prodCfg, totpService = totp, clockEpochSec = { now })
         deps.userRepo.save(OperatorUserAccount("uop", "op1", OperatorRole.OPERATOR, Argon2PasswordHasher.hash("P!2026"), opSec, now - 100))
-        deps.userRepo.save(OperatorUserAccount("uadm", "adm1", OperatorRole.ADMIN, Argon2PasswordHasher.hash("P!2026"), admSec, now - 100))
         application { canBagiModule(deps) }
 
         val opLogin = client.post("/v1/auth/login") {
@@ -393,12 +391,27 @@ class Faz4ServerB0Test {
         assertTrue("Prod ortamında oturum çerezi Secure bayrağı taşımalı", rawCookies.contains("Secure", ignoreCase = true))
         assertTrue("Oturum çerezi HttpOnly olmalı", rawCookies.contains("HttpOnly", ignoreCase = true))
         assertTrue("Oturum çerezi SameSite=Strict olmalı", rawCookies.contains("SameSite=Strict", ignoreCase = true))
+    }
 
+    @Test
+    fun c1_s27_auditEndpointAllowedOnlyForAdmin() = testApplication {
+        val now = System.currentTimeMillis() / 1000L
+        val totp = TotpService { now }
+        val opSec = totp.generateSecret()
+        val admSec = totp.generateSecret()
+        val deps = ServerDependencies(config = ServerConfig.testDefault(allowInsecureHttpTest = true), totpService = totp, clockEpochSec = { now })
+        deps.userRepo.save(OperatorUserAccount("uop", "op1", OperatorRole.OPERATOR, Argon2PasswordHasher.hash("P!2026"), opSec, now - 100))
+        deps.userRepo.save(OperatorUserAccount("uadm", "adm1", OperatorRole.ADMIN, Argon2PasswordHasher.hash("P!2026"), admSec, now - 100))
+        application { canBagiModule(deps) }
+
+        val opLogin = client.post("/v1/auth/login") {
+            contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(LoginRequest.serializer(), LoginRequest("op1", "P!2026", totp.generateCurrentCode(opSec))))
+        }
         val opCookie = extractCookie(opLogin.headers.getAll(HttpHeaders.SetCookie), SESSION_COOKIE_NAME)
-        // İstemci çereze role=admin eklese bile sunucu bunu yok sayıp 403 dönmeli!
         assertEquals(
             HttpStatusCode.Forbidden,
-            client.get("/v1/audit") { header(HttpHeaders.Cookie, "$SESSION_COOKIE_NAME=$opCookie; role=admin") }.status
+            client.get("/v1/audit") { header(HttpHeaders.Cookie, "$SESSION_COOKIE_NAME=$opCookie") }.status
         )
 
         val admLogin = client.post("/v1/auth/login") {
@@ -409,6 +422,27 @@ class Faz4ServerB0Test {
         val auditOk = client.get("/v1/audit") { header(HttpHeaders.Cookie, "$SESSION_COOKIE_NAME=$admCookie") }
         assertEquals(HttpStatusCode.OK, auditOk.status)
         assertTrue(json.decodeFromString(AuditListResponse.serializer(), auditOk.bodyAsText()).items.isNotEmpty())
+    }
+
+    @Test
+    fun c1_s24_forgedUnsignedRoleCookieIgnoredByServer() = testApplication {
+        val now = System.currentTimeMillis() / 1000L
+        val totp = TotpService { now }
+        val opSec = totp.generateSecret()
+        val deps = ServerDependencies(config = ServerConfig.testDefault(allowInsecureHttpTest = true), totpService = totp, clockEpochSec = { now })
+        deps.userRepo.save(OperatorUserAccount("uop", "op1", OperatorRole.OPERATOR, Argon2PasswordHasher.hash("P!2026"), opSec, now - 100))
+        application { canBagiModule(deps) }
+
+        val opLogin = client.post("/v1/auth/login") {
+            contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(LoginRequest.serializer(), LoginRequest("op1", "P!2026", totp.generateCurrentCode(opSec))))
+        }
+        val opCookie = extractCookie(opLogin.headers.getAll(HttpHeaders.SetCookie), SESSION_COOKIE_NAME)
+        // İstemci çereze imzasız role=admin eklese bile sunucu bunu yok sayıp 403 dönmeli!
+        assertEquals(
+            HttpStatusCode.Forbidden,
+            client.get("/v1/audit") { header(HttpHeaders.Cookie, "$SESSION_COOKIE_NAME=$opCookie; role=admin") }.status
+        )
     }
 
     @Test

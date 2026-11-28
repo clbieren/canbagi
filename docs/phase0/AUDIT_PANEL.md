@@ -21,3 +21,10 @@
 - **Auth/Token:** `localStorage` ve `sessionStorage`'da JWT/oturum belirteci **bulunmaz** (Playwright ile kanıtlandı); tüm kimlik doğrulama `HttpOnly` çerez + `X-CSRF-Token` ile yapılır.
 - **XSS:** Durum güncelleme notuna enjekte edilen `<script>` / `<img onerror>` React DOM kaçışıyla düz metin olarak işlenir (`window.__xssTriggered` tetiklenmez).
 - **Erişilebilirlik:** `vitest-axe` 0 ihlal; harita için klavyeyle erişilebilir alternatif liste (`<details>`) korunmuştur.
+
+
+## 3. Faz 4.2 (A1–A6) Ekran Görüntüsü İncelemesi Düzeltmeleri
+- **A1 (Harita Tam Genişlik):** `IncidentMap.tsx` içine `ResizeObserver` + `map.resize()` ve `.map-pane/.map-container` için `min-width: 0` eklendi. Playwright doğrulaması: `1440x900` (`container=1000, canvas=998`, fark `2 px`) ve `1024x768` (`container=584, canvas=582`, fark `2 px`).
+- **A2 (3 Zoom & Görünür İşaret):** Her zoom düzeyinde görünür `≥14 px` işaret katmanı (`incident-points-marker`) + gerçek metre doğruluk dairesi + seçili olaya `fitBounds` (`zoom 15..18`). WebGL piksel doğrulaması: `3 km` (`1414` mavi piksel), `500 m` (`1144`), `100 m` (`37840`); 3 zoom ekran görüntüsü (`02a-zoom-3km.png`, `02b-zoom-500m.png`, `02c-zoom-100m.png`) kaydedildi.
+- **A3–A5:** Olay güveni türetim kuralı (`"Olay güveni: en güvenilir üyeye göre (X üyeden Y'si Düşük)"`), üye güven kırılımı + gözlemci sayısı, sighting hedef cihazı + göreli zaman farkı, `"Doğrulanmamış"` kartlarda `"Kayıtsız cihaz"` kısa nedeni, gerçekçi aralıklı/farklı-RSSI seed ve sabit `"Veriler SENTETİK TEST verisidir"` alt bilgisi eklendi.
+- **A6:** Vitest `8/8` (axe-core 0 ihlal) + Playwright `7/7` geçti.

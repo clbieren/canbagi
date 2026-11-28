@@ -132,17 +132,19 @@ def main() -> int:
         raw = bytes.fromhex(v["hex"])
         try:
             if v["kind"] == "summary":
-                res = decode_summary(raw)
+                res = decode_summary(raw, max_bytes=v.get("max_bytes", 1024))
                 assert v["valid"], f"{v['id']} expected invalid but decoded"
                 assert len(res["entries"]) == v["expected_entries"]
                 assert len(res["acks"]) == v["expected_acks"]
             else:
-                res = decode_transfer(raw, carrier_pub, server_pub)
+                res = decode_transfer(raw, carrier_pub, server_pub, max_bytes=v.get("max_bytes", 4096))
                 assert v["valid"], f"{v['id']} expected invalid but decoded"
                 assert len(res["records"]) == v["expected_records"]
                 assert len(res["acks"]) == v["expected_acks"]
-                assert res["records"][0]["message_id"] == v["expected_record_msg_id"]
-                assert res["acks"][0]["message_id"] == v["expected_ack_msg_id"]
+                if "expected_record_msg_id" in v:
+                    assert res["records"][0]["message_id"] == v["expected_record_msg_id"]
+                if "expected_ack_msg_id" in v:
+                    assert res["acks"][0]["message_id"] == v["expected_ack_msg_id"]
             passed += 1
         except ValueError as e:
             if not v["valid"]:

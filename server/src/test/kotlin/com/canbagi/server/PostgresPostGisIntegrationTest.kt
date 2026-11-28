@@ -352,4 +352,60 @@ class PostgresPostGisIntegrationTest {
             assertEquals(0, run2.deletedMessageCount)
         }
     }
+
+    @Test
+    fun c2_s26_sqlInjectionPayloadsSafeAcrossAllPostgresQueries() {
+        val url = createIsolatedDatabase("canbagi_sqli")
+        PostgresDatabaseFactory.createDataSource(url, postgres.username, postgres.password).use { ds ->
+            PostgresDatabaseFactory.migrate(ds)
+            val deviceRepo = PostgresDeviceRepository(ds)
+            val msgRepo = PostgresSosMessageRepository(ds)
+            val sightingRepo = PostgresSightingRepository(ds)
+            val auditRepo = PostgresAuditLogRepository(ds)
+
+            // 1 geçerli cihaz kaydet
+            deviceRepo.save(
+                RegisteredDevice(
+                    deviceIdHex = "1122334455667788",
+                    altDeviceIdHex = null,
+                    publicKeyX509 = ByteArray(91) { 1 },
+                    publicKeyCompressed33 = ByteArray(33) { 2 },
+                    wrappedKCihaz = ByteArray(48) { 3 },
+                    keyVersion = "v1",
+                    platform = "android",
+                    appVersion = "0.4.2",
+                    registeredAtEpochSec = 1_760_000_000L
+                )
+            )
+
+            val payloads = listOf(
+                "' OR '1'='1",
+                "1122334455667788' OR '1'='1' --",
+                "'; DROP TABLE devices; --",
+                "' UNION SELECT 'x','y',NULL,NULL,NULL,'v','p','a',0 --",
+                "admin'--"
+            )
+            for (p in payloads) {
+                assertEquals("SQLi payload cihaz döndürmemeli: $p", null, deviceRepo.findByDeviceId(p))
+                assertTrue("SQLi payload mesaj döndürmemeli: $p", msgRepo.findByMessageId(p).isEmpty())
+                assertTrue("SQLi payload kisa_id döndürmemeli: $p", msgRepo.findByKisaId(p).isEmpty())
+                assertTrue("SQLi payload sighting döndürmemeli: $p", sightingRepo.findForTarget(p, p).isEmpty())
+                auditRepo.append(
+                    AuditLogEntry(
+                        id = "sqli-${p.hashCode()}",
+                        actorId = "tester",
+                        actorRole = "admin",
+                        action = "SEARCH_FILTER_TEST",
+                        targetId = p,
+                        details = "filter=$p",
+                        ipAddress = "127.0.0.1",
+                        createdAtEpochSec = 1_760_000_001L
+                    )
+                )
+            }
+            // Tablo hâlâ sağlam ve 1 kayıt duruyor
+            assertEquals(1, deviceRepo.count())
+            assertEquals(payloads.size, auditRepo.findAll().size)
+        }
+    }
 }
