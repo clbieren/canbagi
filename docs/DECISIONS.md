@@ -113,3 +113,19 @@ Her önemli teknik karar burada kısa ADR formatında belgelenir.
 - **Durum:** Kabul edildi (Faz 8 A1/A6)
 - **Karar:** Uygulama ilk açılışta (sunucu URL'si tanımlıysa) Keystore P-256 açık anahtarının 33 B sıkıştırılmış biçimini `POST /v1/devices/register` ile kaydeder, dönen `device_id_hex` değerini yerel anahtarla doğrular ve 32 B `k_cihaz`'ı Android Keystore'a HMAC-SHA256 anahtarı olarak içe aktarır. Sunucuya ulaşılamazsa veya kayıt 429/hata ile başarısız olursa uygulama **kayıtsız modda** çalışmaya devam eder: SOS tam paketinde `TLV 0x05` (33 B sıkıştırılmış açık anahtar) taşınır ve sunucu bu kaydı `"kayıtsız/düşük güven"` olarak işaretler.
 - **Gerekçe:** Afet anında önceden kayıt olamamış bir kullanıcının yardım çağrısı yapması engellenmemeli; ancak sahte kimlik taşkınlarına karşı kayıtsız cihazın güven seviyesi kayıtlı cihazın altında tutulmalıdır.
+
+---
+
+## ADR-018: Acil Durum Rızası — Tek Dokunuşlu Kısa Onay Seçeneği (**HUKUKİ GÖRÜŞ BEKLİYOR · KARAR BEKLİYOR · UYGULAMA YOK**)
+- **Tarih:** 2026-11-28 (Faz 9.1 Görev 6)
+- **Durum:** **ÖNERİ / KARAR BEKLİYOR (HUKUKİ GÖRÜŞ BEKLİYOR — kod uygulanmadı)**
+- **Bağlam:** Mevcut tasarımda (Faz 9 Bölüm B) kullanıcı 7 adımlı kurulum sihirbazındaki KVKK TASLAK açık rızasını onaylamadan SOS BLE yayını ve sunucu yüklemesi başlatılamaz (yalnızca 112 `ACTION_DIAL` düğmesi çalışır). Gerçek bir deprem anında uygulamayı yeni açmış veya rızayı önceden vermemiş panik halindeki bir afetzede, uzun sihirbaz adımları nedeniyle SOS yayınına ulaşamayabilir.
+- **Önerilen Seçenek (Karar Bekliyor):** Rıza verilmemişken SOS düğmesine basıldığında, tam sihirbaz yerine tek ekranlık / tek dokunuşlu kısa bir **"Acil Durum Rızası"** penceresi açılır (2–3 cümle özet: ad/telefon/TC toplanmaz, yalnızca cihaz kimliği + yardım sinyali + varsa konum yetkili sunucuya iletilir) ve *"Onayla ve SOS Başlat"* ile *"112'yi Ara"* seçenekleri sunulur; kabul kaydı ayrı bir `consentVersion = "kvkk-acil-v1"` ve zaman damgasıyla saklanır.
+- **Artılar:**
+  - Afet/panik anında yaşam kurtarıcı sinyalin uzun metinler yüzünden engellenmesi riskini azaltır.
+  - Kullanıcının yine aktif ve açık irade beyanıyla (tek dokunuş onay) yayın başlatmasını korur; örtülü/sessiz rıza oluşmaz.
+- **Eksiler ve KVKK Riskleri (`HUKUKİ GÖRÜŞ BEKLİYOR`):**
+  - 6698 sayılı KVKK m. 3/1-a uyarınca açık rızanın **"bilgilendirmeye dayanan"** ve **"özgür iradeyle"** açıklanmış olması gerekir; panik anında kısaltılmış metnin yeterli aydınlatma sayılıp sayılmayacağı hukuki yorum gerektirir.
+  - Alternatif hukuki dayanak (KVKK m. 5/2-b: *"fiili imkânsızlık nedeniyle rızasını açıklayamayacak durumda bulunan veya rızasına hukuki geçerlilik tanınmayan kişinin kendisinin ya da bir başkasının hayatı veya beden bütünlüğünün korunması için zorunlu olması"*) ancak yetkili hukukçu değerlendirmesiyle benimsenebilir.
+  - Konum verisinin hassasiyeti nedeniyle kısa metinde saklama süresi (ADR-016) ve veri sorumlusu unvanı netleştirilmeden canlıya alınmamalıdır.
+- **Öneri:** Mevcut 2-telefon test seansı boyunca **tam rıza kapısı korunsun (kod değiştirilmesin)**. Hukuki görüş alındıktan sonra pilot öncesinde tek dokunuşlu kısa acil rıza diyaloğu (tam metne bağlantı + `kvkk-acil-v1` sürüm kaydı ile) eklensin.
