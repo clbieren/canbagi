@@ -3,7 +3,11 @@ package com.canbagi.app
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.location.LocationManager
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -42,14 +46,23 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.canbagi.app.domain.AdvertisingStrategyLabel
+import com.canbagi.app.domain.PrerequisiteAction
+import com.canbagi.app.domain.PrerequisiteChecker
+import com.canbagi.app.domain.ProtectionWatchdog
 import com.canbagi.app.domain.VerifiedOutboxSyncer
+import com.canbagi.app.domain.VolunteerCapturePipeline
+import com.canbagi.app.platform.AndroidBleScanner
 import com.canbagi.app.platform.AndroidConnectivityMonitor
+import com.canbagi.app.platform.AndroidGattClientTransport
 import com.canbagi.app.platform.AndroidKeystoreHmacStore
+import com.canbagi.app.platform.AppLocalStoreProvider
 import com.canbagi.app.platform.DeviceRegistrationClient
 import com.canbagi.app.platform.HttpUploadApi
+import com.canbagi.app.platform.OutboxSyncWorker
+import com.canbagi.app.platform.ProtectionDesiredStore
 import com.canbagi.app.platform.RegistrationResult
 import com.canbagi.app.platform.ServerSettingsStore
-import com.canbagi.core.InMemoryMessageStore
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -140,25 +153,49 @@ private fun CanBagiSpikeScreen() {
     var deviceRegLabel by remember { mutableStateOf("cihaz: kayıtsız (yerel mod)") }
     var lastUploadLabel by remember { mutableStateOf("son yükleme: henüz yok") }
     var demoErrorNote by remember { mutableStateOf<String?>(null) }
-    val localStore = remember {
-        object : com.canbagi.app.domain.LocalStore {
-            private val delegate = InMemoryMessageStore()
-            private val acks = LinkedHashMap<String, Long>()
-            private val sightings = LinkedHashMap<String, ByteArray>()
-            override fun upsert(record: StoredMessageRecord, nowMs: Long) = delegate.upsert(record, nowMs)
-            override fun findByKey(key: String) = delegate.findByKey(key)
-            override fun allRecords() = delegate.allRecords()
-            override fun pruneExpired(nowMs: Long) = delegate.pruneExpired(nowMs)
-            override fun markUploaded(key: String) = delegate.markUploaded(key)
-            override fun count() = delegate.count()
-            override fun totalPayloadBytes() = delegate.totalPayloadBytes()
-            override fun saveSighting(sightingId: String, canonicalBytes: ByteArray, createdMs: Long) { sightings[sightingId] = canonicalBytes }
-            override fun pendingSightingIds(): List<String> = sightings.keys.filter { !acks.containsKey(it) }
-            override fun recordServerAck(itemKey: String, ackedAtMs: Long) { acks[itemKey] = ackedAtMs }
-            override fun isAcked(itemKey: String): Boolean = acks.containsKey(itemKey)
-        }
+    val localStore = remember { AppLocalStoreProvider.get(context.applicationContext) }
+    var outboxPendingCount by remember {
+        mutableStateOf(localStore.allRecords().count { !it.uploadedToServer && !localStore.isAcked(it.key) })
     }
-    var outboxPendingCount by remember { mutableStateOf(0) }
+    val protectionState by ProtectionModeService.state.collectAsState()
+    var protectionDesired by remember { mutableStateOf(ProtectionDesiredStore.isDesired(context)) }
+    val watchdogStatus = ProtectionWatchdog.evaluate(protectionDesired, protectionState.isActive)
+
+    val bleScanner = remember { AndroidBleScanner(context.applicationContext) }
+    val gattClient = remember { AndroidGattClientTransport(context.applicationContext) }
+    val volunteerPipeline = remember {
+        VolunteerCapturePipeline(
+            observerSigner = AppCryptoProvider.createSignerProvider(context.applicationContext).getSigner(),
+            store = localStore,
+            gattClient = gattClient,
+            clock = SystemClockImpl(),
+            isTestBuild = AppCryptoProvider.isTestBuild,
+            onStoreUpdated = {
+                nearbyRecords = localStore.allRecords()
+                outboxPendingCount = localStore.allRecords().count { !it.uploadedToServer && !localStore.isAcked(it.key) }
+                OutboxSyncWorker.enqueueWhenConnected(context.applicationContext)
+            }
+        )
+    }
+    var volunteerScanActive by remember { mutableStateOf(false) }
+
+    fun refreshPrerequisites(): com.canbagi.app.domain.PrerequisiteStatus {
+        val locMgr = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+        val locEnabled = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            locMgr?.isLocationEnabled == true
+        } else {
+            @Suppress("DEPRECATION")
+            (locMgr?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true ||
+                locMgr?.isProviderEnabled(LocationManager.NETWORK_PROVIDER) == true)
+        }
+        return PrerequisiteChecker.evaluate(
+            bluetoothEnabled = capabilities.bluetoothEnabled,
+            missingPermissions = missingPermissions,
+            locationEnabled = locEnabled,
+            locationRequiredForBle = !SpikeConfig.IS_NEVER_FOR_LOCATION_VARIANT
+        )
+    }
+    var prerequisiteStatus by remember { mutableStateOf(refreshPrerequisites()) }
 
     fun triggerRegistration() {
         val url = serverUrl.trim()
@@ -233,6 +270,7 @@ private fun CanBagiSpikeScreen() {
     }
 
     LaunchedEffect(Unit) {
+        nearbyRecords = localStore.allRecords()
         if (serverUrl.isNotBlank()) triggerRegistration()
     }
 
@@ -250,6 +288,8 @@ private fun CanBagiSpikeScreen() {
 
     DisposableEffect(Unit) {
         onDispose {
+            bleScanner.stopScanning()
+            gattClient.cancelAll()
             legacyTester.release()
             extendedTester.release()
             gattTester.release()
@@ -261,6 +301,7 @@ private fun CanBagiSpikeScreen() {
     ) {
         missingPermissions = BlePermissions.missingPermissions(context)
         capabilities = BleCapabilityProbe.probe(context)
+        prerequisiteStatus = refreshPrerequisites()
     }
 
     Scaffold { innerPadding ->
@@ -340,6 +381,64 @@ private fun CanBagiSpikeScreen() {
                 }
             }
 
+            // Faz 9 A2(f) — Koruma Modu beklenmedik durma uyarısı
+            if (watchdogStatus.stoppedUnexpectedly && watchdogStatus.warningMessage != null) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFFFFEBEE)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = watchdogStatus.warningMessage,
+                            color = Color(0xFFB71C1C),
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Button(
+                            onClick = {
+                                ProtectionDesiredStore.setDesired(context, true)
+                                protectionDesired = true
+                                ProtectionModeService.start(context)
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Koruma Modunu Yeniden Başlat") }
+                    }
+                }
+            }
+
+            // Faz 9 A2(d) — Bluetooth / İzin / Konum önkoşul durumu
+            if (prerequisiteStatus.action != PrerequisiteAction.READY) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF8E1)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = prerequisiteStatus.message,
+                            color = Color(0xFFE65100),
+                            fontWeight = FontWeight.Medium,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        prerequisiteStatus.buttonLabel?.let { btnLabel ->
+                            OutlinedButton(
+                                onClick = {
+                                    when (prerequisiteStatus.action) {
+                                        PrerequisiteAction.ENABLE_BLUETOOTH ->
+                                            runCatching { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
+                                        PrerequisiteAction.REQUEST_PERMISSIONS ->
+                                            permissionLauncher.launch(missingPermissions.toTypedArray())
+                                        PrerequisiteAction.ENABLE_LOCATION ->
+                                            runCatching { context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
+                                        PrerequisiteAction.READY -> Unit
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text(btnLabel) }
+                        }
+                    }
+                }
+            }
+
             // İzinler Kartı
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -392,24 +491,51 @@ private fun CanBagiSpikeScreen() {
             }
 
             if (selectedTab == 0) {
+                Text(
+                    text = AdvertisingStrategyLabel.describe(victimUiState.advertisingMode),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium,
+                    color = Color(0xFF0D47A1)
+                )
                 VictimSosSection(
                     state = victimUiState,
                     onSelectPeople = { victimUiState = victimController.selectPeopleCount(it) },
                     onTriggerSos = {
+                        ProtectionDesiredStore.setDesired(context, true)
+                        protectionDesired = true
                         ProtectionModeService.start(context)
                         victimUiState = victimController.triggerSos()
                     },
                     onCall112 = { victimUiState = victimController.open112Dialer() },
                     onCancelSos = {
                         victimUiState = victimController.cancelSosAndStop()
+                        ProtectionDesiredStore.setDesired(context, false)
+                        protectionDesired = false
                         ProtectionModeService.stop(context)
                     },
                     onMarkSafe = {
                         victimUiState = victimController.markSafeAndStop()
+                        ProtectionDesiredStore.setDesired(context, false)
+                        protectionDesired = false
                         ProtectionModeService.stop(context)
                     }
                 )
             } else if (selectedTab == 1) {
+                Button(
+                    onClick = {
+                        if (volunteerScanActive) {
+                            bleScanner.stopScanning()
+                            volunteerScanActive = false
+                        } else {
+                            volunteerScanActive = bleScanner.startScanning(dutyCyclePercent = 25) { frame ->
+                                volunteerPipeline.onBleFrame(frame)
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (volunteerScanActive) "Gönüllü BLE Taramasını Durdur" else "Gönüllü BLE Taramasını Başlat")
+                }
                 VolunteerNearbySection(records = nearbyRecords)
             } else {
             // Modül 1

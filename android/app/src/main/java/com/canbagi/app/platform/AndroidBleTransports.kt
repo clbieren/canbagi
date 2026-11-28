@@ -130,7 +130,7 @@ class AndroidBleScanner(private val context: Context) : BleScanner {
                     else -> BlePhyType.UNKNOWN
                 }
                 val hasService = result.scanRecord?.serviceUuids?.any { it.uuid == SpikeConfig.TEST_SERVICE_UUID } == true
-                onFrame(ScannedBleFrame(hash, result.rssi, phy, mfg, hasService))
+                onFrame(ScannedBleFrame(hash, result.rssi, phy, mfg, hasService, gattAddress = result.device.address))
             }
         }
         callback = cb

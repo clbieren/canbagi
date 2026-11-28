@@ -15,14 +15,17 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
+import com.canbagi.app.BuildConfig
 import com.canbagi.app.domain.Clock
 import com.canbagi.app.domain.ConnectivityMonitor
 import com.canbagi.app.domain.EmergencyDialer
+import com.canbagi.app.domain.LocalStore
 import com.canbagi.app.domain.LocationSnapshot
 import com.canbagi.app.domain.LocationSource
-import com.canbagi.app.domain.UploadApi
+import com.canbagi.app.domain.VerifiedOutboxSyncer
 import com.canbagi.app.spike.SpikeConfig
-import java.util.concurrent.CopyOnWriteArrayList
+import com.canbagi.core.InMemoryMessageStore
+import com.canbagi.core.StoredMessageRecord
 
 class SystemClockImpl : Clock {
     override fun monotonicMs(): Long = SystemClock.elapsedRealtime()
@@ -67,27 +70,101 @@ class AndroidConnectivityMonitor(private val context: Context) : ConnectivityMon
 }
 
 /**
- * Faz 2 B3: Sunucu/REST istemcisi YOKTUR (Faz 3). Bellek içi sahte UploadApi.
+ * Faz 9 A1 — Kalıcı yerel depo sağlayıcısı: Gerçek Android cihazda Room + SQLCipher açar.
+ * Yalnızca SQLCipher yerli kütüphanesinin yüklenemediği JVM test ortamında bellek içi yedek kullanılır.
  */
-class FakeInMemoryUploadApi : UploadApi {
-    val uploadedKeys = CopyOnWriteArrayList<String>()
-    override fun uploadRecord(itemKey: String, payloadBytes: ByteArray): Boolean {
-        uploadedKeys.add(itemKey)
-        return true
+object AppLocalStoreProvider {
+    @Volatile
+    private var cachedStore: LocalStore? = null
+
+    fun get(context: Context): LocalStore {
+        cachedStore?.let { return it }
+        synchronized(this) {
+            cachedStore?.let { return it }
+            val created: LocalStore = runCatching {
+                val db = CanBagiDatabase.openEncrypted(context.applicationContext)
+                RoomSqlCipherLocalStore(db)
+            }.getOrElse { err ->
+                Log.w(SpikeConfig.LOG_TAG, "RoomSqlCipher açılamadı (${err.javaClass.simpleName}); bellek içi yedek etkin")
+                FallbackInMemoryLocalStore()
+            }
+            cachedStore = created
+            return created
+        }
+    }
+
+    internal fun resetForTest() {
+        cachedStore = null
+    }
+}
+
+internal class FallbackInMemoryLocalStore : LocalStore {
+    private val delegate = InMemoryMessageStore()
+    private val acks = LinkedHashMap<String, Long>()
+    private val sightings = LinkedHashMap<String, ByteArray>()
+    override fun upsert(record: StoredMessageRecord, nowMs: Long) = delegate.upsert(record, nowMs)
+    override fun findByKey(key: String) = delegate.findByKey(key)
+    override fun allRecords() = delegate.allRecords()
+    override fun pruneExpired(nowMs: Long) = delegate.pruneExpired(nowMs)
+    override fun markUploaded(key: String) = delegate.markUploaded(key)
+    override fun count() = delegate.count()
+    override fun totalPayloadBytes() = delegate.totalPayloadBytes()
+    override fun saveSighting(sightingId: String, canonicalBytes: ByteArray, createdMs: Long) {
+        sightings[sightingId] = canonicalBytes
+    }
+    override fun pendingSightingIds(): List<String> = sightings.keys.filter { !acks.containsKey(it) }
+    override fun recordServerAck(itemKey: String, ackedAtMs: Long) { acks[itemKey] = ackedAtMs }
+    override fun isAcked(itemKey: String): Boolean = acks.containsKey(itemKey)
+}
+
+/**
+ * Faz 9 A2(e)(f) — Koruma Modu niyetini kalıcı olarak saklar (BOOT_COMPLETED YOKTUR).
+ * Sistem FGS'yi kapattığında uygulama tekrar açılınca "Koruma Modu durdu" uyarısı göstermek için kullanılır.
+ */
+object ProtectionDesiredStore {
+    private const val PREFS_NAME = "canbagi_protection_prefs"
+    private const val KEY_DESIRED = "protection_desired"
+
+    fun isDesired(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getBoolean(KEY_DESIRED, false)
+
+    fun setDesired(context: Context, desired: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_DESIRED, desired)
+            .apply()
     }
 }
 
 /**
- * Faz 2 B3: İnternet geldiğinde outbox senkronizasyonu için WorkManager işçisi (CİHAZ TESTİ BEKLİYOR).
- * Gerçek REST istemcisi çağırmaz; Faz 3'te UploadApi gerçek sunucu istemcisiyle değiştirilir.
+ * Faz 9 A1 — Gerçek Outbox senkronizasyon işçisi (Room+SQLCipher -> HttpUploadApi -> VerifiedOutboxSyncer).
+ * İnternet bağlantısı geldiğinde bekleyen kayıtları sunucuya yükler ve imzalı ACK olmadan silmez.
  */
 class OutboxSyncWorker(
     appContext: Context,
     params: WorkerParameters
 ) : Worker(appContext, params) {
     override fun doWork(): Result {
-        Log.i(SpikeConfig.LOG_TAG, "PHASE2_WORKMANAGER_OUTBOX_TICK (fake UploadApi — Faz 3 bekliyor)")
-        return Result.success()
+        val url = ServerSettingsStore.getServerUrl(applicationContext).trim()
+        if (url.isBlank()) {
+            Log.i(SpikeConfig.LOG_TAG, "OUTBOX_SYNC_SKIP server_url_empty")
+            return Result.success()
+        }
+        val store = AppLocalStoreProvider.get(applicationContext)
+        val api = HttpUploadApi(baseUrl = url, allowInsecureHttpForTest = BuildConfig.DEBUG)
+        val syncer = VerifiedOutboxSyncer(
+            store = store,
+            uploadApi = api,
+            connectivity = AndroidConnectivityMonitor(applicationContext),
+            clock = SystemClockImpl()
+        )
+        val summary = syncer.syncOnce()
+        Log.i(
+            SpikeConfig.LOG_TAG,
+            "OUTBOX_SYNC_DONE uploaded=${summary.uploadedCount} permRej=${summary.permanentRejectedCount} " +
+                "transient=${summary.transientFailedCount} pending=${summary.pendingRemaining}"
+        )
+        return if (summary.transientFailedCount > 0) Result.retry() else Result.success()
     }
 
     companion object {
