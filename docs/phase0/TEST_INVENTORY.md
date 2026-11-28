@@ -14,10 +14,10 @@
 | `:core` | 9 | **29** | 0 | 0 |
 | `:server` | 7 | **42** | 0 | 0 |
 | `:sim` | 2 | **10** | 0 | 0 |
-| `:app` | 1 | **4** | 2 | 0 |
-| **JVM/Robolectric Toplam** | 27 | **122** | 2 | 0 |
+| `:app` | 25 | **92** | 0 | 0 |
+| **JVM/Robolectric Toplam** | 51 | **210** | 0 | 0 |
 | `/panel` (Vitest) | 1 (`panel.test.tsx`) | **8** | 0 | 0 |
-| **GENEL TOPLAM** | — | **130** | 2 | 0 |
+| **GENEL TOPLAM** | — | **218** | 0 | 0 |
 
 ## Modül: `:protocol` (37 test)
 | Test Sınıfı | Test | Başarısız | Atlanan |
@@ -61,7 +61,31 @@
 | `SimulatorTest` | 2 | 0 | 0 |
 | `SimV2Test` | 8 | 0 | 0 |
 
-## Modül: `:app` (4 test)
+## Modül: `:app` (92 test)
 | Test Sınıfı | Test | Başarısız | Atlanan |
 |---|---:|---:|---:|
-| `SosScreenPowerAuditTest` | 4 | 2 | 0 |
+| `AdvertiseFailureCodesTest` | 1 | 0 | 0 |
+| `ErrorPathsAndMessagesTest` | 3 | 0 | 0 |
+| `Phase2DomainControllerTest` | 3 | 0 | 0 |
+| `RealPathScenariosTest` | 6 | 0 | 0 |
+| `SessionRecorderTest` | 4 | 0 | 0 |
+| `SosLocationAuditTest` | 4 | 0 | 0 |
+| `StaleLocationRadiusTest` | 5 | 0 | 0 |
+| `AndroidLocationSourceTest` | 7 | 0 | 0 |
+| `HttpUploadApiTest` | 2 | 0 | 0 |
+| `Phase8WiringAndMutationTest` | 6 | 0 | 0 |
+| `SosScreenPowerAuditTest` | 4 | 0 | 0 |
+| `BatteryBenchmarkRecorderTest` | 2 | 0 | 0 |
+| `BleCapabilityFormatterTest` | 3 | 0 | 0 |
+| `ExtendedBleHelperTest` | 1 | 0 | 0 |
+| `FgsUptimeCalculatorTest` | 1 | 0 | 0 |
+| `GattBenchmarkCoordinatorTest` | 4 | 0 | 0 |
+| `GattStatsTrackerTest` | 2 | 0 | 0 |
+| `PendingScanLogFormatterTest` | 1 | 0 | 0 |
+| `PermissionMatrixTest` | 5 | 0 | 0 |
+| `ScanRecordParserTest` | 3 | 0 | 0 |
+| `AccessibilityAndResilienceComposeTest` | 4 | 0 | 0 |
+| `AndroidScreenshotsTest` | 14 | 0 | 0 |
+| `OnboardingAndConsentComposeTest` | 3 | 0 | 0 |
+| `VictimScreenPanicUiTest` | 2 | 0 | 0 |
+| `VictimSosComposeUiTest` | 2 | 0 | 0 |
