@@ -74,6 +74,7 @@ test('Faz 4.2 A1-A6 temiz demo ekran görüntüleri, 1440x900 & 1024x768 harita 
   await expect(page.getByTestId('unverified-reason-tag').first()).toContainText('Kayıtsız cihaz');
 
   // A1: 1440x900'da canvas genişliği konteyner genişliğinin ±2 px içinde ve yükseklik >= 480
+  await expect(page.getByTestId('map-loading')).toBeHidden({ timeout: 15_000 });
   await page.waitForTimeout(800);
   const mapEl = page.getByTestId('incident-map');
   const canvasEl = mapEl.locator('canvas');

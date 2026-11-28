@@ -122,4 +122,5 @@ fun main() {
     }
     File(outDir, "SIM_REPORT.md").writeText(report, Charsets.UTF_8)
     println("SIM_REPORT_WRITTEN: ${File(outDir, "SIM_REPORT.md").absolutePath}")
+    runSimV2Report()
 }
