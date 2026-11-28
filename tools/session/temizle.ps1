@@ -28,3 +28,17 @@ if ($PSCmdlet.ShouldProcess($composeFile, "docker $($argsList -join ' ')")) {
     }
     Write-Host "[TAMAM] Demo servisleri durduruldu." -ForegroundColor Green
 }
+
+# Bagli Android cihazlarda tum adb reverse yonlendirmelerini kaldir
+$adbCmd = Get-Command adb -ErrorAction SilentlyContinue
+if ($PSCmdlet.ShouldProcess("adb devices", "Tum bagli telefonlarda adb reverse --remove-all calistir")) {
+    if ($null -ne $adbCmd) {
+        $serials = (adb devices | Select-String "\tdevice$") | ForEach-Object { ($_.Line -split "\s+")[0] }
+        foreach ($serial in $serials) {
+            adb -s $serial reverse --remove-all
+            Write-Host "[TAMAM] $serial icin adb reverse kaldirildi." -ForegroundColor Green
+        }
+    } else {
+        Write-Host "[BILGI] adb bulunamadi; reverse temizligi atlandi." -ForegroundColor Yellow
+    }
+}

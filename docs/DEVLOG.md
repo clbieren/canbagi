@@ -302,3 +302,4 @@ Saat damgasız sıra numarasıyla her küçük adımın sonucu, karşılaşılan
 
 ## 2026-11-28 — Faz 9.1 (10 Görev — Denetim, Hata Düzeltme ve Seans Sertleştirme)
 - **Görev 1:** `docs/SESSION_GUIDE.md` güncellendi: S1–S5 internetsiz + uçak modu + BT açık + `adb reverse` kapalı; S6 için iki yol (Wi-Fi/LAN IP vs USB+`adb reverse`); pil ölçümü kuralları (USB/şarj yasak, uçak modu ayrı satırlar); 8 maddelik sorun giderme tablosu (`onStartFailure` 1–5 kodları dahil); `rapor_<A|B>_<model>_<senaryo aralığı>.txt` dışa aktarma kuralı. `AdvertiseFailureCodes` + `AndroidBleTransports.onStartFailure` loglaması + `AdvertiseFailureCodesTest` eklendi.
+- **Görev 2:** `tools/session/kur.ps1` varsayılan olarak `adb reverse` kurmayacak şekilde güncellendi (`-Reverse` anahtarı eklendi); `tools/session/temizle.ps1` bağlı cihazlarda `adb reverse --remove-all` çalıştırır. Tüm 5 `.ps1` betiği PowerShell Parser (`parseErrors=0`) ve `-WhatIf` kuru koşusu ile doğrulandı.

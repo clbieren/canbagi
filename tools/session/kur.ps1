@@ -1,12 +1,14 @@
 ﻿<#
 .SYNOPSIS
 CanBağı debug APK derler ve bağlı tüm Android telefonlara (adb -s <seri> install -r) kurar.
+adb reverse varsayılan olarak KURULMAZ (S1-S5 internetsiz test güvenliği için). Yalnızca -Reverse anahtarıyla kurulur.
 Yönetici izni gerektirmez.
 #>
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
     [switch]$SkipBuild,
-    [switch]$BuildOnly
+    [switch]$BuildOnly,
+    [switch]$Reverse
 )
 
 $ErrorActionPreference = "Stop"
@@ -38,11 +40,12 @@ if (-not (Test-Path $apkPath) -and -not $WhatIfPreference) {
 }
 
 $adbCmd = Get-Command adb -ErrorAction SilentlyContinue
-if ($null -eq $adbCmd) {
+if ($null -eq $adbCmd -and -not $WhatIfPreference) {
     throw "adb bulunamadi. APK'yi elle telefona kopyalayip kurabilirsiniz: $apkPath"
 }
 
-if ($PSCmdlet.ShouldProcess("adb devices", "Bagli telefonlara APK kur")) {
+$actionDesc = if ($Reverse) { "Bagli telefonlara APK kur ve adb reverse tcp:8080 ayarla" } else { "Bagli telefonlara APK kur (adb reverse KURULMAZ)" }
+if ($PSCmdlet.ShouldProcess("adb devices", $actionDesc)) {
     $serials = (adb devices | Select-String "\tdevice$") | ForEach-Object { ($_.Line -split "\s+")[0] }
     if (-not $serials -or $serials.Count -eq 0) {
         throw "Kurulum icin bagli telefon bulunamadi. USB hata ayiklama iznini kontrol edin."
@@ -53,7 +56,11 @@ if ($PSCmdlet.ShouldProcess("adb devices", "Bagli telefonlara APK kur")) {
         if ($LASTEXITCODE -ne 0) {
             throw "Kurulum basarisiz ($serial). Xiaomi cihazlarda 'USB uzerinden yukle' acik olmalidir."
         }
-        adb -s $serial reverse tcp:8080 tcp:8080
-        Write-Host "[TAMAM] $serial kuruldu ve adb reverse tcp:8080 ayarlandi." -ForegroundColor Green
+        if ($Reverse) {
+            adb -s $serial reverse tcp:8080 tcp:8080
+            Write-Host "[TAMAM] $serial kuruldu ve adb reverse tcp:8080 ayarlandi." -ForegroundColor Green
+        } else {
+            Write-Host "[TAMAM] $serial kuruldu (adb reverse KURULMADI; S6 icin -Reverse kullanabilirsiniz)." -ForegroundColor Green
+        }
     }
 }
