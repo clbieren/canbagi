@@ -94,7 +94,7 @@ class SosLocationAuditTest {
         val state = ctrl.triggerSos()
 
         assertTrue("Eski konum isLocationStale=true olarak işaretlenmeli", state.isLocationStale)
-        assertTrue("Kullanıcıya 'Eski konum' uyarısı gösterilmeli", state.locationStatusNote.contains("Eski konum"))
+        assertTrue("Kullanıcıya eski konum uyarısı gösterilmeli", state.locationStatusNote.contains("eski", ignoreCase = true))
         assertTrue("Eski konum da SOS yayınını engellememeli", adv.active)
     }
 

@@ -48,7 +48,8 @@ class VictimSosController(
     private val isTestBuild: Boolean = true,
     private val privacyMode: LocationPrivacyMode = LocationPrivacyMode.PRECISE_PLAIN,
     private val powerStateMachine: PowerStateMachine = PowerStateMachine(),
-    private val consentProvider: () -> Boolean = { true }
+    private val consentProvider: () -> Boolean = { true },
+    private val accuracyConfig: LocationAccuracyConfig = LocationAccuracyConfig()
 ) {
     private val random = SecureRandom()
     private val lifecycle = SosLifecycle(
@@ -113,11 +114,14 @@ class VictimSosController(
         val loc = sanitizeLocation(rawLoc)
         activeLocation = loc
 
-        val fixAgeSec = loc?.fixAgeSeconds
+        val fixAgeSec = loc?.let { LocationAccuracyExpander.effectiveAgeSeconds(it.fixAgeSeconds, it.isLastKnown, accuracyConfig) }
+        val effectiveAcc = loc?.let {
+            LocationAccuracyExpander.effectiveAccuracyMeters(it.accuracyMeters, it.fixAgeSeconds, it.isLastKnown, accuracyConfig)
+        }
         val staleLocation = loc != null && fixAgeSec != null && fixAgeSec > STALE_LOCATION_THRESHOLD_SEC
         val needsFreshFix = hasPerm && locServiceOn && (loc == null || fixAgeSec == null || fixAgeSec > FRESH_FIX_THRESHOLD_SEC)
 
-        val locNote = buildLocationNote(hasPerm, locServiceOn, loc, fixAgeSec, staleLocation, needsFreshFix)
+        val locNote = buildLocationNote(hasPerm, locServiceOn, loc, effectiveAcc, fixAgeSec, staleLocation, needsFreshFix)
 
         val msgId = ByteArray(16).also { random.nextBytes(it) }
         val emission = lifecycle.startSos(
@@ -125,12 +129,12 @@ class VictimSosController(
             peopleCount = uiState.peopleCount,
             batteryPercent = uiState.batteryPercent,
             location = loc?.point,
-            accuracyMeters = loc?.accuracyMeters,
+            accuracyMeters = effectiveAcc,
             note = if (isTestBuild) "TEST-SOS" else ""
         )
         latestFullPacketBytes = emission.encodedBytes
 
-        val advStarted = startBroadcastForEmission(emission, loc?.accuracyMeters)
+        val advStarted = startBroadcastForEmission(emission, effectiveAcc)
 
         uiState = uiState.copy(
             sosState = emission.state,
@@ -141,7 +145,7 @@ class VictimSosController(
             isLocationStale = staleLocation,
             isLocationFetching = needsFreshFix,
             isMockLocation = loc?.isMock == true,
-            locationAccuracyMeters = loc?.accuracyMeters,
+            locationAccuracyMeters = effectiveAcc,
             locationAgeSeconds = fixAgeSec,
             locationStatusNote = locNote,
             sosStartedMonotonicMs = nowMs,
@@ -155,14 +159,17 @@ class VictimSosController(
                 if (fresh != null) {
                     onFreshLocationUpdate(fresh, bypassThrottleForInitialFix = (activeLocation == null))
                 } else {
+                    val curAge = activeLocation?.let { LocationAccuracyExpander.effectiveAgeSeconds(it.fixAgeSeconds, it.isLastKnown, accuracyConfig) }
+                    val curAcc = activeLocation?.let { LocationAccuracyExpander.effectiveAccuracyMeters(it.accuracyMeters, it.fixAgeSeconds, it.isLastKnown, accuracyConfig) }
                     uiState = uiState.copy(
                         isLocationFetching = false,
                         locationStatusNote = buildLocationNote(
                             hasPerm = hasPerm,
                             locServiceOn = locServiceOn,
                             loc = activeLocation,
-                            fixAgeSec = activeLocation?.fixAgeSeconds,
-                            stale = activeLocation != null && (activeLocation?.fixAgeSeconds ?: 0) > STALE_LOCATION_THRESHOLD_SEC,
+                            effectiveAcc = curAcc,
+                            fixAgeSec = curAge,
+                            stale = activeLocation != null && (curAge ?: 0) > STALE_LOCATION_THRESHOLD_SEC,
                             fetching = false
                         )
                     )
@@ -201,16 +208,17 @@ class VictimSosController(
 
         activeLocation = valid
         lastLocationPacketUpdateMs = nowMs
+        val fixAgeSec = LocationAccuracyExpander.effectiveAgeSeconds(valid.fixAgeSeconds, valid.isLastKnown, accuracyConfig)
+        val effectiveAcc = LocationAccuracyExpander.effectiveAccuracyMeters(valid.accuracyMeters, valid.fixAgeSeconds, valid.isLastKnown, accuracyConfig)
         val emission = lifecycle.updateActiveSos(
             peopleCount = uiState.peopleCount,
             batteryPercent = uiState.batteryPercent,
             location = valid.point,
-            accuracyMeters = valid.accuracyMeters,
+            accuracyMeters = effectiveAcc,
             note = if (isTestBuild) "TEST-SOS" else ""
         )
         latestFullPacketBytes = emission.encodedBytes
-        val advStarted = startBroadcastForEmission(emission, valid.accuracyMeters)
-        val fixAgeSec = valid.fixAgeSeconds
+        val advStarted = startBroadcastForEmission(emission, effectiveAcc)
         val stale = fixAgeSec != null && fixAgeSec > STALE_LOCATION_THRESHOLD_SEC
 
         uiState = uiState.copy(
@@ -220,9 +228,9 @@ class VictimSosController(
             isLocationStale = stale,
             isLocationFetching = false,
             isMockLocation = valid.isMock,
-            locationAccuracyMeters = valid.accuracyMeters,
+            locationAccuracyMeters = effectiveAcc,
             locationAgeSeconds = fixAgeSec,
-            locationStatusNote = buildLocationNote(true, true, valid, fixAgeSec, stale, false),
+            locationStatusNote = buildLocationNote(true, true, valid, effectiveAcc, fixAgeSec, stale, false),
             lastBroadcastMonotonicMs = if (advStarted) nowMs else uiState.lastBroadcastMonotonicMs
         )
         return true
@@ -285,6 +293,7 @@ class VictimSosController(
         hasPerm: Boolean,
         locServiceOn: Boolean,
         loc: LocationSnapshot?,
+        effectiveAcc: Int?,
         fixAgeSec: Int?,
         stale: Boolean,
         fetching: Boolean
@@ -292,10 +301,14 @@ class VictimSosController(
         !hasPerm -> "Konum izni yok — çağrı konumsuz yayınlanıyor."
         !locServiceOn -> "Konum servisi kapalı — çağrı konumsuz yayınlanıyor."
         loc == null && fetching -> "Konum alınıyor…"
-        loc == null -> "Konum alınamadı — SOS konumsuz yayınlanıyor."
-        loc.isMock -> "Sahte konum algılandı — doğruluk düşük (±${loc.accuracyMeters ?: "?"} m)."
-        stale -> "Eski konum (${(fixAgeSec ?: 0) / 60} dk önce) — yaklaşık ${loc.accuracyMeters ?: "?"} m."
-        else -> "Konum eklendi (±${loc.accuracyMeters ?: "?"} m)."
+        loc == null -> "Konum alınamadı, çağrı konumsuz yayınlanıyor."
+        loc.isMock -> "Sahte konum algılandı — yaklaşık ${effectiveAcc ?: "?"} m."
+        stale -> "Konum eski (${(fixAgeSec ?: 0) / 60} dk önce alındı, yaklaşık ${effectiveAcc ?: "?"} m)."
+        else -> {
+            val mins = (fixAgeSec ?: 0) / 60
+            if (mins > 0) "Konum $mins dk önce alındı, yaklaşık ${effectiveAcc ?: "?"} m."
+            else "Konum alındı, yaklaşık ±${effectiveAcc ?: "?"} m."
+        }
     }
 
     companion object {

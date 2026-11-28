@@ -93,3 +93,14 @@ Gönüllü cihazın bir afetzede sinyalini gözlemlediğinde imzaladığı kanon
 | 11 | `carrier_hop_count` | 1 B | `uint8` (`0..255`) — **İMZA DIŞINDA** (taşıyıcı aktarımı sırasında imzayı bozmadan artırılabilir) |
 
 - **Boyut:** 86 B (`kisa_id+seq`, konumsuz) .. 109 B (`message_id`, konumlu).
+
+---
+
+## İstemci Davranışı Notu — Eski Konumda Doğruluk Yarıçapı Büyütme (Faz 9.2 Görev 2)
+> **Not:** Bu kural yalnızca istemci tarafı kodlama öncesindeki `accuracy_m` hesabını düzenler; **Protokol v1.1 paket baytları ve TLV yapısı DEĞİŞMEZ.**
+
+- İstemci, SOS anında elindeki konumun yaşı (`fix_age`, saniye) taze eşiği (`60 sn`) aşıyorsa pakete yazacağı doğruluk yarıçapını büyütür:
+  `accuracy_m = clamp(ham_doğruluk + round(eski_konum_hızı × fix_age), alt = ham_doğruluk, üst = 5000 m)`
+- `eski_konum_hızı` yapılandırılabilir bir parametredir; varsayılan değer **`0,8 m/sn` (~48 m/dk)** olup *"başlangıç hipotezi"* olarak işaretlidir.
+- `fix_age` bilinmiyor ve konum *"son bilinen"* (`lastKnown`) ise `fix_age = 300 sn` (5 dakika) varsayılır.
+- Yetkili web paneli doğruluk dairesini doğrudan pakette bildirilen `accuracy_m` değerine göre çizer.
