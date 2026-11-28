@@ -18,6 +18,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -37,6 +38,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -57,6 +59,7 @@ import com.canbagi.app.domain.ProtectionWatchdog
 import com.canbagi.app.domain.SessionEventType
 import com.canbagi.app.domain.SessionRecorder
 import com.canbagi.app.domain.SharedPrefsConsentStore
+import com.canbagi.app.domain.SharedPrefsSosUiStateStore
 import com.canbagi.app.domain.VerifiedOutboxSyncer
 import com.canbagi.app.domain.VolunteerCapturePipeline
 import com.canbagi.app.platform.AndroidBleScanner
@@ -110,14 +113,25 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
+            val isDark = isSystemInDarkTheme()
             MaterialTheme(
-                colorScheme = lightColorScheme(
-                    primary = Color(0xFFB71C1C),
-                    onPrimary = Color.White,
-                    background = Color(0xFFFAFAFA),
-                    surface = Color.White,
-                    onSurface = Color(0xFF111111)
-                )
+                colorScheme = if (isDark) {
+                    darkColorScheme(
+                        primary = Color(0xFFB71C1C),
+                        onPrimary = Color.White,
+                        background = Color(0xFF121212),
+                        surface = Color(0xFF1E1E1E),
+                        onSurface = Color(0xFFF5F5F5)
+                    )
+                } else {
+                    lightColorScheme(
+                        primary = Color(0xFFB71C1C),
+                        onPrimary = Color.White,
+                        background = Color(0xFFFAFAFA),
+                        surface = Color.White,
+                        onSurface = Color(0xFF111111)
+                    )
+                }
             ) {
                 CanBagiSpikeScreen()
             }
@@ -156,7 +170,20 @@ private fun CanBagiSpikeScreen() {
             consentProvider = { consentStore.load().accepted }
         )
     }
-    var victimUiState by remember { mutableStateOf(victimController.uiState) }
+    val sosUiStateStore = remember { SharedPrefsSosUiStateStore(context.applicationContext) }
+    var victimUiState by remember {
+        val saved = sosUiStateStore.load()
+        mutableStateOf(
+            victimController.uiState.copy(
+                sosState = saved.sosState,
+                peopleCount = saved.peopleCount,
+                protectionModeActive = saved.protectionModeActive,
+                statusNote = saved.statusNote,
+                locationStatusNote = saved.locationStatusNote
+            )
+        )
+    }
+    LaunchedEffect(victimUiState) { sosUiStateStore.save(victimUiState) }
     var nearbyRecords by remember { mutableStateOf<List<StoredMessageRecord>>(emptyList()) }
 
     // Faz 8 A1/A2/A3/A5: Demo sunucu URL ayarı, cihaz kayıt durumu, outbox ve son yükleme bilgisi

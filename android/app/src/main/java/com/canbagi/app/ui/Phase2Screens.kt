@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -29,7 +30,46 @@ import com.canbagi.core.SosState
 import com.canbagi.core.StoredMessageRecord
 
 /**
- * Faz 2 B4 — Afetzede Ekranı (süslemesiz, yüksek kontrast, büyük yazı, erişilebilir).
+ * Faz 9.1 Görev 7 — Açık ve koyu temada WCAG AA (≥4.5:1) kontrast garantili renk paleti.
+ */
+object CanBagiPalette {
+    val sosButtonBg = Color(0xFFB71C1C)
+    val sosButtonFg = Color.White
+
+    fun statusCardBg(dark: Boolean, active: Boolean): Color = when {
+        dark && active -> Color(0xFF1B3B1F)
+        dark && !active -> Color(0xFF262626)
+        !dark && active -> Color(0xFFE8F5E9)
+        else -> Color(0xFFEEEEEE)
+    }
+
+    fun statusCardTitle(dark: Boolean, active: Boolean): Color = when {
+        dark && active -> Color(0xFFC8E6C9)
+        dark && !active -> Color(0xFFF5F5F5)
+        !dark && active -> Color(0xFF1B5E20)
+        else -> Color(0xFF212121)
+    }
+
+    fun statusCardBody(dark: Boolean): Color = if (dark) Color(0xFFEEEEEE) else Color(0xFF111111)
+
+    fun locationAlertText(dark: Boolean, isWarning: Boolean): Color = when {
+        dark && isWarning -> Color(0xFFFFB4AB)
+        dark && !isWarning -> Color(0xFFA5D6A7)
+        !dark && isWarning -> Color(0xFFB71C1C)
+        else -> Color(0xFF1B5E20)
+    }
+
+    fun tipCardBg(dark: Boolean): Color = if (dark) Color(0xFF102A43) else Color(0xFFE3F2FD)
+    fun tipCardFg(dark: Boolean): Color = if (dark) Color(0xFFBBDEFB) else Color(0xFF0D47A1)
+
+    fun call112Text(dark: Boolean): Color = if (dark) Color(0xFFFF8A80) else Color(0xFFB71C1C)
+
+    fun warningCardBg(dark: Boolean): Color = if (dark) Color(0xFF3E2723) else Color(0xFFFFF3E0)
+    fun warningCardFg(dark: Boolean): Color = if (dark) Color(0xFFFFE0B2) else Color(0xFF4E2600)
+}
+
+/**
+ * Faz 2 B4 / Faz 9.1 G7 — Afetzede Ekranı (açık + koyu tema WCAG AA kontrast, %200 yazı boyutu, TalkBack).
  */
 @Composable
 fun VictimSosSection(
@@ -40,13 +80,16 @@ fun VictimSosSection(
     onCancelSos: () -> Unit = {},
     onMarkSafe: () -> Unit
 ) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // Koruma modu rozeti + pil
         Card(
             colors = CardDefaults.cardColors(
-                containerColor = if (state.protectionModeActive) Color(0xFFE8F5E9) else Color(0xFFEEEEEE)
+                containerColor = CanBagiPalette.statusCardBg(isDark, state.protectionModeActive)
             ),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics { contentDescription = "SOS ve koruma modu durum özeti" }
         ) {
             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
@@ -57,23 +100,25 @@ fun VictimSosSection(
                     },
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
-                    color = if (state.protectionModeActive) Color(0xFF1B5E20) else Color(0xFF212121)
+                    color = CanBagiPalette.statusCardTitle(isDark, state.protectionModeActive)
                 )
                 Text(
                     text = stringResource(R.string.label_battery_level, state.batteryPercent),
                     fontSize = 16.sp,
-                    fontWeight = FontWeight.Medium
+                    fontWeight = FontWeight.Medium,
+                    color = CanBagiPalette.statusCardBody(isDark)
                 )
                 Text(
                     text = "Durum: ${state.sosState.name} — ${state.statusNote}",
-                    fontSize = 15.sp
+                    fontSize = 15.sp,
+                    color = CanBagiPalette.statusCardBody(isDark)
                 )
                 if (state.locationStatusNote.isNotBlank()) {
                     Text(
                         text = state.locationStatusNote,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
-                        color = if (!state.hasLocation || state.isLocationStale) Color(0xFFB71C1C) else Color(0xFF1B5E20)
+                        color = CanBagiPalette.locationAlertText(isDark, !state.hasLocation || state.isLocationStale)
                     )
                 }
             }
@@ -163,13 +208,13 @@ fun VictimSosSection(
                 text = stringResource(R.string.btn_call_112),
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color(0xFFB71C1C)
+                color = CanBagiPalette.call112Text(isDark)
             )
         }
 
         // Güç tasarrufu önerisi
         Card(
-            colors = CardDefaults.cardColors(containerColor = Color(0xFFE3F2FD)),
+            colors = CardDefaults.cardColors(containerColor = CanBagiPalette.tipCardBg(isDark)),
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
@@ -177,7 +222,7 @@ fun VictimSosSection(
                 modifier = Modifier.padding(12.dp),
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Medium,
-                color = Color(0xFF0D47A1)
+                color = CanBagiPalette.tipCardFg(isDark)
             )
         }
     }
