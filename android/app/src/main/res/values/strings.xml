@@ -30,7 +30,7 @@
     <string name="label_battery_level">Pil Durumu: %%%1$d</string>
     <string name="badge_protection_active">BLE Koruma Modu: AKTİF (TEST)</string>
     <string name="badge_protection_inactive">BLE Koruma Modu: KAPALI</string>
-    <string name="power_saving_tip">Güç Tasarrufu Önerisi: Uçak modu + Bluetooth açık tutun, ekran parlaklığını en düşüğe indirin.</string>
+    <string name="power_saving_tip">Güç Tasarrufu: Ekranı kapatın (yayın arka planda sürer), uçak modu + Bluetooth açık tutun, parlaklığı kısın.</string>
     <string name="volunteer_warning">Kurtarıcı değilsiniz, enkaza girmeyin. Sinyaller yalnızca cihazda saklanır ve internet bulunduğunda iletilir.</string>
     <string name="volunteer_nearby_title">Yakındaki Yardım Çağrıları</string>
     <string name="volunteer_empty">Henüz yakında sinyal yakalanmadı.</string>
