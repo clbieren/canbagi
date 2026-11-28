@@ -343,4 +343,101 @@ class AndroidScreenshotsTest {
         }
         saveScreenshot("j_session_report.png")
     }
+
+    @Test
+    fun k_sosActiveWithLocation() {
+        composeRule.setContent {
+            ScreenFrame {
+                VictimSosSection(
+                    state = VictimSosUiState(
+                        sosState = SosState.ACTIVE,
+                        peopleCount = 2,
+                        batteryPercent = 76,
+                        protectionModeActive = true,
+                        hasLocation = true,
+                        locationAccuracyMeters = 25,
+                        locationAgeSeconds = 120,
+                        sosStartedMonotonicMs = 0L,
+                        lastBroadcastMonotonicMs = 715_000L
+                    ),
+                    onSelectPeople = {}, onTriggerSos = {}, onCall112 = {}, onCancelSos = {}, onMarkSafe = {},
+                    nowMonotonicMs = 720_000L
+                )
+            }
+        }
+        saveScreenshot("k_sos_active_with_location.png")
+    }
+
+    @Test
+    fun l_sosActiveNoLocation() {
+        composeRule.setContent {
+            ScreenFrame {
+                VictimSosSection(
+                    state = VictimSosUiState(
+                        sosState = SosState.ACTIVE,
+                        peopleCount = 1,
+                        batteryPercent = 72,
+                        protectionModeActive = true,
+                        hasLocation = false,
+                        sosStartedMonotonicMs = 0L,
+                        lastBroadcastMonotonicMs = 295_000L
+                    ),
+                    onSelectPeople = {}, onTriggerSos = {}, onCall112 = {}, onCancelSos = {}, onMarkSafe = {},
+                    nowMonotonicMs = 300_000L
+                )
+            }
+        }
+        saveScreenshot("l_sos_active_no_location.png")
+    }
+
+    @Test
+    fun m_sosActiveStaleLocation47Min() {
+        composeRule.setContent {
+            ScreenFrame {
+                VictimSosSection(
+                    state = VictimSosUiState(
+                        sosState = SosState.ACTIVE,
+                        peopleCount = 3,
+                        batteryPercent = 64,
+                        protectionModeActive = true,
+                        hasLocation = true,
+                        isLocationStale = true,
+                        locationAccuracyMeters = 2280,
+                        locationAgeSeconds = 47 * 60,
+                        locationStatusNote = "Konum eski (47 dk önce, yaklaşık 2280 m)",
+                        sosStartedMonotonicMs = 0L,
+                        lastBroadcastMonotonicMs = 715_000L
+                    ),
+                    onSelectPeople = {}, onTriggerSos = {}, onCall112 = {}, onCancelSos = {}, onMarkSafe = {},
+                    nowMonotonicMs = 720_000L
+                )
+            }
+        }
+        saveScreenshot("m_sos_active_stale_47m.png")
+    }
+
+    @Test
+    fun n_cancelConfirmDialog() {
+        composeRule.setContent {
+            ScreenFrame {
+                VictimSosSection(
+                    state = VictimSosUiState(
+                        sosState = SosState.ACTIVE,
+                        peopleCount = 2,
+                        batteryPercent = 76,
+                        protectionModeActive = true,
+                        hasLocation = true,
+                        locationAccuracyMeters = 25,
+                        locationAgeSeconds = 120,
+                        sosStartedMonotonicMs = 0L,
+                        lastBroadcastMonotonicMs = 715_000L
+                    ),
+                    onSelectPeople = {}, onTriggerSos = {}, onCall112 = {}, onCancelSos = {}, onMarkSafe = {},
+                    nowMonotonicMs = 720_000L,
+                    initialPendingStopDialog = true
+                )
+            }
+        }
+        saveScreenshot("n_cancel_confirm_dialog.png")
+    }
 }
