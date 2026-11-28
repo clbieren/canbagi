@@ -68,6 +68,14 @@ fun VictimSosSection(
                     text = "Durum: ${state.sosState.name} — ${state.statusNote}",
                     fontSize = 15.sp
                 )
+                if (state.locationStatusNote.isNotBlank()) {
+                    Text(
+                        text = state.locationStatusNote,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = if (!state.hasLocation || state.isLocationStale) Color(0xFFB71C1C) else Color(0xFF1B5E20)
+                    )
+                }
             }
         }
 

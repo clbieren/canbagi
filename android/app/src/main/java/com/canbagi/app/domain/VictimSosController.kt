@@ -19,7 +19,10 @@ data class VictimSosUiState(
     val protectionModeActive: Boolean = false,
     val advertisingMode: AdvertisingTransportMode = AdvertisingTransportMode.LEGACY_1M_ONLY,
     val dialerOpenedCount: Int = 0,
-    val statusNote: String = "Hazır"
+    val statusNote: String = "Hazır",
+    val hasLocation: Boolean = false,
+    val isLocationStale: Boolean = false,
+    val locationStatusNote: String = ""
 )
 
 /**
@@ -84,7 +87,17 @@ class VictimSosController(
             )
             return uiState
         }
-        val loc = locationSource.lastKnownLocation()
+        val rawLoc = locationSource.lastKnownLocation()
+        // Faz 9.1 G4: (0.0, 0.0) Null Island asla geçerli konum olarak gönderilmez; konumsuz SOS YAYINLANIR.
+        val loc = if (rawLoc != null && (rawLoc.point.latitude == 0.0 && rawLoc.point.longitude == 0.0)) null else rawLoc
+        val fixAgeSec = loc?.fixAgeSeconds
+        val staleLocation = loc != null && fixAgeSec != null && fixAgeSec > STALE_LOCATION_THRESHOLD_SEC
+        val locNote = when {
+            loc == null -> "Konum alınamadı — SOS konumsuz yayınlanıyor."
+            staleLocation -> "Eski konum (${fixAgeSec!! / 60} dk önce) — güncel konum alınamadı."
+            else -> "Konum eklendi (±${loc.accuracyMeters ?: "?"} m)."
+        }
+
         val msgId = ByteArray(16).also { random.nextBytes(it) }
         val emission = lifecycle.startSos(
             messageId = msgId,
@@ -125,9 +138,17 @@ class VictimSosController(
             sosState = emission.state,
             protectionModeActive = advStarted,
             advertisingMode = mode,
-            statusNote = if (advStarted) "BLE SOS yayını aktif (TEST)" else "BLE yayını başlatılamadı"
+            statusNote = if (advStarted) "BLE SOS yayını aktif (TEST)" else "BLE yayını başlatılamadı",
+            hasLocation = loc != null,
+            isLocationStale = staleLocation,
+            locationStatusNote = locNote
         )
         return uiState
+    }
+
+    companion object {
+        /** 5 dakikadan eski konum taze sayılmaz ve kullanıcıya açıkça işaretlenir (Faz 9.1 G4). */
+        const val STALE_LOCATION_THRESHOLD_SEC: Int = 300
     }
 
     /**
