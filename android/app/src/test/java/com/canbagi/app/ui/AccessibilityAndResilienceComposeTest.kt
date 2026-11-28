@@ -130,7 +130,7 @@ class AccessibilityAndResilienceComposeTest {
 
         assertTrue("TalkBack odak sırası yukarıdan aşağıya olmalı: durum < SOS < iptal < 112",
             statusTop < sosTop && sosTop < cancelTop && cancelTop < dialTop)
-        composeRule.onNodeWithText("BLE Koruma Modu: AKTİF (TEST)").assertExists()
+        composeRule.onNodeWithText("Yardım çağrınız yayınlanıyor").assertExists()
     }
 
     @Test

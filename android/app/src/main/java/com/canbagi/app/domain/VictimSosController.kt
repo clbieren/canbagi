@@ -140,7 +140,7 @@ class VictimSosController(
             sosState = emission.state,
             protectionModeActive = advStarted,
             advertisingMode = AdvertisingStrategySelector.select(hardwareProfile),
-            statusNote = if (advStarted) "BLE SOS yayını aktif (TEST)" else "BLE yayını başlatılamadı",
+            statusNote = if (advStarted) "Yardım çağrınız yayınlanıyor" else "Yayın başlatılamadı; Bluetooth'u kontrol edin",
             hasLocation = loc != null,
             isLocationStale = staleLocation,
             isLocationFetching = needsFreshFix,

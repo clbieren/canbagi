@@ -3,9 +3,14 @@ package com.canbagi.app.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -14,6 +19,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -23,6 +32,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.canbagi.app.BuildConfig
 import com.canbagi.app.R
 import com.canbagi.app.domain.SessionSummary
 import com.canbagi.app.domain.VictimSosUiState
@@ -68,8 +78,46 @@ object CanBagiPalette {
     fun warningCardFg(dark: Boolean): Color = if (dark) Color(0xFFFFE0B2) else Color(0xFF4E2600)
 }
 
+@Composable
+fun sosStateLabel(state: SosState): String = when (state) {
+    SosState.IDLE -> stringResource(R.string.sos_state_idle)
+    SosState.ACTIVE -> stringResource(R.string.sos_state_active)
+    SosState.PENDING_SEND -> stringResource(R.string.sos_state_pending_send)
+    SosState.CANCELLED -> stringResource(R.string.sos_state_cancelled)
+    SosState.CLOSED -> stringResource(R.string.sos_state_closed)
+}
+
 /**
- * Faz 2 B4 / Faz 9.1 G7 — Afetzede Ekranı (açık + koyu tema WCAG AA kontrast, %200 yazı boyutu, TalkBack).
+ * Faz 9.2 Görev 3(c) — Her zaman görünür konum durum satırı (simge + Türkçe metin).
+ */
+fun formatLocationStatusLine(state: VictimSosUiState): String {
+    if (state.isLocationFetching && !state.hasLocation) return "… Konum alınıyor…"
+    if (state.locationStatusNote.isNotBlank()) {
+        val icon = when {
+            state.isMockLocation || state.isLocationStale -> "⚠"
+            !state.hasLocation -> "!"
+            else -> "✓"
+        }
+        return "$icon ${state.locationStatusNote}"
+    }
+    if (!state.hasLocation) {
+        return "! Konum alınamadı, çağrı konumsuz yayınlanıyor"
+    }
+    val mins = (state.locationAgeSeconds ?: 0) / 60
+    val acc = state.locationAccuracyMeters
+    return when {
+        state.isLocationStale -> "⚠ Konum eski ($mins dk önce)"
+        acc != null && mins > 0 -> "✓ Konum: alındı, yaklaşık $acc m, $mins dk önce"
+        acc != null -> "✓ Konum: alındı, yaklaşık $acc m"
+        else -> "✓ Konum: alındı"
+    }
+}
+
+private enum class PendingStopAction { CANCEL, SAFE }
+
+/**
+ * Faz 2 B4 / Faz 9.1 G7 / Faz 9.2 G3 — Afetzede Ekranı (ham enum yok, jargonsuz Türkçe,
+ * tek onay penceresi, açık + koyu tema WCAG AA kontrast, %200 yazı boyutu, TalkBack).
  */
 @Composable
 fun VictimSosSection(
@@ -78,11 +126,50 @@ fun VictimSosSection(
     onTriggerSos: () -> Unit,
     onCall112: () -> Unit,
     onCancelSos: () -> Unit = {},
-    onMarkSafe: () -> Unit
+    onMarkSafe: () -> Unit,
+    nowMonotonicMs: Long = state.lastBroadcastMonotonicMs ?: state.sosStartedMonotonicMs ?: 0L,
+    initialPendingStopDialog: Boolean = false
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    var pendingStop by remember {
+        mutableStateOf<PendingStopAction?>(if (initialPendingStopDialog) PendingStopAction.CANCEL else null)
+    }
+
+    if (pendingStop != null) {
+        AlertDialog(
+            onDismissRequest = { pendingStop = null },
+            title = {
+                Text(
+                    text = stringResource(R.string.confirm_stop_title),
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Text(text = stringResource(R.string.confirm_stop_body))
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val act = pendingStop
+                        pendingStop = null
+                        if (act == PendingStopAction.CANCEL) onCancelSos() else onMarkSafe()
+                    },
+                    modifier = Modifier.semantics { contentDescription = "Yardım çağrısını durdurmayı onayla" }
+                ) { Text(stringResource(R.string.btn_confirm_stop)) }
+            },
+            dismissButton = {
+                OutlinedButton(
+                    onClick = { pendingStop = null },
+                    modifier = Modifier.semantics { contentDescription = "Durdurmaktan vazgeç" }
+                ) { Text(stringResource(R.string.btn_dismiss_stop)) }
+            }
+        )
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Koruma modu rozeti + pil
+        // Ana durum kartı (ham enum YOK, teknik jargon YOK)
         Card(
             colors = CardDefaults.cardColors(
                 containerColor = CanBagiPalette.statusCardBg(isDark, state.protectionModeActive)
@@ -92,35 +179,72 @@ fun VictimSosSection(
                 .semantics { contentDescription = "SOS ve koruma modu durum özeti" }
         ) {
             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = if (state.protectionModeActive) {
+                            stringResource(R.string.badge_protection_active)
+                        } else {
+                            stringResource(R.string.badge_protection_inactive)
+                        },
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = CanBagiPalette.statusCardTitle(isDark, state.protectionModeActive),
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (BuildConfig.DEBUG) {
+                        Text(
+                            text = stringResource(R.string.badge_test_mode_small),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = CanBagiPalette.warningCardFg(isDark)
+                        )
+                    }
+                }
+                if (state.protectionModeActive) {
+                    Text(
+                        text = stringResource(R.string.badge_protection_active_sub),
+                        fontSize = 14.sp,
+                        color = CanBagiPalette.statusCardBody(isDark)
+                    )
+                }
                 Text(
-                    text = if (state.protectionModeActive) {
-                        stringResource(R.string.badge_protection_active)
-                    } else {
-                        stringResource(R.string.badge_protection_inactive)
-                    },
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = CanBagiPalette.statusCardTitle(isDark, state.protectionModeActive)
+                    text = sosStateLabel(state.sosState),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = CanBagiPalette.statusCardBody(isDark)
                 )
+                // Konum durum satırı HER ZAMAN görünür (renk + metin + simge)
+                Text(
+                    text = formatLocationStatusLine(state),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = CanBagiPalette.locationAlertText(
+                        isDark,
+                        isWarning = !state.hasLocation || state.isLocationStale || state.isMockLocation
+                    ),
+                    modifier = Modifier.semantics { contentDescription = "Konum durumu" }
+                )
+                // Ek satırlar: Çağrı başlayalı, Son yayın, Pil
+                if (state.protectionModeActive && state.sosStartedMonotonicMs != null) {
+                    val elapsedMin = ((nowMonotonicMs - state.sosStartedMonotonicMs).coerceAtLeast(0L) / 60_000L).toInt()
+                    val lastBroadcastSec = state.lastBroadcastMonotonicMs?.let {
+                        ((nowMonotonicMs - it).coerceAtLeast(0L) / 1_000L).toInt()
+                    } ?: 0
+                    Text(
+                        text = "${stringResource(R.string.label_sos_elapsed, elapsedMin)} · ${stringResource(R.string.label_last_broadcast, lastBroadcastSec)}",
+                        fontSize = 14.sp,
+                        color = CanBagiPalette.statusCardBody(isDark)
+                    )
+                }
                 Text(
                     text = stringResource(R.string.label_battery_level, state.batteryPercent),
-                    fontSize = 16.sp,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.Medium,
                     color = CanBagiPalette.statusCardBody(isDark)
                 )
-                Text(
-                    text = "Durum: ${state.sosState.name} — ${state.statusNote}",
-                    fontSize = 15.sp,
-                    color = CanBagiPalette.statusCardBody(isDark)
-                )
-                if (state.locationStatusNote.isNotBlank()) {
-                    Text(
-                        text = state.locationStatusNote,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = CanBagiPalette.locationAlertText(isDark, !state.hasLocation || state.isLocationStale)
-                    )
-                }
             }
         }
 
@@ -171,12 +295,14 @@ fun VictimSosSection(
         }
 
         if (state.sosState == SosState.ACTIVE || state.sosState == SosState.PENDING_SEND) {
+            // Yanlışlıkla dokunmaya karşı SOS düğmesinden görsel ayrım
+            Spacer(modifier = Modifier.height(16.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OutlinedButton(
-                    onClick = onCancelSos,
+                    onClick = { pendingStop = PendingStopAction.CANCEL },
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 52.dp)
@@ -185,7 +311,7 @@ fun VictimSosSection(
                     Text(text = stringResource(R.string.btn_cancel_sos), fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 }
                 OutlinedButton(
-                    onClick = onMarkSafe,
+                    onClick = { pendingStop = PendingStopAction.SAFE },
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 52.dp)
@@ -274,7 +400,7 @@ fun VolunteerNearbySection(
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = "Kısa ID: ${rec.kisaIdHex} | seq=${rec.seq} | gözlem=${rec.sightingCount}",
+                            text = "Çağrı #${rec.kisaIdHex.take(6)} · Güncelleme ${rec.seq} · ${rec.sightingCount} gözlem",
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold
                         )

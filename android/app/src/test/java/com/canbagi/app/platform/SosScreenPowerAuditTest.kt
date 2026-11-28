@@ -38,6 +38,6 @@ class SosScreenPowerAuditTest {
     fun g5_powerSavingTipAdvisesTurningScreenOff() {
         val ctx = RuntimeEnvironment.getApplication()
         val tip = ctx.getString(R.string.power_saving_tip)
-        assertTrue("Güç tasarrufu metni ekranı kapatmayı önermeli", tip.contains("Ekranı kapatın"))
+        assertTrue("Güç tasarrufu metni ekranı kapatmayı önermeli", tip.contains("ekranı kapatın", ignoreCase = true))
     }
 }

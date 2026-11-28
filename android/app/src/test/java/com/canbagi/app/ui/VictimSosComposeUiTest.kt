@@ -1,13 +1,18 @@
 package com.canbagi.app.ui
 
 import android.content.Intent
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.canbagi.app.domain.AdvertisingTransportMode
 import com.canbagi.app.domain.BleAdvertiser
 import com.canbagi.app.domain.BleHardwareProfile
@@ -133,19 +138,21 @@ class VictimSosComposeUiTest {
 
         composeRule.setContent {
             var uiState by remember { mutableStateOf(controller.uiState) }
-            VictimSosSection(
-                state = uiState,
-                onSelectPeople = { uiState = controller.selectPeopleCount(it) },
-                onTriggerSos = { uiState = controller.triggerSos() },
-                onCall112 = { uiState = controller.open112Dialer() },
-                onCancelSos = { uiState = controller.cancelSosAndStop() },
-                onMarkSafe = { uiState = controller.markSafeAndStop() }
-            )
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                VictimSosSection(
+                    state = uiState,
+                    onSelectPeople = { uiState = controller.selectPeopleCount(it) },
+                    onTriggerSos = { uiState = controller.triggerSos() },
+                    onCall112 = { uiState = controller.open112Dialer() },
+                    onCancelSos = { uiState = controller.cancelSosAndStop() },
+                    onMarkSafe = { uiState = controller.markSafeAndStop() }
+                )
+            }
         }
 
         // (a) SOS butonuna bas -> fake BleAdvertiser başlatılır
         assertFalse(advertiser.isAdvertising())
-        composeRule.onNodeWithContentDescription("Enkazdayım yardım çağrısı oluştur").performClick()
+        composeRule.onNodeWithContentDescription("Enkazdayım yardım çağrısı oluştur").performScrollTo().performClick()
         composeRule.waitForIdle()
 
         assertTrue("SOS butonuna basınca BleAdvertiser başlamalı", advertiser.isAdvertising())
@@ -154,7 +161,7 @@ class VictimSosComposeUiTest {
         assertEquals(SosState.ACTIVE, controller.uiState.sosState)
 
         // (b) 112 butonuna bas -> ACTION_DIAL intent oluşur, ACTION_CALL oluşmaz ve BLE yayını DURMAZ
-        composeRule.onNodeWithContentDescription("112 acil arama ekranını aç").performClick()
+        composeRule.onNodeWithContentDescription("112 acil arama ekranını aç").performScrollTo().performClick()
         composeRule.waitForIdle()
 
         val startedIntent = shadowOf(app).nextStartedActivity
@@ -176,20 +183,24 @@ class VictimSosComposeUiTest {
 
         composeRule.setContent {
             var uiState by remember { mutableStateOf(controller.uiState) }
-            VictimSosSection(
-                state = uiState,
-                onSelectPeople = { uiState = controller.selectPeopleCount(it) },
-                onTriggerSos = { uiState = controller.triggerSos() },
-                onCall112 = { uiState = controller.open112Dialer() },
-                onCancelSos = { uiState = controller.cancelSosAndStop() },
-                onMarkSafe = { uiState = controller.markSafeAndStop() }
-            )
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                VictimSosSection(
+                    state = uiState,
+                    onSelectPeople = { uiState = controller.selectPeopleCount(it) },
+                    onTriggerSos = { uiState = controller.triggerSos() },
+                    onCall112 = { uiState = controller.open112Dialer() },
+                    onCancelSos = { uiState = controller.cancelSosAndStop() },
+                    onMarkSafe = { uiState = controller.markSafeAndStop() }
+                )
+            }
         }
 
-        // 1) SOS başlat -> İptal Et butonuna bas -> imzalı tombstone + seq=1 + CANCELLED
-        composeRule.onNodeWithContentDescription("Enkazdayım yardım çağrısı oluştur").performClick()
+        // 1) SOS başlat -> İptal Et butonuna bas -> onay penceresinde Onayla -> imzalı tombstone + seq=1 + CANCELLED
+        composeRule.onNodeWithContentDescription("Enkazdayım yardım çağrısı oluştur").performScrollTo().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithContentDescription("SOS çağrısını iptal et").performClick()
+        composeRule.onNodeWithContentDescription("SOS çağrısını iptal et").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Yardım çağrısını durdurmayı onayla").performClick()
         composeRule.waitForIdle()
 
         assertEquals(SosState.CANCELLED, controller.uiState.sosState)
@@ -200,10 +211,12 @@ class VictimSosComposeUiTest {
         assertTrue("İptal tombstone notu TOMBSTONE/CANCEL içermeli", cancelPacket.note.contains("TOMBSTONE:CANCELLED"))
         assertEquals(1, cancelPacket.seq)
 
-        // 2) Yeniden SOS başlat -> Güvendeyim butonuna bas -> imzalı tombstone + seq=1 + CLOSED
-        composeRule.onNodeWithContentDescription("Enkazdayım yardım çağrısı oluştur").performClick()
+        // 2) Yeniden SOS başlat -> Güvendeyim butonuna bas -> onay penceresinde Onayla -> imzalı tombstone + seq=1 + CLOSED
+        composeRule.onNodeWithContentDescription("Enkazdayım yardım çağrısı oluştur").performScrollTo().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithContentDescription("Güvendeyim yayını kapat").performClick()
+        composeRule.onNodeWithContentDescription("Güvendeyim yayını kapat").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Yardım çağrısını durdurmayı onayla").performClick()
         composeRule.waitForIdle()
 
         assertEquals(SosState.CLOSED, controller.uiState.sosState)
