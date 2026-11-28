@@ -239,3 +239,13 @@ Saat damgasız sıra numarasıyla her küçük adımın sonucu, karşılaşılan
 - **E1, E2, E4, E5, E6, E7:** Harita 60vh/min 480px yapıldı, radyo bindirmesi `<details>` alternatif listeye taşındı, karo hatası uyarısı ve ölçek çubuğu + doğruluk dairesi göstergesi eklendi; `preserveDrawingBuffer: true` + SwiftShader WebGL ile `bluePixels=1238` piksel doğrulaması ve `02-map-closeup-light.png` görsel incelemesi geçti; pil tutarsızlığı en düşük bilinen üye piline bağlandı; 8 temiz 1440x900 ekran görüntüsü üretildi.
 - **A1–A6:** `:server` 37/37 test (Docker Testcontainers PostGIS 4/4 dahil), gerçek anlamsal mutasyonlar (`S1`, `S17`, `S20..S25`, `S27`, `S28`), `/panel` 7/7 Vitest + axe 0 ihlal + `P5..P10` 6/6 mutasyon, 7/7 izole Playwright E2E, `ADR-015` (ertelendi) + `ADR-016` (KVKK saklama süresi — hukuki görüş bekliyor), `Main.kt` Seçenek A otomatik Postgres/PostGIS bağlantısı ve `RetentionJob` tamamlandı.
 - **Öz-Denetim:** Kapsam dışı öğeye dokunulmadı; yasak terim/izin yok; otomatik önceliklendirme/ekip yönlendirme yok; gerçek kişi verisi yok.
+
+
+---
+
+## Faz 5–7 Bölüm B (B1, B2, B3) + `FINAL_REPORT_5.md`
+
+- **B1.0 + B1.1 (`0054ca9`):** `docs/SYNC_V1.md`, `:core` `SyncCodec`/`SyncEngine` (JaCoCo dal `%87.0`, satır `%99.0`), `docs/golden/sync_vectors.json`, bağımsız `tools/verify_py/verify_sync.py` (`5/5`, 0 fark), 8/8 mutasyon (`SYNC_M1..SYNC_M8`) yakalandı.
+- **B1.2 (`f30cc4e`):** `:sim` (`tools/sim`) ayrık-zaman benzetimcisi, 30 tohum (Ort ± %95 CI), 15 `(p, r)` analitik Poisson doğrulaması (`< %5` bağıl hata), ACK açık/kapalı (~5.9x aktarım tasarrufu), 10.000 sahte flood (`9.840` ret), `docs/sim/sim_results.csv` ve `docs/sim/SIM_REPORT.md` üretildi.
+- **B2 + B3 (`bdbe435`):** `AutoTriggerMachine` (42 sentetik iz, `trigger=auto`, 30–60 sn iptal edilebilir geri sayım) + `SensorBatchingAdapter` (`CİHAZ TESTİ BEKLİYOR`), `SearchEngine` (medyan+EMA, histerezis, ızgara ısı haritası; ASLA mesafe/koordinat üretmez), `docs/COMMAND_V1.md` + `CommandPacketCodec` + `OfflineCommandVerifier` + `verify_command.py` (`5/5`, 0 fark) + 4/4 mutasyon (`CMD_M1..CMD_M4`) + sunucu `GET /v1/responder/cert` (operator/admin + `audit_log`) + `GattCommandExecutor` (`CİHAZ TESTİ BEKLİYOR`).
+- **Kapanış:** Tüm Gradle modülleri (`:protocol`, `:core`, `:server`, `:sim`, `:app:lintStandardDebug`, `:app:verifyNoTestCryptoInRelease`) ve `/panel` (`build` + `vitest`) yeşil; `docs/FINAL_REPORT_5.md` yazıldı.
