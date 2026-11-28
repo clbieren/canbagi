@@ -8,9 +8,12 @@ import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
+import androidx.core.content.FileProvider
+import java.io.File
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -51,6 +54,8 @@ import com.canbagi.app.domain.AdvertisingStrategyLabel
 import com.canbagi.app.domain.PrerequisiteAction
 import com.canbagi.app.domain.PrerequisiteChecker
 import com.canbagi.app.domain.ProtectionWatchdog
+import com.canbagi.app.domain.SessionEventType
+import com.canbagi.app.domain.SessionRecorder
 import com.canbagi.app.domain.SharedPrefsConsentStore
 import com.canbagi.app.domain.VerifiedOutboxSyncer
 import com.canbagi.app.domain.VolunteerCapturePipeline
@@ -162,6 +167,13 @@ private fun CanBagiSpikeScreen() {
     var lastUploadLabel by remember { mutableStateOf("son yükleme: henüz yok") }
     var demoErrorNote by remember { mutableStateOf<String?>(null) }
     val localStore = remember { AppLocalStoreProvider.get(context.applicationContext) }
+    val sessionRecorder = remember {
+        SessionRecorder(
+            logFile = File(context.applicationContext.cacheDir, "session_reports/session_events.jsonl"),
+            enabled = BuildConfig.DEBUG
+        ).also { it.record(SystemClock.elapsedRealtime(), SessionEventType.APP_PROCESS_START) }
+    }
+    var sessionSummary by remember { mutableStateOf(sessionRecorder.computeSummary()) }
     var outboxPendingCount by remember {
         mutableStateOf(localStore.allRecords().count { !it.uploadedToServer && !localStore.isAcked(it.key) })
     }
@@ -272,10 +284,14 @@ private fun CanBagiSpikeScreen() {
             nearbyRecords = localStore.allRecords()
             outboxPendingCount = summary.first.pendingRemaining
             if (summary.first.uploadedCount > 0) {
+                sessionRecorder.record(SystemClock.elapsedRealtime(), SessionEventType.UPLOAD_RESULT, "ok" to true, "count" to summary.first.uploadedCount)
+                sessionSummary = sessionRecorder.computeSummary()
                 serverStatusLabel = "sunucu: ulaşılıyor"
                 lastUploadLabel = "son yükleme: az önce (${summary.first.uploadedCount} kayıt)"
                 demoErrorNote = null
             } else if (summary.second != null) {
+                sessionRecorder.record(SystemClock.elapsedRealtime(), SessionEventType.UPLOAD_RESULT, "ok" to false)
+                sessionSummary = sessionRecorder.computeSummary()
                 demoErrorNote = summary.second
             }
         }
@@ -539,20 +555,27 @@ private fun CanBagiSpikeScreen() {
                 }
             }
 
-            // Sekme seçici: Afetzede / Gönüllü / Faz 0 Spike
+            // Sekme seçici: Afetzede / Gönüllü / Rapor / Spike
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 listOf(
                     0 to stringResource(R.string.tab_victim),
                     1 to stringResource(R.string.tab_volunteer),
+                    3 to "Rapor",
                     2 to stringResource(R.string.tab_spike)
                 ).forEach { (idx, label) ->
                     if (selectedTab == idx) {
-                        Button(onClick = { selectedTab = idx }, modifier = Modifier.weight(1f)) { Text(label) }
+                        Button(onClick = {
+                            selectedTab = idx
+                            if (idx == 3) sessionSummary = sessionRecorder.computeSummary()
+                        }, modifier = Modifier.weight(1f)) { Text(label, maxLines = 1) }
                     } else {
-                        OutlinedButton(onClick = { selectedTab = idx }, modifier = Modifier.weight(1f)) { Text(label) }
+                        OutlinedButton(onClick = {
+                            selectedTab = idx
+                            if (idx == 3) sessionSummary = sessionRecorder.computeSummary()
+                        }, modifier = Modifier.weight(1f)) { Text(label, maxLines = 1) }
                     }
                 }
             }
@@ -574,16 +597,25 @@ private fun CanBagiSpikeScreen() {
                             ProtectionModeService.start(context)
                         }
                         victimUiState = victimController.triggerSos()
+                        if (victimUiState.protectionModeActive) {
+                            sessionRecorder.record(
+                                SystemClock.elapsedRealtime(),
+                                SessionEventType.ADV_START,
+                                "mode" to victimUiState.advertisingMode.name
+                            )
+                        }
                     },
                     onCall112 = { victimUiState = victimController.open112Dialer() },
                     onCancelSos = {
                         victimUiState = victimController.cancelSosAndStop()
+                        sessionRecorder.record(SystemClock.elapsedRealtime(), SessionEventType.ADV_STOP, "reason" to "cancel")
                         ProtectionDesiredStore.setDesired(context, false)
                         protectionDesired = false
                         ProtectionModeService.stop(context)
                     },
                     onMarkSafe = {
                         victimUiState = victimController.markSafeAndStop()
+                        sessionRecorder.record(SystemClock.elapsedRealtime(), SessionEventType.ADV_STOP, "reason" to "safe")
                         ProtectionDesiredStore.setDesired(context, false)
                         protectionDesired = false
                         ProtectionModeService.stop(context)
@@ -595,9 +627,19 @@ private fun CanBagiSpikeScreen() {
                         if (volunteerScanActive) {
                             bleScanner.stopScanning()
                             volunteerScanActive = false
+                            sessionRecorder.record(SystemClock.elapsedRealtime(), SessionEventType.SCAN_STOP)
                         } else {
                             volunteerScanActive = bleScanner.startScanning(dutyCyclePercent = 25) { frame ->
+                                sessionRecorder.record(
+                                    SystemClock.elapsedRealtime(),
+                                    SessionEventType.BEACON_CAPTURED,
+                                    "rssi" to frame.rssiDbm,
+                                    "phy" to frame.phy.name
+                                )
                                 volunteerPipeline.onBleFrame(frame)
+                            }
+                            if (volunteerScanActive) {
+                                sessionRecorder.record(SystemClock.elapsedRealtime(), SessionEventType.SCAN_START)
                             }
                         }
                     },
@@ -606,6 +648,58 @@ private fun CanBagiSpikeScreen() {
                     Text(if (volunteerScanActive) "Gönüllü BLE Taramasını Durdur" else "Gönüllü BLE Taramasını Başlat")
                 }
                 VolunteerNearbySection(records = nearbyRecords)
+            } else if (selectedTab == 3) {
+                // Faz 9 C3 — Seans Raporu ve Tek Dokunuşla Paylaşım (.txt, adb gerektirmez)
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Seans Raporu (Tanılama — Koordinatsız)",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Cihaz: ${capabilities.manufacturer} ${capabilities.model} (API ${capabilities.apiLevel}) · " +
+                                "ExtAdv=${nullableBoolLabel(capabilities.isLeExtendedAdvertisingSupported)} · " +
+                                "CodedPHY=${nullableBoolLabel(capabilities.isLeCodedPhySupported)}",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Text(
+                            text = sessionSummary.formatText(),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = { sessionSummary = sessionRecorder.computeSummary() },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Özeti Yenile") }
+                            Button(
+                                onClick = {
+                                    runCatching {
+                                        val reportFile = File(context.cacheDir, "session_reports/canbagi_seans_raporu.txt")
+                                        val deviceBlock = BleCapabilityFormatter.toMatrixCsvRow(capabilities) + "\n" +
+                                            BleCapabilityFormatter.toJson(capabilities)
+                                        sessionRecorder.exportReportTxt(reportFile, deviceBlock)
+                                        val uri = FileProvider.getUriForFile(
+                                            context,
+                                            "${context.packageName}.fileprovider",
+                                            reportFile
+                                        )
+                                        val share = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_SUBJECT, "CanBağı Seans Raporu")
+                                            putExtra(Intent.EXTRA_STREAM, uri)
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        context.startActivity(Intent.createChooser(share, "Seans Raporunu Paylaş"))
+                                    }.onFailure {
+                                        Toast.makeText(context, "Paylaşım hatası: ${it.message}", Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Raporu Paylaş (.txt)") }
+                        }
+                    }
+                }
             } else {
             // Modül 1
             CapabilityCard(

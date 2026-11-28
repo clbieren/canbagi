@@ -8,7 +8,7 @@ import java.util.UUID
  * Geçici test Company ID ve servis UUID değerleri BuildConfig'ten okunur (ADR-007).
  */
 object SpikeConfig {
-    const val LOG_TAG: String = "CANBAGI_SPIKE"
+    const val LOG_TAG: String = "CANBAGI"
     const val TEST_COMPANY_ID: Int = BuildConfig.TEST_COMPANY_ID
     val TEST_SERVICE_UUID: UUID = UUID.fromString(BuildConfig.TEST_SERVICE_UUID)
     // Modül 6 GATT tam paket okuma test karakteristiği (TEST_SERVICE_UUID türevi)

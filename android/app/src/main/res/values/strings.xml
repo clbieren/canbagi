@@ -16,7 +16,7 @@
     <string name="status_bt_missing">Bu cihazda Bluetooth adaptörü bulunamadı.</string>
     <string name="msg_copied_csv">CSV satırı panoya kopyalandı.</string>
     <string name="msg_copied_json">JSON çıktısı panoya kopyalandı.</string>
-    <string name="msg_logged">Yetenek raporu Logcat\'e yazıldı (Tag: CANBAGI_SPIKE).</string>
+    <string name="msg_logged">Yetenek raporu Logcat\'e yazıldı (Tag: CANBAGI).</string>
 
     <!-- Faz 2 B4: Afetzede ve Gönüllü Arayüz Metinleri -->
     <string name="tab_victim">Afetzede</string>
