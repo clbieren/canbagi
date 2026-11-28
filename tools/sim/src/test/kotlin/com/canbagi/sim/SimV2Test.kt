@@ -109,4 +109,14 @@ class SimV2Test {
         val res = SimulatorV2(cfg).run(17L)
         assertEquals("maxRecordsPerContact=0 iken cihazlar arasi aktarim 0 olmali", 0, res.totalPeerTransfers)
     }
+
+    @Test
+    fun b1_quantileMath_medianNeverExceedsP90ForAnySampleSize() {
+        for (n in 1..25) {
+            val samples = (1..n).map { it * 0.5 }
+            val p50 = QuantileMath.quantile(samples, 0.50)
+            val p90 = QuantileMath.quantile(samples, 0.90)
+            assertTrue("n=$n icin medyan ($p50) <= P90 ($p90) olmali", p50 <= p90 + 1e-9)
+        }
+    }
 }

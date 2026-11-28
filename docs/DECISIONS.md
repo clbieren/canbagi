@@ -99,3 +99,17 @@ Her önemli teknik karar burada kısa ADR formatında belgelenir.
   - Kapanmış olay ve ilişkili mesaj/gözlem kayıtlarının kalıcı silinmesi: varsayılan **180 gün** (*"başlangıç hipotezi"*, onaylı hukuki süre DEĞİLDİR).
   - `audit_log` tablosu yasal denetim gereği silme kapsamı **DIŞINDADIR** (append-only) ve içinde ham koordinat/kişisel veri tutulmaz.
 - **Gerekçe:** KVKK kapsamında saklama/anonimleştirme/imha mekanizmasının teknik olarak idempotent biçimde hazır olması, kesin gün sayılarının ise kurum hukuk birimi onayından sonra yalnızca yapılandırmadan güncellenmesi.
+
+
+---
+
+## ADR-010 Durum Güncellemesi (Faz 8 A1)
+- **Durum:** **Uygulandı** (`AndroidKeystoreHmacStore` + `DeviceRegistrationClient`). Sunucudan dönen 32 B `k_cihaz`, `KeyProtection.Builder(PURPOSE_SIGN).setDigests(DIGEST_SHA256)` ile Android Keystore'a içe aktarılır ve içe aktarım sonrası ham dizi sıfırlanır (dışa aktarılamaz).
+
+---
+
+## ADR-017: İstemci Cihaz Kayıt Akışı ve Kayıtsız Mod (TLV 0x05)
+- **Tarih:** 2026-11-28
+- **Durum:** Kabul edildi (Faz 8 A1/A6)
+- **Karar:** Uygulama ilk açılışta (sunucu URL'si tanımlıysa) Keystore P-256 açık anahtarının 33 B sıkıştırılmış biçimini `POST /v1/devices/register` ile kaydeder, dönen `device_id_hex` değerini yerel anahtarla doğrular ve 32 B `k_cihaz`'ı Android Keystore'a HMAC-SHA256 anahtarı olarak içe aktarır. Sunucuya ulaşılamazsa veya kayıt 429/hata ile başarısız olursa uygulama **kayıtsız modda** çalışmaya devam eder: SOS tam paketinde `TLV 0x05` (33 B sıkıştırılmış açık anahtar) taşınır ve sunucu bu kaydı `"kayıtsız/düşük güven"` olarak işaretler.
+- **Gerekçe:** Afet anında önceden kayıt olamamış bir kullanıcının yardım çağrısı yapması engellenmemeli; ancak sahte kimlik taşkınlarına karşı kayıtsız cihazın güven seviyesi kayıtlı cihazın altında tutulmalıdır.

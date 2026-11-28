@@ -117,10 +117,12 @@ export function IncidentMap({ incidents, selectedId, onSelect }: IncidentMapProp
         map.on('click', 'incident-circles-fill', handlePick);
         map.on('click', 'incident-points-marker', handlePick);
 
-        // Test yardımcısı (yalnızca zoom testi için; koordinat/token içermez)
-        (window as unknown as { __canbagiSetZoom?: (z: number) => void }).__canbagiSetZoom = (z: number) => {
-          map.jumpTo({ zoom: z });
-        };
+        // Faz 8 B5: Test zoom yardımcısı YALNIZCA geliştirme (DEV) ortamında tanımlanır; üretim derlemesinde bulunmaz.
+        if (import.meta.env.DEV) {
+          (window as unknown as { __canbagiSetZoom?: (z: number) => void }).__canbagiSetZoom = (z: number) => {
+            map.jumpTo({ zoom: z });
+          };
+        }
       });
 
       map.on('error', () => {
@@ -132,7 +134,9 @@ export function IncidentMap({ incidents, selectedId, onSelect }: IncidentMapProp
       return () => {
         window.cancelAnimationFrame(rafId);
         ro?.disconnect();
-        delete (window as unknown as { __canbagiSetZoom?: (z: number) => void }).__canbagiSetZoom;
+        if (import.meta.env.DEV) {
+          delete (window as unknown as { __canbagiSetZoom?: (z: number) => void }).__canbagiSetZoom;
+        }
         map.remove();
         mapRef.current = null;
       };

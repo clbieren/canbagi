@@ -24,6 +24,7 @@ val ktorVersion = "2.3.12"
 
 dependencies {
     implementation(project(":protocol"))
+    testImplementation(project(":core"))
 
     implementation("io.ktor:ktor-server-core-jvm:$ktorVersion")
     implementation("io.ktor:ktor-server-netty-jvm:$ktorVersion")

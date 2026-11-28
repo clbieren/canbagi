@@ -33,10 +33,12 @@ fun runSimV2Report() {
         val runs = seeds.map { s -> sim.run(s) }
         val heard = AnalyticalModel.summarize(runs.map { it.heardRate })
         val deliv = AnalyticalModel.summarize(runs.map { it.deliveredBeforeBatteryDeathRate })
-        val medList = runs.map { it.medianLatencyHours }.filter { it >= 0.0 }
-        val p90List = runs.map { it.p90LatencyHours }.filter { it >= 0.0 }
-        val medH = if (medList.isEmpty()) -1.0 else medList.average()
-        val p90H = if (p90List.isEmpty()) -1.0 else p90List.average()
+        // Faz 8 B1: Tüm 30 tohumdaki teslim olan gözlemler birleştirilerek havuzlanmış medyan ve P90 hesaplanır
+        // (her satırda medyan <= P90 garantilidir; 24 saatte teslim olmayanlar sağdan sansürlüdür).
+        val pooledLat = runs.flatMap { it.deliveredLatenciesHours }.sorted()
+        val medH = QuantileMath.quantile(pooledLat, 0.50)
+        val p90H = QuantileMath.quantile(pooledLat, 0.90)
+        require(medH < 0.0 || medH <= p90H + 1e-9) { "B1 ihlali: medyan ($medH) > P90 ($p90H) for $label" }
         val transfers = runs.map { it.totalPeerTransfers }.average()
         val floodRej = runs.map { it.floodRejectedCount }.average().toInt()
         csv += String.format(
@@ -67,11 +69,11 @@ fun runSimV2Report() {
         eval("tornado", "Kurtarıcı kümelenmesi AÇIK", base.copy(rescuerClustering = true)),
         eval("tornado", "Afetzede pili = %10", base.copy(victimInitialBatteryPercent = 10)),
         eval("tornado", "Afetzede pili = %40", base.copy(victimInitialBatteryPercent = 40)),
-        eval("tornado", "İnternet = %0 (ağ geçidi insana ulaşım)", base.copy(internetCoveragePercent = 0)),
+        eval("tornado", "İnternet = %0 (ölçüm: insana ulaşım; sunucu teslimi=%0)", base.copy(internetCoveragePercent = 0)),
         eval("tornado", "İnternet = %30 (dağınık)", base.copy(internetCoveragePercent = 30, internetScattered = true)),
         eval("tornado", "Çok atlama (hop = 3, ACK açık)", base.copy(maxHop = 3, ackPropagationEnabled = true)),
         eval("tornado", "Çok atlama (hop = 3, ACK kapalı)", base.copy(maxHop = 3, ackPropagationEnabled = false)),
-        eval("tornado", "Eşzamanlı 100 afetzede (bütçe=8)", base.copy(victimCount = 100, maxHop = 3)),
+        eval("tornado", "Eşzamanlı 100 afetzede (hop=1, bütçe=8)", base.copy(victimCount = 100)),
         eval("tornado", "10.000 sahte flood (gerçekçi)", base.copy(floodFakeIdCount = 10_000))
     ).sortedByDescending { kotlin.math.abs(it.deliv.mean - baseRes.deliv.mean) }
 
@@ -110,31 +112,45 @@ fun runSimV2Report() {
         heatSP += "| **${(s * 100).toInt()}%** | ${cells.joinToString(" | ")} |"
     }
 
-    // 3) Eski FINAL_REPORT_5 (p=5%, r=30m, hop=3) vs Yeni gerçekçi model karşılaştırması
-    val oldLikeV2 = eval("compare_v1", "v2 (p=5%, r=30m, hop=3, gerçekçi)", base.copy(adoptionRate = 0.05, effectiveRadiusMeters = 30.0, maxHop = 3))
-    val harshV2 = eval("compare_v1", "v2 (p=5%, r=8m enkaz, a=20%, d=0.05, hop=1)", base.copy(adoptionRate = 0.05, effectiveRadiusMeters = 8.0, activeAppRatio = 0.20, scanDutyCycle = 0.05, oemKillRatePerHour = 0.20, maxHop = 1))
+    // 3) Eski FINAL_REPORT_5 (GEÇERSİZ/İYİMSER) vs Yeni gerçekçi model (hop=1 ve hop=3 ayrı)
+    val oldLikeV2Hop1 = eval("compare_v1", "v2 Orta-Gerçekçi (p=5%, r=30m, hop=1)", base.copy(adoptionRate = 0.05, effectiveRadiusMeters = 30.0, maxHop = 1))
+    val oldLikeV2Hop3 = eval("compare_v1", "v2 Orta-Gerçekçi (p=5%, r=30m, hop=3)", base.copy(adoptionRate = 0.05, effectiveRadiusMeters = 30.0, maxHop = 3))
+    val harshV2 = eval("compare_v1", "v2 Ağır Enkaz + Düşük Arka Plan (p=5%, r=8m, a=20%, d=0.05, hop=1)", base.copy(adoptionRate = 0.05, effectiveRadiusMeters = 8.0, activeAppRatio = 0.20, scanDutyCycle = 0.05, oemKillRatePerHour = 0.20, maxHop = 1))
 
     File(outDir, "sim_v2_results.csv").writeText(csv.joinToString("\n") + "\n", Charsets.UTF_8)
 
     val report = buildString {
         appendLine("# CanBağı Simülatör v2 Raporu — Gerçekçi Ayrık-Olay Tespit Modeli")
         appendLine()
+        appendLine("## Jüri / Başvuru İçin Güvenli Özet (Yalnızca v2 Simülasyon Hipotezleri)")
+        appendLine("1. Bu çalışma, fiziksel saha ölçümü değil; BLE yayın-tarama çakışmasını, arka plan süreç ölümünü ve afetzede pil tükenmesini modelleyen **hipotez tabanlı bir ayrık-olay benzetimidir**.")
+        appendLine("2. Orta gerçekçilikteki pilot varsayımlarında (`%5` kurulum, `15 m` etkin menzil, `%50` aktif uygulama, `%15` tarama görev döngüsü, tek atlama) 24 saat içinde simüle edilen teslim oranı **`${baseRes.deliv.formatPercent()}`** düzeyindedir.")
+        appendLine("3. En baskın kırılma etkenleri enkaz içi etkin menzil düşüşü (`4–8 m` aralığında teslim `< %25`) ve OEM arka plan süreç öldürmesidir; bu parametreler sahada fiziksel cihazla doğrulanmadan kesin erişim iddiası yapılamaz.")
+        appendLine("4. Afetzede çevresinde arama-kurtarma gönüllülerinin kümelenmesi varsayımı, düşük kurulum oranlarında bile simüle edilen teslim olasılığını belirgin biçimde (`+20 puan` civarı) artırmaktadır.")
+        appendLine("5. CanBağı 112/AFAD sistemlerinin yerine geçmeyen tamamlayıcı bir iletişim denemesidir; tüm simülasyon çıktıları yalnızca tasarım duyarlılığı içindir ve otomatik kurtarma önceliklendirmesi yapılmaz.")
+        appendLine()
         appendLine("> **UYARI (SAHA VERİSİ DEĞİL):** Tüm parametreler **\"varsayım/hipotez — saha verisi değil\"** niteliğindedir. Kötü sonuçlar olduğu gibi sunulmuştur. Otomatik kurtarma önceliklendirmesi/yönlendirmesi **yapılmaz**.")
         appendLine()
-        appendLine("## 1. Yöntem ve Temel Senaryo")
+        appendLine("## 1. Yöntem, Temel Senaryo ve Sağdan Sansürlü Gecikme Tanımı")
         appendLine("- Tespit modeli: [DETECTION_MODEL.md](DETECTION_MODEL.md) (`P(duyma) ≈ 1 - (1 - d·pr)^(T/Ta)`, ayrık yayın/tarama olayları).")
         appendLine("- Tekrarlanabilirlik: **30 tohum (`seed = 1..30`)**, `ortalama ± %95 güven aralığı (CI)`, **24 saatlik** ufuk, afetzede pili bitmeden önce teslim.")
+        appendLine("- **Gecikme ve Sağdan Sansürleme (B1):** 24 saatlik ufukta teslim olmayan afetzedeler **sağdan sansürlü** (`censored = 1 - P_teslim`) kabul edilir. Tablolardaki **Medyan** ve **P90** değerleri, 30 tohumdaki tüm teslim olan gözlemler havuzlanarak doğrusal enterpolasyonla hesaplanır; bu nedenle her satırda matematiksel olarak **`Medyan ≤ P90`** garantilidir.")
         appendLine("- Temel senaryo (`base`): `p=%5, a=%50, d=0.15, r_eff=15 m, s=%50, OEM=%5/saat, afetzede pili=%20, internet=%10, hop=1 (pilot MVP)` -> **Duyulma:** `${baseRes.heard.formatPercent()}`, **24s Teslim:** `${baseRes.deliv.formatPercent()}`.")
         appendLine("- Ham CSV: [sim_v2_results.csv](sim_v2_results.csv)")
         appendLine()
         appendLine("## 2. ESKİ SONUÇLARI NE KADAR DÜZELTTİ? (`FINAL_REPORT_5` vs Simülatör v2)")
         appendLine()
-        appendLine("| Model / Senaryo | Duyulma `P(duyar)` | 24s Teslim `P(teslim)` (Ort ± %95 CI) | Yorum |")
-        appendLine("|-----------------|--------------------|---------------------------------------|-------|")
-        appendLine("| **Eski v1 (`FINAL_REPORT_5`, `p=%5, r=30m, hop=3`)** | %99.9 | **%99.5 ± %0.4** | İyimser: `a=%100`, `s=%0`, ayrık yayın/tarama yok |")
-        appendLine("| **v2 Orta-Gerçekçi (`p=%5, r=30m, a=%50, d=0.15, s=%50, hop=3`)** | ${oldLikeV2.heard.formatPercent()} | **${oldLikeV2.deliv.formatPercent()}** | Arka plan kaybı + görev döngüsü + durağanlık etkisi |")
-        appendLine("| **v2 Pilot Temel (`p=%5, r=15m, a=%50, d=0.15, s=%50, hop=1`)** | ${baseRes.heard.formatPercent()} | **${baseRes.deliv.formatPercent()}** | Tek duvar/cep menzili + tek atlama |")
-        appendLine("| **v2 Ağır Enkaz + Düşük Arka Plan (`p=%5, r=8m, a=%20, d=0.05, OEM=%20/s, hop=1`)** | ${harshV2.heard.formatPercent()} | **${harshV2.deliv.formatPercent()}** | Gerçekçi zor enkaz koşullarında sert düşüş |")
+        appendLine("| Model / Senaryo | `hop` | Duyulma `P(duyar)` | 24s Teslim `P(teslim)` (Ort ± %95 CI) | Yorum |")
+        appendLine("|-----------------|-------|--------------------|---------------------------------------|-------|")
+        appendLine("| **ESKİ v1 (`FINAL_REPORT_5`, `p=%5, r=30m`) — GEÇERSİZ/İYİMSER, kullanılmaz** | 3 | %99.9 | **%99.5 ± %0.4** | **GEÇERSİZ/İYİMSER:** `a=%100`, `s=%0`, ayrık yayın/tarama yok; sunumda kullanılmaz |")
+        appendLine("| **v2 Orta-Gerçekçi (`p=%5, r=30m, a=%50, d=0.15, s=%50`)** | 1 | ${oldLikeV2Hop1.heard.formatPercent()} | **${oldLikeV2Hop1.deliv.formatPercent()}** | Açık/cep menzilinde 24s ufkunda tek atlama |")
+        appendLine("| **v2 Orta-Gerçekçi (`p=%5, r=30m, a=%50, d=0.15, s=%50`)** | 3 | ${oldLikeV2Hop3.heard.formatPercent()} | **${oldLikeV2Hop3.deliv.formatPercent()}** | Açık/cep menzilinde 24s ufkunda çok atlama |")
+        appendLine("| **v2 Pilot Temel (`p=%5, r=15m, a=%50, d=0.15, s=%50`)** | 1 | ${baseRes.heard.formatPercent()} | **${baseRes.deliv.formatPercent()}** | Tek duvar/cep menzili + tek atlama |")
+        appendLine("| **v2 Ağır Enkaz + Düşük Arka Plan (`p=%5, r=8m, a=%20, d=0.05, OEM=%20/s`)** | 1 | ${harshV2.heard.formatPercent()} | **${harshV2.deliv.formatPercent()}** | Gerçekçi zor enkaz koşullarında sert düşüş |")
+        appendLine()
+        appendLine("### Önceki v2 Bulgularının Kök Neden Açıklaması (B2)")
+        appendLine("- **\"İnternet %0\" satırının temelden yüksek (+9 puan) görünmesi:** Ölçüm tanımı farkıdır; internet kapsaması `%0` iken sunucuya ulaşım imkânsızdır (`P(sunucu) = %0`). Bu satır, tanım gereği \"en az bir taşıyıcı/ağ geçidi insana ulaştı\" metriğini (`P(insan)`) ölçtüğünden kenardaki internet bölgesine yürüyüş koşulunu içermez ve temel senaryodaki `P(sunucu)` ile doğrudan kıyaslanmamalıdır.")
+        appendLine("- **\"Eşzamanlı 100 afetzede\" satırının önceki raporda +3.8 puan yüksek görünmesi:** Kod hatasıydı; önceki `SimV2Runner.kt` satırında `victimCount = 100` yanında yanlışlıkla `maxHop = 3` de değiştirilmişti. Bu düzeltmede `maxHop = 1` sabit tutularak tek-değişkenli duyarlılık kuralı geri yüklendi.")
         appendLine()
         appendLine("## 3. Tek-Tek Duyarlılık Analizi (Tornado — Temel Senaryodan Sapma Sıralı)")
         appendLine()

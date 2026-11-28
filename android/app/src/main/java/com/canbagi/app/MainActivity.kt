@@ -26,16 +26,30 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import com.canbagi.app.domain.VerifiedOutboxSyncer
+import com.canbagi.app.platform.AndroidConnectivityMonitor
+import com.canbagi.app.platform.AndroidKeystoreHmacStore
+import com.canbagi.app.platform.DeviceRegistrationClient
+import com.canbagi.app.platform.HttpUploadApi
+import com.canbagi.app.platform.RegistrationResult
+import com.canbagi.app.platform.ServerSettingsStore
+import com.canbagi.core.InMemoryMessageStore
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -119,6 +133,109 @@ private fun CanBagiSpikeScreen() {
     var victimUiState by remember { mutableStateOf(victimController.uiState) }
     var nearbyRecords by remember { mutableStateOf<List<StoredMessageRecord>>(emptyList()) }
 
+    // Faz 8 A1/A2/A3/A5: Demo sunucu URL ayarı, cihaz kayıt durumu, outbox ve son yükleme bilgisi
+    val scope = rememberCoroutineScope()
+    var serverUrl by remember { mutableStateOf(ServerSettingsStore.getServerUrl(context)) }
+    var serverStatusLabel by remember { mutableStateOf(if (serverUrl.isBlank()) "sunucu: ayarlı değil" else "sunucu: bekleniyor") }
+    var deviceRegLabel by remember { mutableStateOf("cihaz: kayıtsız (yerel mod)") }
+    var lastUploadLabel by remember { mutableStateOf("son yükleme: henüz yok") }
+    var demoErrorNote by remember { mutableStateOf<String?>(null) }
+    val localStore = remember {
+        object : com.canbagi.app.domain.LocalStore {
+            private val delegate = InMemoryMessageStore()
+            private val acks = LinkedHashMap<String, Long>()
+            private val sightings = LinkedHashMap<String, ByteArray>()
+            override fun upsert(record: StoredMessageRecord, nowMs: Long) = delegate.upsert(record, nowMs)
+            override fun findByKey(key: String) = delegate.findByKey(key)
+            override fun allRecords() = delegate.allRecords()
+            override fun pruneExpired(nowMs: Long) = delegate.pruneExpired(nowMs)
+            override fun markUploaded(key: String) = delegate.markUploaded(key)
+            override fun count() = delegate.count()
+            override fun totalPayloadBytes() = delegate.totalPayloadBytes()
+            override fun saveSighting(sightingId: String, canonicalBytes: ByteArray, createdMs: Long) { sightings[sightingId] = canonicalBytes }
+            override fun pendingSightingIds(): List<String> = sightings.keys.filter { !acks.containsKey(it) }
+            override fun recordServerAck(itemKey: String, ackedAtMs: Long) { acks[itemKey] = ackedAtMs }
+            override fun isAcked(itemKey: String): Boolean = acks.containsKey(itemKey)
+        }
+    }
+    var outboxPendingCount by remember { mutableStateOf(0) }
+
+    fun triggerRegistration() {
+        val url = serverUrl.trim()
+        if (url.isBlank()) {
+            serverStatusLabel = "sunucu: ayarlı değil"
+            deviceRegLabel = "cihaz: kayıtsız (TLV 0x05 düşük güven)"
+            return
+        }
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    val client = DeviceRegistrationClient(
+                        baseUrl = url,
+                        allowInsecureHttpForTest = BuildConfig.DEBUG,
+                        requireKeystoreBacked = !BuildConfig.DEBUG
+                    )
+                    val signer = AppCryptoProvider.createSignerProvider(context.applicationContext).getSigner()
+                    val hmacStore = AndroidKeystoreHmacStore()
+                    client.register(signer, hmacStore)
+                }.getOrElse { RegistrationResult.NetworkError(it.message ?: "Bağlantı hatası") }
+            }
+            when (res) {
+                is RegistrationResult.Registered -> {
+                    serverStatusLabel = "sunucu: ulaşılıyor"
+                    deviceRegLabel = "cihaz: kayıtlı (${res.deviceIdHex.take(6)}…)"
+                    demoErrorNote = null
+                }
+                is RegistrationResult.RateLimited429 -> {
+                    serverStatusLabel = "sunucu: yoğun (429)"
+                    deviceRegLabel = "cihaz: kayıtsız (tekrar deneyin)"
+                    demoErrorNote = "Kayıt hız sınırına ulaşıldı; kısa süre sonra tekrar deneyin."
+                }
+                is RegistrationResult.NetworkError -> {
+                    serverStatusLabel = "sunucu: yok"
+                    deviceRegLabel = "cihaz: kayıtsız (TLV 0x05 yerel mod)"
+                    demoErrorNote = "Sunucuya ulaşılamadı; SOS kayıtsız modda çalışmaya devam eder."
+                }
+                is RegistrationResult.InvalidResponse -> {
+                    serverStatusLabel = "sunucu: geçersiz yanıt"
+                    deviceRegLabel = "cihaz: kayıtsız"
+                    demoErrorNote = res.detail
+                }
+            }
+        }
+    }
+
+    fun triggerOutboxSync() {
+        val url = serverUrl.trim()
+        if (url.isBlank()) return
+        scope.launch {
+            val summary = withContext(Dispatchers.IO) {
+                val api = HttpUploadApi(baseUrl = url, allowInsecureHttpForTest = BuildConfig.DEBUG)
+                val syncer = VerifiedOutboxSyncer(
+                    store = localStore,
+                    uploadApi = api,
+                    connectivity = AndroidConnectivityMonitor(context.applicationContext),
+                    clock = SystemClockImpl()
+                )
+                val s = syncer.syncOnce()
+                s to syncer.lastErrorNote
+            }
+            nearbyRecords = localStore.allRecords()
+            outboxPendingCount = summary.first.pendingRemaining
+            if (summary.first.uploadedCount > 0) {
+                serverStatusLabel = "sunucu: ulaşılıyor"
+                lastUploadLabel = "son yükleme: az önce (${summary.first.uploadedCount} kayıt)"
+                demoErrorNote = null
+            } else if (summary.second != null) {
+                demoErrorNote = summary.second
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (serverUrl.isNotBlank()) triggerRegistration()
+    }
+
     var legacyStatus by remember { mutableStateOf(LegacyBleStatus()) }
     var extendedStatus by remember { mutableStateOf(ExtendedBleStatus()) }
     var gattStatus by remember { mutableStateOf(GattSpikeStatus()) }
@@ -165,18 +282,62 @@ private fun CanBagiSpikeScreen() {
                 style = MaterialTheme.typography.bodyMedium
             )
 
-            // Güvenlik ve kapsam uyarısı
+            // Güvenlik ve kapsam uyarısı + Faz 8 A5 Demo Durum Satırı
             Card(
                 colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF3E0)),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(
-                    text = stringResource(R.string.safety_notice),
-                    modifier = Modifier.padding(12.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.Medium,
-                    color = Color(0xFF4E2600)
-                )
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = if (BuildConfig.DEBUG) "[TEST MODU — Gerçek 112/AFAD'a gönderim YAPMAZ] ${stringResource(R.string.safety_notice)}" else stringResource(R.string.safety_notice),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        color = Color(0xFF4E2600)
+                    )
+                    Text(
+                        text = "$serverStatusLabel · $deviceRegLabel",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF1B5E20)
+                    )
+                    Text(
+                        text = "Outbox bekleyen: $outboxPendingCount · $lastUploadLabel",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    if (demoErrorNote != null) {
+                        Text(
+                            text = demoErrorNote!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFFB71C1C)
+                        )
+                    }
+                    if (BuildConfig.DEBUG) {
+                        OutlinedTextField(
+                            value = serverUrl,
+                            onValueChange = { serverUrl = it },
+                            label = { Text("Demo Sunucu URL (ör. http://127.0.0.1:8080)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    ServerSettingsStore.saveServerUrl(context, serverUrl)
+                                        .onFailure { demoErrorNote = it.message }
+                                        .onSuccess {
+                                            serverUrl = it
+                                            triggerRegistration()
+                                        }
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Kaydet & Kayıt Ol") }
+                            OutlinedButton(
+                                onClick = { triggerOutboxSync() },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Şimdi Yükle") }
+                        }
+                    }
+                }
             }
 
             // İzinler Kartı

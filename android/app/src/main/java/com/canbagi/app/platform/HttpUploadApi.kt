@@ -1,6 +1,9 @@
 package com.canbagi.app.platform
 
+import com.canbagi.app.domain.ServerAckEnvelope
 import com.canbagi.app.domain.UploadApi
+import com.canbagi.app.domain.VerifiedUploadApi
+import com.canbagi.app.domain.VerifiedUploadOutcome
 import com.canbagi.protocol.ProtocolConstants
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
@@ -21,7 +24,7 @@ class HttpUploadApi(
     private val connectTimeoutMs: Int = 8_000,
     private val readTimeoutMs: Int = 10_000,
     private val sleepFn: (Long) -> Unit = { Thread.sleep(it) }
-) : UploadApi {
+) : UploadApi, VerifiedUploadApi {
 
     init {
         val normalized = baseUrl.trim().lowercase()
@@ -75,6 +78,89 @@ class HttpUploadApi(
             }
         }
         return false
+    }
+
+    override fun uploadWithAck(itemKey: String, payloadBytes: ByteArray): VerifiedUploadOutcome {
+        val kind = inferKind(payloadBytes)
+        val b64 = Base64.getEncoder().encodeToString(payloadBytes)
+        val jsonBody = """{"records":[{"kind":"$kind","payload_b64":"$b64"}]}"""
+        val gzipped = gzip(jsonBody.toByteArray(Charsets.UTF_8))
+
+        val endpoint = baseUrl.trimEnd('/') + "/v1/uploads"
+        var backoffMs = initialBackoffMs
+
+        for (attempt in 1..maxRetries) {
+            try {
+                val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    doOutput = true
+                    connectTimeout = connectTimeoutMs
+                    readTimeout = readTimeoutMs
+                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                    setRequestProperty("Content-Encoding", "gzip")
+                }
+                try {
+                    conn.outputStream.use { it.write(gzipped) }
+                    val code = conn.responseCode
+                    if (code in 200..299) {
+                        val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                        if (body.contains("\"duplicate\"")) return VerifiedUploadOutcome.Duplicate
+                        if (body.contains("\"rejected\"")) {
+                            val reason = Regex(""""reason_code"\s*:\s*"([^"]+)"""").find(body)?.groupValues?.get(1) ?: "REJECTED"
+                            return VerifiedUploadOutcome.PermanentRejected(reason)
+                        }
+                        if (body.contains("\"accepted\"")) {
+                            val ack = fetchLatestAckFor(itemKey)
+                            return VerifiedUploadOutcome.Accepted(ack)
+                        }
+                        return VerifiedUploadOutcome.TransientError("Beklenmeyen sunucu yanıtı")
+                    }
+                    if (code in 400..499 && code != 429) {
+                        return VerifiedUploadOutcome.PermanentRejected("HTTP_$code")
+                    }
+                } finally {
+                    conn.disconnect()
+                }
+            } catch (e: Exception) {
+                if (attempt == maxRetries) return VerifiedUploadOutcome.TransientError(e.message ?: "Ağ hatası")
+            }
+
+            if (attempt < maxRetries) {
+                sleepFn(backoffMs)
+                backoffMs *= 2L
+            }
+        }
+        return VerifiedUploadOutcome.TransientError("Yükleme denemeleri tükendi")
+    }
+
+    private fun fetchLatestAckFor(itemKey: String): ServerAckEnvelope? {
+        return runCatching {
+            val conn = (URL(baseUrl.trimEnd('/') + "/v1/acks?since=0").openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = connectTimeoutMs
+                readTimeout = readTimeoutMs
+            }
+            try {
+                if (conn.responseCode !in 200..299) return null
+                val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                val pub = Regex(""""server_public_key_b64"\s*:\s*"([^"]+)"""").find(body)?.groupValues?.get(1) ?: return null
+                val matches = Regex(
+                    """"ack_id"\s*:\s*"([^"]+)"[^}]*"target_id"\s*:\s*"([^"]+)"[^}]*"issued_at_epoch_sec"\s*:\s*(\d+)[^}]*"signature_b64"\s*:\s*"([^"]+)""""
+                ).findAll(body).toList()
+                val preferred = matches.lastOrNull { m -> itemKey.contains(m.groupValues[2], ignoreCase = true) }
+                    ?: matches.lastOrNull()
+                    ?: return null
+                ServerAckEnvelope(
+                    ackId = preferred.groupValues[1],
+                    targetId = preferred.groupValues[2],
+                    issuedAtEpochSec = preferred.groupValues[3].toLong(),
+                    signatureB64 = preferred.groupValues[4],
+                    serverPublicKeyB64 = pub
+                )
+            } finally {
+                conn.disconnect()
+            }
+        }.getOrNull()
     }
 
     private fun inferKind(payloadBytes: ByteArray): String = when {

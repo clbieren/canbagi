@@ -99,12 +99,29 @@ data class SimV2Result(
     val seed: Long,
     val heardRate: Double,
     val deliveredBeforeBatteryDeathRate: Double,
+    val deliveredLatenciesHours: List<Double>,
     val medianLatencyHours: Double,
     val p90LatencyHours: Double,
     val victimBatteryDeadAtEndRate: Double,
     val totalPeerTransfers: Int,
     val floodRejectedCount: Int
 )
+
+object QuantileMath {
+    /**
+     * Doğrusal enterpolasyonlu yüzdelik hesabı (q in [0, 1]).
+     * Her sorted.size >= 1 için quantile(sorted, 0.50) <= quantile(sorted, 0.90) garantilidir.
+     */
+    fun quantile(sortedAsc: List<Double>, q: Double): Double {
+        if (sortedAsc.isEmpty()) return -1.0
+        if (sortedAsc.size == 1) return sortedAsc[0]
+        val pos = q.coerceIn(0.0, 1.0) * (sortedAsc.size - 1)
+        val lo = pos.toInt()
+        val hi = (lo + 1).coerceAtMost(sortedAsc.lastIndex)
+        val frac = pos - lo
+        return sortedAsc[lo] + frac * (sortedAsc[hi] - sortedAsc[lo])
+    }
+}
 
 class SimulatorV2(private val config: SimV2Config) {
 
@@ -344,15 +361,16 @@ class SimulatorV2(private val config: SimV2Config) {
         }
 
         val heardCount = heardAtMin.count { it >= 0 }
-        val deliveredTimes = deliveredAtMin.filter { it >= 0 }.sorted()
-        val medHours = if (deliveredTimes.isEmpty()) -1.0 else deliveredTimes[deliveredTimes.size / 2] / 60.0
-        val p90Hours = if (deliveredTimes.isEmpty()) -1.0 else deliveredTimes[((deliveredTimes.size - 1) * 0.9).toInt()] / 60.0
+        val deliveredHours = deliveredAtMin.filter { it >= 0 }.map { it / 60.0 }.sorted()
+        val medHours = QuantileMath.quantile(deliveredHours, 0.50)
+        val p90Hours = QuantileMath.quantile(deliveredHours, 0.90)
         val deadCount = vBattery.count { it <= 0.0 }
 
         return SimV2Result(
             seed = seed,
             heardRate = heardCount.toDouble() / config.victimCount,
-            deliveredBeforeBatteryDeathRate = deliveredTimes.size.toDouble() / config.victimCount,
+            deliveredBeforeBatteryDeathRate = deliveredHours.size.toDouble() / config.victimCount,
+            deliveredLatenciesHours = deliveredHours,
             medianLatencyHours = medHours,
             p90LatencyHours = p90Hours,
             victimBatteryDeadAtEndRate = deadCount.toDouble() / config.victimCount,

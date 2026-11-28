@@ -156,7 +156,44 @@ val verifyNoTestCryptoInRelease by tasks.registering {
 
 tasks.named("check") {
     dependsOn(verifyNoTestCryptoInRelease)
+    dependsOn("verifyNoCleartextInRelease")
 }
 tasks.matching { it.name.contains("Release", ignoreCase = true) && it.name.startsWith("compile") }.configureEach {
     dependsOn(verifyNoTestCryptoInRelease)
+    dependsOn("verifyNoCleartextInRelease")
+}
+
+// Faz 8 A2: Release manifesti ve main/release network_security_config içinde cleartext izni ASLA bulunamaz.
+val verifyNoCleartextInRelease by tasks.registering {
+    group = "verification"
+    description = "Fails build if main or release manifests/network_security_config permit cleartext HTTP traffic."
+    doLast {
+        val checkedFiles = listOf(
+            file("src/main/AndroidManifest.xml"),
+            file("src/release/AndroidManifest.xml"),
+            file("src/main/res/xml/network_security_config.xml"),
+            file("src/release/res/xml/network_security_config.xml")
+        )
+        val forbidden = listOf(
+            "cleartextTrafficPermitted=\"true\"",
+            "usesCleartextTraffic=\"true\""
+        )
+        val violations = mutableListOf<String>()
+        for (f in checkedFiles) {
+            if (!f.exists()) continue
+            val text = f.readText(Charsets.UTF_8)
+            for (tok in forbidden) {
+                if (text.contains(tok, ignoreCase = true)) {
+                    violations.add("${f.relativeTo(projectDir)} permits cleartext via '$tok'")
+                }
+            }
+        }
+        val mainManifest = file("src/main/AndroidManifest.xml").readText(Charsets.UTF_8)
+        if (!mainManifest.contains("usesCleartextTraffic=\"false\"")) {
+            violations.add("src/main/AndroidManifest.xml must explicitly set android:usesCleartextTraffic=\"false\"")
+        }
+        if (violations.isNotEmpty()) {
+            throw GradleException("Release cleartext guard failed:\n" + violations.joinToString("\n"))
+        }
+    }
 }

@@ -52,3 +52,24 @@
    cd C:\dev\canbagi
    python tools\verify_py\verify_server_contract.py http://127.0.0.1:8080
    ```
+
+
+## Faz 8 — İki Telefonla İlk Demo Bağlantısı (Windows PowerShell)
+
+### Seçenek 1 (Önerilen — Güvenlik Duvarı Gerektirmez): `adb reverse`
+Telefonu USB ile bağladıktan sonra:
+```powershell
+adb reverse tcp:8080 tcp:8080
+```
+Uygulamanın debug ekranındaki **Demo Sunucu URL** alanını varsayılan `http://127.0.0.1:8080` bırakıp **Kaydet & Kayıt Ol** düğmesine basın.
+
+### Seçenek 2: Aynı Wi-Fi / LAN IP Üzerinden
+1. Dizüstü IPv4 adresini öğrenin:
+   ```powershell
+   ipconfig | Select-String "IPv4"
+   ```
+2. Windows Güvenlik Duvarında yerel ağ (Private) için 8080 portuna geçici izin verin (Yönetici PowerShell):
+   ```powershell
+   New-NetFirewallRule -DisplayName "CanBagi Dev 8080" -Direction Inbound -Protocol TCP -LocalPort 8080 -Action Allow -Profile Private
+   ```
+3. Telefonu aynı Wi-Fi ağına bağlayın; debug derlemesinde `http://<LAPTOP_IP>:8080` girin (release derlemesinde düz HTTP `verifyNoCleartextInRelease` ile kesinlikle kapalıdır, yalnızca HTTPS kabul edilir).
