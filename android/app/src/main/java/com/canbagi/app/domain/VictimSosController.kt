@@ -2,6 +2,7 @@ package com.canbagi.app.domain
 
 import com.canbagi.core.MessageStore
 import com.canbagi.core.PowerStateMachine
+import com.canbagi.core.PowerTier
 import com.canbagi.core.SosLifecycle
 import com.canbagi.core.SosState
 import com.canbagi.core.StoredMessageRecord
@@ -22,7 +23,13 @@ data class VictimSosUiState(
     val statusNote: String = "Hazır",
     val hasLocation: Boolean = false,
     val isLocationStale: Boolean = false,
-    val locationStatusNote: String = ""
+    val isLocationFetching: Boolean = false,
+    val isMockLocation: Boolean = false,
+    val locationAccuracyMeters: Int? = null,
+    val locationAgeSeconds: Int? = null,
+    val locationStatusNote: String = "",
+    val sosStartedMonotonicMs: Long? = null,
+    val lastBroadcastMonotonicMs: Long? = null
 )
 
 /**
@@ -59,6 +66,14 @@ class VictimSosController(
         private set
     var uiState: VictimSosUiState = VictimSosUiState()
         private set
+    var freshFixRequestCount: Int = 0
+        private set
+
+    val currentSeq: Int get() = lifecycle.currentSeq
+
+    private var activeLocation: LocationSnapshot? = null
+    private var sosStartedMs: Long = 0L
+    private var lastLocationPacketUpdateMs: Long = 0L
 
     fun selectPeopleCount(count: Int): VictimSosUiState {
         uiState = uiState.copy(peopleCount = count.coerceIn(1, 14))
@@ -79,7 +94,7 @@ class VictimSosController(
      * SOS çağrısını başlatır ve BLE yayınını 112'den bağımsız olarak hemen açar.
      * Faz 9 B: Açık rıza verilmeden SOS BLE yayını BAŞLATILMAZ (yalnızca 112 düğmesi çalışır).
      */
-    fun triggerSos(): VictimSosUiState {
+    fun triggerSos(onUiUpdated: (VictimSosUiState) -> Unit = {}): VictimSosUiState {
         if (!consentProvider()) {
             uiState = uiState.copy(
                 protectionModeActive = false,
@@ -87,16 +102,22 @@ class VictimSosController(
             )
             return uiState
         }
-        val rawLoc = locationSource.lastKnownLocation()
-        // Faz 9.1 G4: (0.0, 0.0) Null Island asla geçerli konum olarak gönderilmez; konumsuz SOS YAYINLANIR.
-        val loc = if (rawLoc != null && (rawLoc.point.latitude == 0.0 && rawLoc.point.longitude == 0.0)) null else rawLoc
+        val nowMs = clock.monotonicMs()
+        sosStartedMs = nowMs
+        lastLocationPacketUpdateMs = nowMs
+
+        val hasPerm = locationSource.hasLocationPermission()
+        val locServiceOn = locationSource.isLocationServiceEnabled()
+        val rawLoc = if (hasPerm && locServiceOn) locationSource.lastKnownLocation() else null
+        // Faz 9.1 G4 / 9.2 G1: (0.0, 0.0), NaN ve aralık dışı değerler reddedilir; konumsuz SOS YAYINLANIR.
+        val loc = sanitizeLocation(rawLoc)
+        activeLocation = loc
+
         val fixAgeSec = loc?.fixAgeSeconds
         val staleLocation = loc != null && fixAgeSec != null && fixAgeSec > STALE_LOCATION_THRESHOLD_SEC
-        val locNote = when {
-            loc == null -> "Konum alınamadı — SOS konumsuz yayınlanıyor."
-            staleLocation -> "Eski konum (${fixAgeSec!! / 60} dk önce) — güncel konum alınamadı."
-            else -> "Konum eklendi (±${loc.accuracyMeters ?: "?"} m)."
-        }
+        val needsFreshFix = hasPerm && locServiceOn && (loc == null || fixAgeSec == null || fixAgeSec > FRESH_FIX_THRESHOLD_SEC)
+
+        val locNote = buildLocationNote(hasPerm, locServiceOn, loc, fixAgeSec, staleLocation, needsFreshFix)
 
         val msgId = ByteArray(16).also { random.nextBytes(it) }
         val emission = lifecycle.startSos(
@@ -109,46 +130,185 @@ class VictimSosController(
         )
         latestFullPacketBytes = emission.encodedBytes
 
+        val advStarted = startBroadcastForEmission(emission, loc?.accuracyMeters)
+
+        uiState = uiState.copy(
+            sosState = emission.state,
+            protectionModeActive = advStarted,
+            advertisingMode = AdvertisingStrategySelector.select(hardwareProfile),
+            statusNote = if (advStarted) "BLE SOS yayını aktif (TEST)" else "BLE yayını başlatılamadı",
+            hasLocation = loc != null,
+            isLocationStale = staleLocation,
+            isLocationFetching = needsFreshFix,
+            isMockLocation = loc?.isMock == true,
+            locationAccuracyMeters = loc?.accuracyMeters,
+            locationAgeSeconds = fixAgeSec,
+            locationStatusNote = locNote,
+            sosStartedMonotonicMs = nowMs,
+            lastBroadcastMonotonicMs = if (advStarted) nowMs else null
+        )
+
+        // Faz 9.2 G1(c): Son bilinen konum yok veya 2 dakikadan eskiyse SOS'u BEKLETMEDEN taze konum dene (10 sn)
+        if (needsFreshFix) {
+            freshFixRequestCount++
+            locationSource.requestFreshLocation(timeoutMs = FRESH_FIX_TIMEOUT_MS) { fresh ->
+                if (fresh != null) {
+                    onFreshLocationUpdate(fresh, bypassThrottleForInitialFix = (activeLocation == null))
+                } else {
+                    uiState = uiState.copy(
+                        isLocationFetching = false,
+                        locationStatusNote = buildLocationNote(
+                            hasPerm = hasPerm,
+                            locServiceOn = locServiceOn,
+                            loc = activeLocation,
+                            fixAgeSec = activeLocation?.fixAgeSeconds,
+                            stale = activeLocation != null && (activeLocation?.fixAgeSeconds ?: 0) > STALE_LOCATION_THRESHOLD_SEC,
+                            fetching = false
+                        )
+                    )
+                }
+                onUiUpdated(uiState)
+            }
+        }
+        return uiState
+    }
+
+    /**
+     * Faz 9.2 G1(d): SOS aktifken daha dar doğruluklu veya daha taze konum gelirse paketi seq+1 ile günceller.
+     * Sıklık sınırı: ilk 10 dk en fazla dakikada 1, sonra 5 dk'da 1; düşük pilde daha seyrek.
+     */
+    fun onFreshLocationUpdate(
+        candidate: LocationSnapshot?,
+        bypassThrottleForInitialFix: Boolean = false
+    ): Boolean {
+        if (lifecycle.state != SosState.ACTIVE && lifecycle.state != SosState.PENDING_SEND) return false
+        val valid = sanitizeLocation(candidate) ?: return false
+        val nowMs = clock.monotonicMs()
+        val prev = activeLocation
+
+        val minIntervalMs = locationUpdateMinIntervalMs(nowMs)
+        if (!bypassThrottleForInitialFix && prev != null && (nowMs - lastLocationPacketUpdateMs) < minIntervalMs) {
+            return false
+        }
+
+        val isBetter = when {
+            prev == null -> true
+            (valid.accuracyMeters ?: Int.MAX_VALUE) < (prev.accuracyMeters ?: Int.MAX_VALUE) -> true
+            (valid.fixAgeSeconds ?: Int.MAX_VALUE) < (prev.fixAgeSeconds ?: Int.MAX_VALUE) -> true
+            else -> false
+        }
+        if (!isBetter) return false
+
+        activeLocation = valid
+        lastLocationPacketUpdateMs = nowMs
+        val emission = lifecycle.updateActiveSos(
+            peopleCount = uiState.peopleCount,
+            batteryPercent = uiState.batteryPercent,
+            location = valid.point,
+            accuracyMeters = valid.accuracyMeters,
+            note = if (isTestBuild) "TEST-SOS" else ""
+        )
+        latestFullPacketBytes = emission.encodedBytes
+        val advStarted = startBroadcastForEmission(emission, valid.accuracyMeters)
+        val fixAgeSec = valid.fixAgeSeconds
+        val stale = fixAgeSec != null && fixAgeSec > STALE_LOCATION_THRESHOLD_SEC
+
+        uiState = uiState.copy(
+            sosState = emission.state,
+            protectionModeActive = advStarted,
+            hasLocation = true,
+            isLocationStale = stale,
+            isLocationFetching = false,
+            isMockLocation = valid.isMock,
+            locationAccuracyMeters = valid.accuracyMeters,
+            locationAgeSeconds = fixAgeSec,
+            locationStatusNote = buildLocationNote(true, true, valid, fixAgeSec, stale, false),
+            lastBroadcastMonotonicMs = if (advStarted) nowMs else uiState.lastBroadcastMonotonicMs
+        )
+        return true
+    }
+
+    private fun locationUpdateMinIntervalMs(nowMs: Long): Long {
+        val elapsedMs = (nowMs - sosStartedMs).coerceAtLeast(0L)
+        val baseInterval = if (elapsedMs < FIRST_TEN_MIN_MS) ONE_MIN_MS else FIVE_MIN_MS
+        return when (powerStateMachine.currentTier) {
+            PowerTier.TIER_EMERGENCY_UNDER_3,
+            PowerTier.TIER_CRITICAL_3_5 -> maxOf(baseInterval, FIFTEEN_MIN_MS)
+            PowerTier.TIER_VERY_LOW_5_15,
+            PowerTier.TIER_LOW_15_30 -> maxOf(baseInterval, TEN_MIN_MS)
+            else -> baseInterval
+        }
+    }
+
+    private fun startBroadcastForEmission(
+        emission: com.canbagi.core.SignedSosEmission,
+        effectiveAccuracyMeters: Int?
+    ): Boolean {
         val miniBeacon = MiniBeacon(
             isTest = isTestBuild,
             peopleCount = uiState.peopleCount,
             batteryPercent = uiState.batteryPercent,
-            accuracyMeters = loc?.accuracyMeters,
-            kisaId = KisaIdDeriver.derive(deviceKey, msgId),
+            accuracyMeters = effectiveAccuracyMeters,
+            kisaId = emission.packet.kisaId,
             seq = emission.packet.seq,
             ageMinutes = emission.packet.ageMinutes,
-            location = loc?.point,
+            location = emission.packet.plainLocation,
             fullPacketAvailable = true
         )
         val miniBytes = MiniBeaconCodec.encode(miniBeacon, deviceKey, privacyMode)
         val mode = AdvertisingStrategySelector.select(hardwareProfile)
         val profile = powerStateMachine.updateBattery(uiState.batteryPercent)
-
         val advStarted = advertiser.startAdvertising(
             miniBeaconBytes = miniBytes,
             fullPacketBytes = emission.encodedBytes,
             intervalMs = profile.advIntervalMs,
             mode = mode
         )
-        if (profile.gattServerEnabled) {
+        if (profile.gattServerEnabled && !gattServer.isRunning()) {
             gattServer.startServer { latestFullPacketBytes }
         }
+        return advStarted
+    }
 
-        uiState = uiState.copy(
-            sosState = emission.state,
-            protectionModeActive = advStarted,
-            advertisingMode = mode,
-            statusNote = if (advStarted) "BLE SOS yayını aktif (TEST)" else "BLE yayını başlatılamadı",
-            hasLocation = loc != null,
-            isLocationStale = staleLocation,
-            locationStatusNote = locNote
-        )
-        return uiState
+    private fun sanitizeLocation(raw: LocationSnapshot?): LocationSnapshot? {
+        if (raw == null) return null
+        val lat = raw.point.latitude
+        val lon = raw.point.longitude
+        if (!lat.isFinite() || !lon.isFinite()) return null
+        if (lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0) return null
+        if (lat == 0.0 && lon == 0.0) return null
+        if (raw.accuracyMeters != null && raw.accuracyMeters < 0) return null
+        return raw
+    }
+
+    private fun buildLocationNote(
+        hasPerm: Boolean,
+        locServiceOn: Boolean,
+        loc: LocationSnapshot?,
+        fixAgeSec: Int?,
+        stale: Boolean,
+        fetching: Boolean
+    ): String = when {
+        !hasPerm -> "Konum izni yok — çağrı konumsuz yayınlanıyor."
+        !locServiceOn -> "Konum servisi kapalı — çağrı konumsuz yayınlanıyor."
+        loc == null && fetching -> "Konum alınıyor…"
+        loc == null -> "Konum alınamadı — SOS konumsuz yayınlanıyor."
+        loc.isMock -> "Sahte konum algılandı — doğruluk düşük (±${loc.accuracyMeters ?: "?"} m)."
+        stale -> "Eski konum (${(fixAgeSec ?: 0) / 60} dk önce) — yaklaşık ${loc.accuracyMeters ?: "?"} m."
+        else -> "Konum eklendi (±${loc.accuracyMeters ?: "?"} m)."
     }
 
     companion object {
+        /** 2 dakikadan eski veya eksik konumda arka planda taze konum denenir (Faz 9.2 G1). */
+        const val FRESH_FIX_THRESHOLD_SEC: Int = 120
+        const val FRESH_FIX_TIMEOUT_MS: Long = 10_000L
         /** 5 dakikadan eski konum taze sayılmaz ve kullanıcıya açıkça işaretlenir (Faz 9.1 G4). */
         const val STALE_LOCATION_THRESHOLD_SEC: Int = 300
+        const val ONE_MIN_MS: Long = 60_000L
+        const val FIVE_MIN_MS: Long = 300_000L
+        const val TEN_MIN_MS: Long = 600_000L
+        const val FIFTEEN_MIN_MS: Long = 900_000L
+        const val FIRST_TEN_MIN_MS: Long = 600_000L
     }
 
     /**

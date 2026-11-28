@@ -300,3 +300,8 @@ Saat damgasız sıra numarasıyla her küçük adımın sonucu, karşılaşılan
 - **Görev 7:** Koyu tema WCAG AA kontrast hatası (`CanBagiPalette` ile açık/koyu tema ≥4.5:1) ve ekran döndürme/süreç yeniden oluşturmada SOS UI durumu kaybı (`SharedPrefsSosUiStateStore`) düzeltildi. `%200` yazı boyutu, WCAG AA, TalkBack odak sırası ve durum kalıcılığı `AccessibilityAndResilienceComposeTest` (4/4) ile doğrulandı.
 - **Görev 8:** `UserErrorMessages.kt` (9 hata yolu; ≤120 karakter, teknik jargonsuz, "ne yapmalıyım" eylemli), `docs/phase0/ERROR_MESSAGES.md` tablosu ve `ErrorPathsAndMessagesTest` (3/3) eklendi.
 - **Görev 9 & 10:** `DEVLOG.md` yinelenen Faz 4.2 bölümü tek bölüme indirildi; `FINAL_REPORT_8.md` tam test sayıları (199 toplam, `FINAL_REPORT_7`'ye göre +53), G4/G5/G7/G8 hata tablosu, doğrulanmayan varsayımlar, güvenmediğimiz 5 nokta, tasarım kararı bekleyen maddeler ve 5/5 yeni mutasyon (`F91_M1`–`F91_M5`) ile tamamlandı. Tüm Gradle (79 görev), `/panel` (build + 8/8 Vitest), yasak tarama (0 ihlal) ve 5 `.ps1` Parser (`parseErrors=0`) doğrulamaları geçti.
+
+---
+
+## 2026-11-28 — Faz 9.2 (7 Görev — Gerçek Konum, Eski Konum Yarıçapı, Panik Arayüzü, Güç/Protokol Denetimi)
+- **Görev 1:** `PassiveNoOpLocationSource` yerine GMS'siz `AndroidLocationSource` (`AndroidLocationManagerGateway` + `LocationProviderGateway`) eklendi ve `MainActivity`'ye bağlandı. GPS/NETWORK/PASSIVE en iyi son bilinen seçim, `fix_age`, 2 dk eşiği + 10 sn arka plan taze konum, SOS aktifken `seq+1` güncelleme (1 dk / 5 dk / pil kademesi sınırı), izin yok/servis kapalı konumsuz yayın, `isMock` yerel uyarı, `(0,0)`/NaN/aralık dışı reddi (`AndroidLocationSourceTest`, 7/7).

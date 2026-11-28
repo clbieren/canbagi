@@ -137,11 +137,19 @@ interface SignerProvider {
 data class LocationSnapshot(
     val point: GeoPoint,
     val accuracyMeters: Int?,
-    val fixAgeSeconds: Int?
+    val fixAgeSeconds: Int?,
+    val isMock: Boolean = false,
+    val isLastKnown: Boolean = true
 )
 
 interface LocationSource {
     fun lastKnownLocation(): LocationSnapshot?
+    fun hasLocationPermission(): Boolean = true
+    fun isLocationServiceEnabled(): Boolean = true
+    fun requestFreshLocation(timeoutMs: Long = 10_000L, onResult: (LocationSnapshot?) -> Unit) {
+        onResult(null)
+    }
+    fun cancelFreshLocationRequest() {}
 }
 
 interface Clock {

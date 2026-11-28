@@ -66,6 +66,8 @@ import com.canbagi.app.platform.AndroidBleScanner
 import com.canbagi.app.platform.AndroidConnectivityMonitor
 import com.canbagi.app.platform.AndroidGattClientTransport
 import com.canbagi.app.platform.AndroidKeystoreHmacStore
+import com.canbagi.app.platform.AndroidLocationManagerGateway
+import com.canbagi.app.platform.AndroidLocationSource
 import com.canbagi.app.platform.AppLocalStoreProvider
 import com.canbagi.app.platform.DeviceRegistrationClient
 import com.canbagi.app.platform.HttpUploadApi
@@ -157,7 +159,7 @@ private fun CanBagiSpikeScreen() {
             signerProvider = AppCryptoProvider.createSignerProvider(appCtx),
             advertiser = AndroidBleAdvertiser(appCtx),
             gattServer = AndroidGattServerTransport(appCtx),
-            locationSource = PassiveNoOpLocationSource(),
+            locationSource = AndroidLocationSource(AndroidLocationManagerGateway(appCtx)),
             clock = SystemClockImpl(),
             emergencyDialer = AndroidEmergencyDialer(appCtx),
             hardwareProfile = BleHardwareProfile(
