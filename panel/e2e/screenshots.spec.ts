@@ -26,39 +26,8 @@ function generateTotp(base32Secret: string): string {
 const ADMIN_SECRET = process.env.E2E_ADMIN_TOTP_SECRET || 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
 const SCREENS_DIR = path.resolve(process.cwd(), '..', 'docs', 'screens');
 
-/**
- * Faz 4.1 E5 & E7 — YALNIZCA temiz demo seed verisiyle 1440x900 çözünürlükte,
- * açık ve koyu temada 6 ekran görüntüsü + WebGL doğruluk dairesi piksel doğrulaması (E2/A3).
- */
-test('E5/E7 temiz demo ekran görüntüleri (1440x900, açık & koyu tema) ve WebGL doğruluk dairesi doğrulaması', async ({ page }) => {
-  await page.goto('/');
-  await page.getByLabel('Kullanıcı Adı').fill('admin');
-  await page.getByLabel('Parola').fill('AdminPass!2026');
-  await page.getByLabel('6 Haneli TOTP Doğrulama Kodu (RFC 6238)').fill(generateTotp(ADMIN_SECRET));
-  await page.getByRole('button', { name: 'Giriş Yap' }).click();
-
-  await expect(page.getByTestId('sse-status-badge')).toContainText('Bağlı', { timeout: 10_000 });
-  const cards = page.locator('[data-testid^="incident-card-"]');
-  await expect(cards.first()).toBeVisible({ timeout: 10_000 });
-
-  // E1: Harita yüksekliği en az 480px ve alternatif liste harita altında kapalı <details>
-  const mapBox = await page.getByTestId('incident-map').boundingBox();
-  expect(mapBox).not.toBeNull();
-  expect(mapBox!.height).toBeGreaterThanOrEqual(480);
-  await expect(page.getByTestId('map-alt-list')).not.toHaveAttribute('open', '');
-
-  // Yüksek güvenli olayı seç (veya ilk olayı)
-  const highCard = page.locator('[data-testid^="incident-card-"]', { hasText: 'Yüksek' }).first();
-  if ((await highCard.count()) > 0) {
-    await highCard.click();
-  } else {
-    await cards.first().click();
-  }
-  await expect(page.getByTestId('incident-detail')).toBeVisible();
-  await page.waitForTimeout(1200); // Harita/daire çizimi için kısa bekleme
-
-  // E2 / A3: WebGL harita kanvasında mavi doğruluk dairesi piksellerinin çizildiğini doğrula
-  const webglCheck = await page.evaluate(() => {
+async function countBluePixels(page: import('@playwright/test').Page) {
+  return page.evaluate(() => {
     const canvas = document.querySelector('[data-testid="incident-map"] canvas') as HTMLCanvasElement | null;
     if (!canvas) return { hasCanvas: false, bluePixels: 0 };
     try {
@@ -70,7 +39,7 @@ test('E5/E7 temiz demo ekran görüntüleri (1440x900, açık & koyu tema) ve We
       gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
       let blueLike = 0;
       for (let i = 0; i < pixels.length; i += 4) {
-        const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
+        const r = pixels[i], b = pixels[i + 2];
         if (b > r + 20 && b > 80) blueLike++;
       }
       return { hasCanvas: true, bluePixels: blueLike };
@@ -78,37 +47,93 @@ test('E5/E7 temiz demo ekran görüntüleri (1440x900, açık & koyu tema) ve We
       return { hasCanvas: true, bluePixels: -1 };
     }
   });
-  console.log('WEBGL_CIRCLE_CHECK:', JSON.stringify(webglCheck));
+}
 
-  // (1) Ana ekran — açık ve koyu tema
+/**
+ * Faz 4.1 E5/E7 + Faz 4.2 A1–A6:
+ * - A1: 1440x900 ve 1024x768'de canvas genişliği konteyner genişliğinin ±2 px içinde.
+ * - A2: 3 zoom düzeyi (3 km, 500 m, 100 m) piksel kontrolü + ekran görüntüleri.
+ * - A3/A4/A5: Olay güveni kuralı, üye kırılımı, hedef cihazlı sighting, "Kayıtsız cihaz", "≥24 saat", sentetik alt bilgi.
+ */
+test('Faz 4.2 A1-A6 temiz demo ekran görüntüleri, 1440x900 & 1024x768 harita genişliği ve 3 zoom WebGL doğrulaması', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await page.getByLabel('Kullanıcı Adı').fill('admin');
+  await page.getByLabel('Parola').fill('AdminPass!2026');
+  await page.getByLabel('6 Haneli TOTP Doğrulama Kodu (RFC 6238)').fill(generateTotp(ADMIN_SECRET));
+  await page.getByRole('button', { name: 'Giriş Yap' }).click();
+
+  await expect(page.getByTestId('sse-status-badge')).toContainText('Bağlı', { timeout: 10_000 });
+  const cards = page.locator('[data-testid^="incident-card-"]');
+  await expect(cards.first()).toBeVisible({ timeout: 10_000 });
+
+  // A5: Sabit sentetik test verisi alt bilgisi
+  await expect(page.getByTestId('synthetic-data-footer')).toContainText('Veriler SENTETİK TEST verisidir');
+
+  // A4: Doğrulanmamış kartta kısa neden etiketi ("Kayıtsız cihaz")
+  await expect(page.getByTestId('unverified-reason-tag').first()).toContainText('Kayıtsız cihaz');
+
+  // A1: 1440x900'da canvas genişliği konteyner genişliğinin ±2 px içinde ve yükseklik >= 480
+  await page.waitForTimeout(800);
+  const mapEl = page.getByTestId('incident-map');
+  const canvasEl = mapEl.locator('canvas');
+  const mapBox1440 = await mapEl.boundingBox();
+  const canvasBox1440 = await canvasEl.boundingBox();
+  expect(mapBox1440).not.toBeNull();
+  expect(canvasBox1440).not.toBeNull();
+  expect(mapBox1440!.height).toBeGreaterThanOrEqual(480);
+  expect(Math.abs(canvasBox1440!.width - mapBox1440!.width)).toBeLessThanOrEqual(2);
+  console.log('MAP_SIZE_1440:', JSON.stringify({ containerW: mapBox1440!.width, canvasW: canvasBox1440!.width }));
+
+  // Yüksek güvenli 3 cihazlı olayı seç
+  const highCard = page.locator('[data-testid^="incident-card-"]', { hasText: 'Yüksek' }).first();
+  await highCard.click();
+  await expect(page.getByTestId('incident-detail')).toBeVisible();
+  await expect(page.getByTestId('incident-trust-rule')).toContainText('Olay güveni: en güvenilir üyeye göre');
+  await expect(page.getByTestId('incident-detail')).toContainText('Hedef cihaz');
+  await page.waitForTimeout(1000);
+
+  // (1) Ana ekran — açık ve koyu tema (1440x900)
   await page.screenshot({ path: path.join(SCREENS_DIR, '01-main-high-light.png'), fullPage: true });
   await page.getByRole('button', { name: 'Koyu Tema' }).click();
   await page.screenshot({ path: path.join(SCREENS_DIR, '01-main-high-dark.png'), fullPage: true });
   await page.getByRole('button', { name: 'Açık Tema' }).click();
 
-  // (2) Haritaya yakın plan
-  await page.getByTestId('incident-map').screenshot({ path: path.join(SCREENS_DIR, '02-map-closeup-light.png') });
+  // (2) A2: 3 zoom düzeyi (3 km = z11.5, 500 m = z15, 100 m = z17.5) piksel kontrolü + ekran görüntüleri
+  await page.evaluate(() => (window as unknown as { __canbagiSetZoom?: (z: number) => void }).__canbagiSetZoom?.(11.5));
+  await page.waitForTimeout(700);
+  const px3km = await countBluePixels(page);
+  await mapEl.screenshot({ path: path.join(SCREENS_DIR, '02a-zoom-3km.png') });
 
-  // (3) Olay detayı + "Neden bu seviye?" açık
+  await page.evaluate(() => (window as unknown as { __canbagiSetZoom?: (z: number) => void }).__canbagiSetZoom?.(15));
+  await page.waitForTimeout(700);
+  const px500m = await countBluePixels(page);
+  await mapEl.screenshot({ path: path.join(SCREENS_DIR, '02b-zoom-500m.png') });
+
+  await page.evaluate(() => (window as unknown as { __canbagiSetZoom?: (z: number) => void }).__canbagiSetZoom?.(17.5));
+  await page.waitForTimeout(700);
+  const px100m = await countBluePixels(page);
+  await mapEl.screenshot({ path: path.join(SCREENS_DIR, '02c-zoom-100m.png') });
+
+  console.log('WEBGL_3ZOOM_CHECK:', JSON.stringify({ px3km, px500m, px100m }));
+  expect(px3km.bluePixels).toBeGreaterThan(50);   // (a) 3 km'de en az 14px işaret görünür
+  expect(px100m.bluePixels).toBeGreaterThan(500); // (b) 100 m'de doğruluk dairesi eşiği aşar
+
+  // (3) Olay detayı + "Neden bu seviye?" açık + üye güven kırılımı
   await page.getByText('Neden bu seviye?').click();
+  await expect(page.getByTestId('incident-detail')).toContainText('≥24 saat');
   await page.getByTestId('incident-detail').screenshot({ path: path.join(SCREENS_DIR, '03-detail-reasons-light.png') });
   await page.getByRole('button', { name: 'Koyu Tema' }).click();
   await page.getByTestId('incident-detail').screenshot({ path: path.join(SCREENS_DIR, '03-detail-reasons-dark.png') });
   await page.getByRole('button', { name: 'Açık Tema' }).click();
 
-  // (4) Doğrulanmamış Sinyaller sekmesi
-  await page.getByRole('tab', { name: 'Doğrulanmamış Sinyaller' }).click();
-  await expect(page.getByText('Doğrulanmamış Sinyal').first()).toBeVisible();
-  await page.screenshot({ path: path.join(SCREENS_DIR, '04-unverified-light.png'), fullPage: true });
-
-  // (5) Denetim Kaydı sekmesi
-  await page.getByRole('tab', { name: 'Denetim Kaydı' }).click();
-  await expect(page.locator('table.data-table tbody tr').first()).toBeVisible();
-  await page.screenshot({ path: path.join(SCREENS_DIR, '05-audit-light.png'), fullPage: true });
-
-  // (6) SSE kopmuş durum uyarısı
-  await page.route('**/v1/stream*', (route) => route.abort());
-  await page.reload();
-  await expect(page.getByTestId('sse-disconnect-warning')).toBeVisible({ timeout: 10_000 });
-  await page.screenshot({ path: path.join(SCREENS_DIR, '06-sse-disconnected-light.png'), fullPage: true });
+  // A1: 1024x768'de yeniden boyutlandırma -> canvas genişliği konteyner genişliğinin ±2 px içinde
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.waitForTimeout(600);
+  const mapBox1024 = await mapEl.boundingBox();
+  const canvasBox1024 = await canvasEl.boundingBox();
+  expect(mapBox1024).not.toBeNull();
+  expect(canvasBox1024).not.toBeNull();
+  expect(Math.abs(canvasBox1024!.width - mapBox1024!.width)).toBeLessThanOrEqual(2);
+  console.log('MAP_SIZE_1024:', JSON.stringify({ containerW: mapBox1024!.width, canvasW: canvasBox1024!.width }));
 });

@@ -1,4 +1,4 @@
-import type { IncidentDetail, OperatorRole, TrustLevelLabel } from '../types';
+import type { IncidentDetail, IncidentSummary, OperatorRole, TrustLevelLabel } from '../types';
 
 export interface SignalAgeInfo {
   minutesAgo: number;
@@ -72,6 +72,28 @@ export function canMutateIncidentStatus(role: OperatorRole): boolean {
 
 export function canViewAuditLog(role: OperatorRole): boolean {
   return role === 'admin';
+}
+
+/**
+ * Faz 4.2 A3 — Olay güven seviyesinin türetim kuralını açıkça metne döker.
+ */
+export function formatIncidentTrustRule(deviceCount: number, lowTrustMemberCount = 0): string {
+  if (lowTrustMemberCount > 0) {
+    return `Olay güveni: en güvenilir üyeye göre (${deviceCount} üyeden ${lowTrustMemberCount}'i Düşük)`;
+  }
+  return `Olay güveni: en güvenilir üyeye göre (${deviceCount} üye)`;
+}
+
+/**
+ * Faz 4.2 A4 — "Doğrulanmamış" kartlar için güven gerekçelerinden kısa neden etiketi türetir.
+ */
+export function deriveUnverifiedCardReason(inc: IncidentSummary): string | null {
+  if (inc.trust_level !== 'Doğrulanmamış') return null;
+  const joined = (inc.trust_reasons ?? []).join(' ').toLowerCase();
+  if (inc.unregistered_device || joined.includes('kayıtsız')) return 'Kayıtsız cihaz';
+  if (inc.inconsistent_sighting || joined.includes('tutarsız')) return 'Tutarsız gözlemci';
+  if (inc.independent_observer_count <= 1) return 'Tek gözlem';
+  return 'Doğrulama yetersiz';
 }
 
 /**

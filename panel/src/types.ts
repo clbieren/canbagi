@@ -36,6 +36,7 @@ export interface IncidentSummary {
   approx_lon: number | null;
   accuracy_radius_meters: number | null;
   status_history: IncidentStatusHistoryItem[];
+  low_trust_member_count?: number;
 }
 
 export interface IncidentMemberSummary {
@@ -48,6 +49,8 @@ export interface IncidentMemberSummary {
   reconstructed_epoch_sec: number;
   trust_score: number;
   trust_level: string;
+  observer_count?: number;
+  trust_reasons?: string[];
 }
 
 export interface SightingTimelineItem {
@@ -56,6 +59,7 @@ export interface SightingTimelineItem {
   sample_count: number;
   reconstructed_epoch_sec: number;
   inconsistent: boolean;
+  target_device_id_prefix?: string | null;
 }
 
 export interface IncidentDetail {

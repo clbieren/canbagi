@@ -6,7 +6,8 @@ import {
   buildIncidentGeoJson,
   canMutateIncidentStatus,
   computeSignalAge,
-  formatDevicesAndPeople
+  formatDevicesAndPeople,
+  formatIncidentTrustRule
 } from '../utils/panelLogic';
 import { StatusUpdateModal } from './StatusUpdateModal';
 import { TrustBadge } from './TrustBadge';
@@ -99,6 +100,9 @@ export function IncidentDetailPanel({
         </div>
         <div>
           <TrustBadge level={inc.trust_level} score={inc.trust_score} reasons={inc.trust_reasons} showReasons />
+          <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }} data-testid="incident-trust-rule">
+            {formatIncidentTrustRule(inc.device_count, inc.low_trust_member_count ?? 0)}
+          </div>
         </div>
       </div>
 
@@ -111,7 +115,8 @@ export function IncidentDetailPanel({
             <th>Aktif</th>
             <th>Kişi</th>
             <th>Pil</th>
-            <th>Güven</th>
+            <th>Gözlemci</th>
+            <th>Güven & Kırılım</th>
           </tr>
         </thead>
         <tbody>
@@ -122,8 +127,12 @@ export function IncidentDetailPanel({
               <td>{m.active ? 'Evet' : 'Kapalı (Tombstone)'}</td>
               <td>{m.people_count ?? 'Bilinmiyor'}</td>
               <td>{m.battery_percent != null ? `%${m.battery_percent}` : 'Bilinmiyor'}</td>
+              <td>{m.observer_count ?? 0}</td>
               <td>
-                {m.trust_level} ({m.trust_score})
+                <strong>{m.trust_level} ({m.trust_score})</strong>
+                {m.trust_reasons && m.trust_reasons.length > 0 && (
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{m.trust_reasons.join(' · ')}</div>
+                )}
               </td>
             </tr>
           ))}
@@ -135,13 +144,17 @@ export function IncidentDetailPanel({
         <p style={{ color: 'var(--text-muted)' }}>Henüz gözlem kaydı yok.</p>
       ) : (
         <ul>
-          {detail.sightings.map((s, idx) => (
-            <li key={idx}>
-              Gözlemci {s.observer_device_id_prefix}… · ort. RSSI {s.rssi_avg_dbm} dBm ({s.sample_count} örnek) ·{' '}
-              {new Date(s.reconstructed_epoch_sec * 1000).toLocaleString('tr-TR')}
-              {s.inconsistent ? ' · [TUTARSIZ KONUM]' : ''}
-            </li>
-          ))}
+          {detail.sightings.map((s, idx) => {
+            const minsAgo = Math.max(0, Math.floor((nowEpochSec - s.reconstructed_epoch_sec) / 60));
+            return (
+              <li key={idx}>
+                Gözlemci {s.observer_device_id_prefix}…
+                {s.target_device_id_prefix ? ` → Hedef cihaz ${s.target_device_id_prefix}…` : ''} · ort. RSSI {s.rssi_avg_dbm} dBm ({s.sample_count} örnek) · {minsAgo} dk önce (
+                {new Date(s.reconstructed_epoch_sec * 1000).toLocaleString('tr-TR')})
+                {s.inconsistent ? ' · [TUTARSIZ KONUM]' : ''}
+              </li>
+            );
+          })}
         </ul>
       )}
 

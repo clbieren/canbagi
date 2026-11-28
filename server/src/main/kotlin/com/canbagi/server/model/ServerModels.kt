@@ -101,7 +101,8 @@ data class IncidentSummaryDto(
     @SerialName("approx_lat") val approxLat: Double? = null,
     @SerialName("approx_lon") val approxLon: Double? = null,
     @SerialName("accuracy_radius_meters") val accuracyRadiusMeters: Int? = null,
-    @SerialName("status_history") val statusHistory: List<IncidentStatusHistoryItemDto> = emptyList()
+    @SerialName("status_history") val statusHistory: List<IncidentStatusHistoryItemDto> = emptyList(),
+    @SerialName("low_trust_member_count") val lowTrustMemberCount: Int = 0
 )
 
 @Serializable
@@ -114,7 +115,9 @@ data class IncidentMemberSummaryDto(
     @SerialName("battery_percent") val batteryPercent: Int? = null,
     @SerialName("reconstructed_epoch_sec") val reconstructedEpochSec: Long,
     @SerialName("trust_score") val trustScore: Int,
-    @SerialName("trust_level") val trustLevel: String
+    @SerialName("trust_level") val trustLevel: String,
+    @SerialName("observer_count") val observerCount: Int = 0,
+    @SerialName("trust_reasons") val trustReasons: List<String> = emptyList()
 )
 
 @Serializable
@@ -123,7 +126,8 @@ data class SightingTimelineItemDto(
     @SerialName("rssi_avg_dbm") val rssiAvgDbm: Int,
     @SerialName("sample_count") val sampleCount: Int,
     @SerialName("reconstructed_epoch_sec") val reconstructedEpochSec: Long,
-    @SerialName("inconsistent") val inconsistent: Boolean
+    @SerialName("inconsistent") val inconsistent: Boolean,
+    @SerialName("target_device_id_prefix") val targetDeviceIdPrefix: String? = null
 )
 
 @Serializable

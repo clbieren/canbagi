@@ -17,7 +17,9 @@ import type {
 import {
   canViewAuditLog,
   computeSignalAge,
-  formatDevicesAndPeople
+  deriveUnverifiedCardReason,
+  formatDevicesAndPeople,
+  formatIncidentTrustRule
 } from './utils/panelLogic';
 
 type ActiveTab = 'incidents' | 'unverified' | 'audit' | 'health';
@@ -419,9 +421,19 @@ export function App() {
                         </div>
                         <div style={{ marginTop: 6, display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                           <TrustBadge level={inc.trust_level} score={inc.trust_score} />
+                          {deriveUnverifiedCardReason(inc) && (
+                            <span className="badge trust-unverified" data-testid="unverified-reason-tag">
+                              {deriveUnverifiedCardReason(inc)}
+                            </span>
+                          )}
                           {age.isStale && <span className="badge badge-stale">{tr.staleBadge}</span>}
                           {inc.is_auto_triggered && <span className="badge badge-auto">{tr.autoTriggerBadge}</span>}
                         </div>
+                        {inc.device_count > 1 && (
+                          <div style={{ marginTop: 4, fontSize: 12, color: 'var(--text-muted)' }} data-testid="card-trust-rule">
+                            {formatIncidentTrustRule(inc.device_count, inc.low_trust_member_count ?? 0)}
+                          </div>
+                        )}
                         <div style={{ marginTop: 6, fontSize: 14 }}>
                           {formatDevicesAndPeople(inc.device_count, inc.people_count)}
                         </div>
@@ -532,6 +544,9 @@ export function App() {
           </section>
         )}
       </main>
+      <footer className="synthetic-footer" data-testid="synthetic-data-footer">
+        Veriler SENTETİK TEST verisidir (demo/test ortamı; gerçek afetzede verisi içermez).
+      </footer>
     </div>
   );
 }

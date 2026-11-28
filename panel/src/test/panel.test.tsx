@@ -200,4 +200,54 @@ describe('Panel Güvenlik ve Karar Destek Mantığı (Faz 4.1 A2 / E4)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
     expect(onClose).toHaveBeenCalled();
   });
+
+  it('Faz 4.2 A3/A4: olay güveni türetim kuralı ve doğrulanmamış kısa neden etiketi doğru üretilir', async () => {
+    const { formatIncidentTrustRule, deriveUnverifiedCardReason } = await import('../utils/panelLogic');
+    expect(formatIncidentTrustRule(3, 2)).toBe("Olay güveni: en güvenilir üyeye göre (3 üyeden 2'i Düşük)");
+    expect(formatIncidentTrustRule(1, 0)).toBe('Olay güveni: en güvenilir üyeye göre (1 üye)');
+    expect(
+      deriveUnverifiedCardReason({
+        incident_id: 'inc-u1',
+        status: 'aranıyor',
+        device_count: 1,
+        people_count: 1,
+        min_battery_percent: 50,
+        oldest_signal_epoch_sec: 1,
+        newest_signal_epoch_sec: 1,
+        independent_observer_count: 0,
+        trust_score: 15,
+        trust_level: 'Doğrulanmamış',
+        trust_reasons: ['kayıtsız (-20)'],
+        inconsistent_sighting: false,
+        unregistered_device: true,
+        is_auto_triggered: false,
+        approx_lat: 38.5,
+        approx_lon: 35.5,
+        accuracy_radius_meters: 40,
+        status_history: []
+      })
+    ).toBe('Kayıtsız cihaz');
+    expect(
+      deriveUnverifiedCardReason({
+        incident_id: 'inc-u2',
+        status: 'aranıyor',
+        device_count: 1,
+        people_count: 1,
+        min_battery_percent: 50,
+        oldest_signal_epoch_sec: 1,
+        newest_signal_epoch_sec: 1,
+        independent_observer_count: 1,
+        trust_score: 15,
+        trust_level: 'Doğrulanmamış',
+        trust_reasons: ['tutarsız sighting (-20)'],
+        inconsistent_sighting: true,
+        unregistered_device: false,
+        is_auto_triggered: false,
+        approx_lat: 38.5,
+        approx_lon: 35.5,
+        accuracy_radius_meters: 40,
+        status_history: []
+      })
+    ).toBe('Tutarsız gözlemci');
+  });
 });

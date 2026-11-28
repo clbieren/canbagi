@@ -43,10 +43,10 @@ class TrustScoreEngine(
             }
             if (isMature) {
                 rawScore += config.registeredDeviceBonus
-                reasons.add("kayıtlı cihaz ≥24s (+${config.registeredDeviceBonus})")
+                reasons.add("kayıtlı cihaz ≥24 saat (+${config.registeredDeviceBonus})")
             } else {
                 rawScore += config.recentRegisteredDeviceBonus
-                reasons.add("yeni kayıtlı cihaz <24s (+${config.recentRegisteredDeviceBonus})")
+                reasons.add("yeni kayıtlı cihaz <24 saat (+${config.recentRegisteredDeviceBonus})")
             }
         } else {
             rawScore += config.unregisteredPenalty

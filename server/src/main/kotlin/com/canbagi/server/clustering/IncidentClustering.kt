@@ -223,6 +223,7 @@ class IncidentAggregator(
                 storedStatus
             }
 
+            val lowTrustCount = summaryMembers.count { it.trustLevel == "Düşük" || it.trustLevel == "Doğrulanmamış" }
             val summary = IncidentSummaryDto(
                 incidentId = incidentId,
                 status = effectiveStatus,
@@ -241,9 +242,20 @@ class IncidentAggregator(
                 approxLat = approxLat,
                 approxLon = approxLon,
                 accuracyRadiusMeters = accRadius,
-                statusHistory = statusRepo.getHistory(incidentId)
+                statusHistory = statusRepo.getHistory(incidentId),
+                lowTrustMemberCount = lowTrustCount
             )
+            val msgIdToDev = allGroupMessages.associate { it.messageIdHex.lowercase() to it.deviceIdHex }
+            val kisaToDev = allGroupMessages.associate { it.kisaIdHex.lowercase() to it.deviceIdHex }
             val memberDtos = sortedMembers.map { m ->
+                val mMsgIds = allGroupMessages.filter { it.deviceIdHex.equals(m.deviceIdHex, ignoreCase = true) }
+                    .map { it.messageIdHex.lowercase() }.toSet()
+                val mKisaIds = allGroupMessages.filter { it.deviceIdHex.equals(m.deviceIdHex, ignoreCase = true) }
+                    .map { it.kisaIdHex.lowercase() }.toSet()
+                val memberObsCount = groupSightings.filter { s ->
+                    (s.targetMessageIdHex != null && s.targetMessageIdHex.lowercase() in mMsgIds) ||
+                        (s.targetKisaIdHex != null && s.targetKisaIdHex.lowercase() in mKisaIds)
+                }.map { it.observerDeviceIdHex.lowercase() }.toSet().size
                 IncidentMemberSummaryDto(
                     deviceIdHex = m.deviceIdHex,
                     messageIdHex = m.messageIdHex,
@@ -253,16 +265,21 @@ class IncidentAggregator(
                     batteryPercent = m.batteryPercent,
                     reconstructedEpochSec = m.reconstructedEpochSec,
                     trustScore = m.trustScore,
-                    trustLevel = m.trustLevel
+                    trustLevel = m.trustLevel,
+                    observerCount = memberObsCount,
+                    trustReasons = m.trustReasons
                 )
             }
             val sightingDtos = groupSightings.sortedByDescending { it.reconstructedEpochSec }.map { s ->
+                val targetDev = s.targetMessageIdHex?.lowercase()?.let { msgIdToDev[it] }
+                    ?: s.targetKisaIdHex?.lowercase()?.let { kisaToDev[it] }
                 com.canbagi.server.model.SightingTimelineItemDto(
                     observerDeviceIdPrefix = s.observerDeviceIdHex.take(6),
                     rssiAvgDbm = s.rssiAvgDbm,
                     sampleCount = s.sampleCount,
                     reconstructedEpochSec = s.reconstructedEpochSec,
-                    inconsistent = s.inconsistentWithTarget
+                    inconsistent = s.inconsistentWithTarget,
+                    targetDeviceIdPrefix = targetDev?.take(6)
                 )
             }
             result.add(IncidentDetailResponse(incident = summary, members = memberDtos, sightings = sightingDtos))

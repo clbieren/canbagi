@@ -12,11 +12,10 @@ interface IncidentMapProps {
 }
 
 /**
- * Faz 4.1 E1 & E2 — MapLibre GL haritası:
- * - Bölünmüş görünümde en az 60vh (min 480px) yükseklik.
- * - Haritanın üstüne binen radyo/buton listesi YOKTUR; harita altında kapalı <details> içindedir.
- * - Ölçek çubuğu (ScaleControl) + "Daire = bildirilen doğruluk yarıçapı" göstergesi.
- * - Yüklenirken iskelet + "Harita yükleniyor"; karo hatasında "Harita karoları yüklenemedi; liste kullanılabilir".
+ * Faz 4.1 E1/E2 + Faz 4.2 A1/A2 — MapLibre GL haritası:
+ * - ResizeObserver ile map.resize() (1440x900 ve 1024x768'de tam kapsayıcı genişliği ±2 px).
+ * - Her zoom düzeyinde görünür >=14 px işaret noktası + gerçek metre doğruluk dairesi.
+ * - Olay seçilince doğruluk dairesine fitBounds (zoom 15..18, animasyonlu).
  */
 export function IncidentMap({ incidents, selectedId, onSelect }: IncidentMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -59,9 +58,24 @@ export function IncidentMap({ incidents, selectedId, onSelect }: IncidentMapProp
       map.addControl(new maplibregl.ScaleControl({ maxWidth: 120, unit: 'metric' }), 'bottom-left');
       map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
 
+      // Faz 4.2 A1: Kapsayıcı boyutu değiştiğinde ve ilk yerleşimde map.resize() zorla
+      let ro: ResizeObserver | null = null;
+      if (typeof ResizeObserver !== 'undefined') {
+        ro = new ResizeObserver(() => {
+          map.resize();
+        });
+        ro.observe(el);
+      }
+      const rafId = window.requestAnimationFrame(() => map.resize());
+
       map.on('load', () => {
+        map.resize();
         setMapLoaded(true);
         map.addSource('incident-circles', {
+          type: 'geojson',
+          data: { type: 'FeatureCollection', features: [] }
+        });
+        map.addSource('incident-points', {
           type: 'geojson',
           data: { type: 'FeatureCollection', features: [] }
         });
@@ -71,7 +85,7 @@ export function IncidentMap({ incidents, selectedId, onSelect }: IncidentMapProp
           source: 'incident-circles',
           paint: {
             'fill-color': ['case', ['get', 'selected'], '#0f4c81', '#d97706'],
-            'fill-opacity': ['case', ['get', 'selected'], 0.42, 0.25]
+            'fill-opacity': ['case', ['get', 'selected'], 0.38, 0.22]
           }
         });
         map.addLayer({
@@ -83,10 +97,30 @@ export function IncidentMap({ incidents, selectedId, onSelect }: IncidentMapProp
             'line-width': ['case', ['get', 'selected'], 3, 2]
           }
         });
-        map.on('click', 'incident-circles-fill', (e) => {
+        // Faz 4.2 A2: Her zoom düzeyinde görünür işaret (en az 14 px çap: r=7px diğer, r=9px seçili)
+        map.addLayer({
+          id: 'incident-points-marker',
+          type: 'circle',
+          source: 'incident-points',
+          paint: {
+            'circle-radius': ['case', ['get', 'selected'], 9, 7],
+            'circle-color': ['case', ['get', 'selected'], '#0f4c81', '#d97706'],
+            'circle-stroke-color': '#ffffff',
+            'circle-stroke-width': 2
+          }
+        });
+
+        const handlePick = (e: maplibregl.MapLayerMouseEvent) => {
           const id = e.features?.[0]?.properties?.incident_id as string | undefined;
           if (id) onSelect(id);
-        });
+        };
+        map.on('click', 'incident-circles-fill', handlePick);
+        map.on('click', 'incident-points-marker', handlePick);
+
+        // Test yardımcısı (yalnızca zoom testi için; koordinat/token içermez)
+        (window as unknown as { __canbagiSetZoom?: (z: number) => void }).__canbagiSetZoom = (z: number) => {
+          map.jumpTo({ zoom: z });
+        };
       });
 
       map.on('error', () => {
@@ -96,6 +130,9 @@ export function IncidentMap({ incidents, selectedId, onSelect }: IncidentMapProp
 
       mapRef.current = map;
       return () => {
+        window.cancelAnimationFrame(rafId);
+        ro?.disconnect();
+        delete (window as unknown as { __canbagiSetZoom?: (z: number) => void }).__canbagiSetZoom;
         map.remove();
         mapRef.current = null;
       };
@@ -108,39 +145,69 @@ export function IncidentMap({ incidents, selectedId, onSelect }: IncidentMapProp
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !map.isStyleLoaded()) return;
-    const src = map.getSource('incident-circles') as maplibregl.GeoJSONSource | undefined;
-    if (!src) return;
+    map.resize();
+    const circleSrc = map.getSource('incident-circles') as maplibregl.GeoJSONSource | undefined;
+    const pointSrc = map.getSource('incident-points') as maplibregl.GeoJSONSource | undefined;
+    if (!circleSrc || !pointSrc) return;
 
-    const features = incidents
-      .filter((i) => i.approx_lat != null && i.approx_lon != null)
-      .map((i) => ({
-        type: 'Feature' as const,
-        properties: {
-          incident_id: i.incident_id,
-          selected: i.incident_id === selectedId,
-          device_count: i.device_count
-        },
-        geometry: {
-          type: 'Polygon' as const,
-          coordinates: [
-            createCirclePolygonCoords(
-              i.approx_lat as number,
-              i.approx_lon as number,
-              Math.max(i.accuracy_radius_meters ?? 50, 25)
-            )
-          ]
-        }
-      }));
+    const geoIncidents = incidents.filter((i) => i.approx_lat != null && i.approx_lon != null);
+    const circleFeatures = geoIncidents.map((i) => ({
+      type: 'Feature' as const,
+      properties: {
+        incident_id: i.incident_id,
+        selected: i.incident_id === selectedId,
+        device_count: i.device_count
+      },
+      geometry: {
+        type: 'Polygon' as const,
+        coordinates: [
+          createCirclePolygonCoords(
+            i.approx_lat as number,
+            i.approx_lon as number,
+            Math.max(i.accuracy_radius_meters ?? 50, 10)
+          )
+        ]
+      }
+    }));
 
-    src.setData({ type: 'FeatureCollection', features });
-    const sel = incidents.find((i) => i.incident_id === selectedId);
+    const pointFeatures = geoIncidents.map((i) => ({
+      type: 'Feature' as const,
+      properties: {
+        incident_id: i.incident_id,
+        selected: i.incident_id === selectedId
+      },
+      geometry: {
+        type: 'Point' as const,
+        coordinates: [i.approx_lon as number, i.approx_lat as number]
+      }
+    }));
+
+    circleSrc.setData({ type: 'FeatureCollection', features: circleFeatures });
+    pointSrc.setData({ type: 'FeatureCollection', features: pointFeatures });
+
+    // Faz 4.2 A2: Seçili olayın doğruluk dairesine fitBounds (zoom 15..18, animasyonlu)
+    const sel = geoIncidents.find((i) => i.incident_id === selectedId);
     if (sel && sel.approx_lat != null && sel.approx_lon != null) {
-      map.easeTo({ center: [sel.approx_lon, sel.approx_lat], zoom: 15, duration: 250 });
+      const coords = createCirclePolygonCoords(
+        sel.approx_lat,
+        sel.approx_lon,
+        Math.max(sel.accuracy_radius_meters ?? 50, 10)
+      );
+      const bounds = coords.reduce(
+        (b, c) => b.extend(c as [number, number]),
+        new maplibregl.LngLatBounds(coords[0], coords[0])
+      );
+      map.fitBounds(bounds, { padding: 80, maxZoom: 18, duration: 250 });
+      map.once('moveend', () => {
+        if (map.getZoom() < 15) {
+          map.easeTo({ center: [sel.approx_lon as number, sel.approx_lat as number], zoom: 15, duration: 150 });
+        }
+      });
     }
   }, [incidents, selectedId, mapLoaded]);
 
   return (
-    <section aria-label="Yaklaşık Konum ve Doğruluk Yarıçapı Haritası" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+    <section aria-label="Yaklaşık Konum ve Doğruluk Yarıçapı Haritası" style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0 }}>
       {tileError && (
         <div className="banner-warn" role="alert" data-testid="map-tile-error" style={{ borderRadius: 6 }}>
           Harita karoları yüklenemedi; liste kullanılabilir.
@@ -162,7 +229,7 @@ export function IncidentMap({ incidents, selectedId, onSelect }: IncidentMapProp
 
       <div className="map-legend-bar" data-testid="map-legend">
         <span>
-          <strong>◯ Daire = bildirilen doğruluk yarıçapı</strong> (mavi: seçili olay, turuncu: diğer olaylar)
+          <strong>● İşaret = olay merkezi</strong> · <strong>◯ Daire = bildirilen doğruluk yarıçapı</strong> (mavi: seçili olay, turuncu: diğer olaylar)
         </span>
         <span>Kümeler: {incidents.length}</span>
       </div>

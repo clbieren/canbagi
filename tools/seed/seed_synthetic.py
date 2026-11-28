@@ -108,6 +108,9 @@ def encode_sighting(
     obs_lat: float | None = None,
     obs_lon: float | None = None,
     age_min: int = 1,
+    rssi_avg: int = -70,
+    rssi_max: int = -65,
+    sample_count: int = 3,
 ) -> bytes:
     flags = 0x01  # FLAG_IS_TEST
     if target_msg_id is not None:
@@ -125,7 +128,7 @@ def encode_sighting(
         assert target_kisa_seq is not None
         body.extend(target_kisa_seq[0])
         body.append(target_kisa_seq[1] & 0xFF)
-    body.extend(struct.pack(">bbHH", -70, -65, 3, age_min))  # rssiAvg, rssiMax, sampleCount, age_min
+    body.extend(struct.pack(">bbHH", rssi_avg, rssi_max, sample_count, age_min))
     if obs_lat is not None and obs_lon is not None:
         body.extend(struct.pack(">iiHH", int(round(obs_lat * 1e6)), int(round(obs_lon * 1e6)), 15, 2))
     sig64 = sign_raw64(obs_priv, bytes(body))
@@ -169,25 +172,26 @@ def main():
     register_device(base_url, obs3_comp, obs3_id)
 
     # 1) AÇIK #1 — YÜKSEK güven: 3 cihazlı aynı enkaz (6 kişi, 3 bağımsız gözlemci, en düşük pil %18)
-    m_high = None
+    # Faz 4.2 A5: Farklı gözlemciler farklı cihazları, aralıklı dakikalarda ve farklı RSSI (-62..-88 dBm) ile duyar
+    m_high_list = []
     for idx, (dlat, dlon, ppl, bat) in enumerate([(0.0, 0.0, 2, 18), (0.00008, 0.00008, 3, 45), (0.00012, 0.00004, 1, 61)]):
         px, _, cx, idx_id = gen_device()
         kx = register_device(base_url, cx, idx_id)
         mx = os.urandom(16)
-        if idx == 0:
-            m_high = mx
-        records.append({"kind": "full_packet", "payload_b64": base64.b64encode(encode_full_packet(px, idx_id, kx, mx, 0, 5, bat, 38.5000 + dlat, 35.5000 + dlon, 35, ppl, f"TEST-ENKAZ-{idx}")).decode()})
-    assert m_high is not None
-    records.append({"kind": "sighting", "payload_b64": base64.b64encode(encode_sighting(obs1_priv, obs1_id, target_msg_id=m_high, obs_lat=38.5001, obs_lon=35.5001)).decode()})
-    records.append({"kind": "sighting", "payload_b64": base64.b64encode(encode_sighting(obs2_priv, obs2_id, target_msg_id=m_high, obs_lat=38.5002, obs_lon=35.5001)).decode()})
-    records.append({"kind": "sighting", "payload_b64": base64.b64encode(encode_sighting(obs3_priv, obs3_id, target_msg_id=m_high, obs_lat=38.5000, obs_lon=35.5002)).decode()})
+        m_high_list.append(mx)
+        records.append({"kind": "full_packet", "payload_b64": base64.b64encode(encode_full_packet(px, idx_id, kx, mx, 0, 5 + idx * 2, bat, 38.5000 + dlat, 35.5000 + dlon, 35, ppl, f"TEST-ENKAZ-{idx}")).decode()})
+    # Cihaz 0: 3 bağımsız gözlemci (farklı zaman & RSSI) -> Yüksek güven; Cihaz 1: 1 gözlemci (farklı zaman & RSSI)
+    records.append({"kind": "sighting", "payload_b64": base64.b64encode(encode_sighting(obs1_priv, obs1_id, target_msg_id=m_high_list[0], obs_lat=38.5001, obs_lon=35.5001, age_min=2, rssi_avg=-64, rssi_max=-62, sample_count=5)).decode()})
+    records.append({"kind": "sighting", "payload_b64": base64.b64encode(encode_sighting(obs2_priv, obs2_id, target_msg_id=m_high_list[0], obs_lat=38.5002, obs_lon=35.5001, age_min=6, rssi_avg=-76, rssi_max=-71, sample_count=4)).decode()})
+    records.append({"kind": "sighting", "payload_b64": base64.b64encode(encode_sighting(obs3_priv, obs3_id, target_msg_id=m_high_list[0], obs_lat=38.5000, obs_lon=35.5002, age_min=11, rssi_avg=-85, rssi_max=-81, sample_count=2)).decode()})
+    records.append({"kind": "sighting", "payload_b64": base64.b64encode(encode_sighting(obs2_priv, obs2_id, target_msg_id=m_high_list[1], obs_lat=38.5001, obs_lon=35.5002, age_min=4, rssi_avg=-72, rssi_max=-68, sample_count=3)).decode()})
 
-    # 2) AÇIK #2 — ORTA güven (tek cihaz + 1 gözlemci, 2 kişi, pil %72)
+    # 2) AÇIK #2 — ORTA güven (tek cihaz + YALNIZCA 1 gözlemci, 2 kişi, pil %72)
     p1, _, c1, id1 = gen_device()
     k1 = register_device(base_url, c1, id1)
     m1 = os.urandom(16)
     records.append({"kind": "full_packet", "payload_b64": base64.b64encode(encode_full_packet(p1, id1, k1, m1, 0, 4, 72, 38.5150, 35.5150, 25, 2, "TEST-ORTA-1")).decode()})
-    records.append({"kind": "sighting", "payload_b64": base64.b64encode(encode_sighting(obs1_priv, obs1_id, target_msg_id=m1, obs_lat=38.5151, obs_lon=35.5151)).decode()})
+    records.append({"kind": "sighting", "payload_b64": base64.b64encode(encode_sighting(obs1_priv, obs1_id, target_msg_id=m1, obs_lat=38.5151, obs_lon=35.5151, age_min=3, rssi_avg=-68, rssi_max=-63, sample_count=4)).decode()})
 
     # 3) AÇIK #3 — ORTA güven (2 cihazlı küme + 1 gözlemci, 4 kişi, en düşük pil %34)
     m_mid2 = None
@@ -199,7 +203,7 @@ def main():
             m_mid2 = mx
         records.append({"kind": "full_packet", "payload_b64": base64.b64encode(encode_full_packet(px, idx_id, kx, mx, 0, 8, bat, 38.5280 + dlat, 35.5220 + dlon, 30, ppl, f"TEST-ORTA-2-{idx}")).decode()})
     assert m_mid2 is not None
-    records.append({"kind": "sighting", "payload_b64": base64.b64encode(encode_sighting(obs2_priv, obs2_id, target_msg_id=m_mid2, obs_lat=38.5281, obs_lon=35.5221)).decode()})
+    records.append({"kind": "sighting", "payload_b64": base64.b64encode(encode_sighting(obs2_priv, obs2_id, target_msg_id=m_mid2, obs_lat=38.5281, obs_lon=35.5221, age_min=7, rssi_avg=-82, rssi_max=-78, sample_count=2)).decode()})
 
     # 4) AÇIK #4 — DÜŞÜK güven + BAYAT kayıt (age=90 dk, pil %30)
     p3, _, c3, id3 = gen_device()
