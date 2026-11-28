@@ -278,3 +278,22 @@ Saat damgasız sıra numarasıyla her küçük adımın sonucu, karşılaşılan
 - **MainActivity Denetimi (Önce -> Sonra):** Öncesinde `INTERNET` izni, `network_security_config`, `POST /v1/devices/register` istemcisi, Keystore HMAC içe aktarımı, imzalı ACK doğrulamalı outbox ve demo durum satırı eksikti. Faz 8'de (`d1f5a15`) `DeviceRegistrationClient`, `AndroidKeystoreHmacStore` (ADR-010 uygulandı), `ServerSettingsStore`, `verifyNoCleartextInRelease`, `VerifiedOutboxSyncer`, `VolunteerRelayCoordinator`, `HttpUploadApi.uploadWithAck`, `MainActivity` demo durum arayüzü, `ADR-017` ve 10 adımlı `EndToEndDemoPipelineTest` tamamlandı.
 - **Simülatör v2 & Panel B1–B5:** `QuantileMath` ile `Medyan ≤ P90` hatası düzeltildi; `%0` internet (ölçüm farkı) ve `100` afetzede (`maxHop=3` sızıntısı) açıklandı/düzeltildi; `hop=1/3` ayrı koşuldu; eski v1 `GEÇERSİZ/İYİMSER` işaretlendi; 5 cümlelik jüri özeti eklendi; `window.__canbagiSetZoom` `import.meta.env.DEV` içine alındı (`PROD_BUNDLE_SETZOOM_HITS: []`).
 - **Mutasyon & Doğrulama:** 79 Gradle görevi `BUILD SUCCESSFUL`, `F8_M1..F8_M6` 6/6 tekil testle yakalandı (`EXIT=1`), `docs/FINAL_REPORT_7.md` yazıldı.
+
+---
+
+## 2026-11-28 — Faz 9: Telefon Seansı Hazırlığı (Cihazsız Son Blok)
+
+### Bölüm A — Gerçek Yol Kablolama Denetimi (Önce / Sonra)
+| Zincir Halkası | Faz 8 Sonu (Önce) | Faz 9 Sonu (Sonra) |
+|---|---|---|
+| `MainActivity` → `LocalStore` | Anonim `InMemoryMessageStore` sarmalayıcısı | `AppLocalStoreProvider` → `RoomSqlCipherLocalStore` (`CanBagiDatabase.openEncrypted`) |
+| `MainActivity` → `ProtectionModeService` | Başlat/durdur vardı; süreç ölümü uyarısı yoktu | `ProtectionDesiredStore` + `ProtectionWatchdog` ("Koruma Modu durdu" + tek dokunuşla yeniden başlatma; `BOOT_COMPLETED` yok) |
+| `AndroidBleScanner` → `SightingAggregator` → `LocalStore` | `AndroidBleScanner` hiç bağlanmamıştı | `AndroidBleScanner` + `AndroidGattClientTransport` + `VolunteerCapturePipeline` (son-5 RSSI debounce, GATT tam paket, başarısızsa ADR-014 `(kisa_id, seq)` çözümsüz kayıt) |
+| `OutboxSyncWorker` | `"fake UploadApi — Faz 3 bekliyor"` logluyordu | Gerçek `RoomSqlCipherLocalStore` + `HttpUploadApi` + `VerifiedOutboxSyncer` |
+| `FakeInMemoryUploadApi` | `src/main` içindeydi | `src/main`'den kaldırıldı (sahteler yalnızca `src/test` altında) |
+| `BlePermissions` | Sabit `Build.VERSION.SDK_INT`, eski/yeni matris testleri eksik | API 26, 29, 30, 31, 33, 34, 35 matrisi + `PermissionMatrixTest` |
+
+- **Bölüm B (`dba0883`):** 7 adımlı Türkçe kurulum sihirbazı (`OnboardingWizardScreen`), KVKK `"TASLAK: hukuki görüş bekliyor"` açık rıza kapısı (rızasız SOS/yükleme kapalı, yalnızca 112 çalışır; rıza geri çekilince yayın durur), `Build.MANUFACTURER` OEM pil rehberi ve Compose JVM testleri.
+- **Bölüm C (`f776556`):** Tüm Android log etiketleri `CANBAGI` olarak tekleştirildi; 5 MB halka tamponlu, koordinat filtreli `SessionRecorder`, `FileProvider` + tek dokunuşla `.txt` Seans Raporu paylaşımı ve birim testleri.
+- **Bölüm D (`1341ac3`):** `tools/session/{kontrol,kur,baslat,log,temizle}.ps1` (Parser 0 hata + `-WhatIf` kuru koşu tamam) + 1 sayfalık `docs/SESSION_GUIDE.md` + `device_matrix.csv` sütun eşlemesi.
+- **Bölüm E:** 6/6 tek sorumluluklu mutasyon (`F9_M1`–`F9_M6`) yakalandı; tüm Gradle + `/panel` testleri, release korumaları, lint ve yasaklı ifade taramaları (0 ihlal) geçti.
