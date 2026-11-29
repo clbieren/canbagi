@@ -311,3 +311,8 @@ Saat damgasız sıra numarasıyla her küçük adımın sonucu, karşılaşılan
 - **Görev 5:** `:protocol` 27 vs 37 farkı `git log --stat -- android/protocol` ile incelendi: son değişiklik `a4a763a` (Faz 4.2 C, `CommandPacketCodecTest` bölünmesi); Faz 8/9/9.1'de protokole dokunulmadı (`FINAL_REPORT_7` elle yazım hatasıydı, kapsam ihlali yok). `tools/test_inventory.py` eklendi ve `docs/phase0/TEST_INVENTORY.md` XML çıktılarından otomatik üretildi.
 - **Görev 6:** Yeni panik-güvenli Türkçe metinlerle toplam 14 Compose ekran görüntüsü (`a..n`, `1080×2400`, açık tema; konum alındı, konum alınamadı, 47 dk eski konum, iptal onay penceresi, %200 yazı boyutu, pil %10, gönüllü iki rozet, Bluetooth kapalı dahil) `docs/screens/android/` altına üretildi.
 - **Görev 7:** `SosScreenPowerAuditTest` Robolectric Looper temizliği düzeltildi (`AppNotIdleException` giderildi); tam Gradle (79 görev, **218 toplam test**, 0 hata), `/panel` (build + 8/8 Vitest), yasak ifade + ham UI enum taraması (0 ihlal), 5 `.ps1` Parser (`parseErrors=0`), `tools/test_inventory.py` ve **6/6 yeni mutasyon** (`F92_M1`–`F92_M6`) geçti. `docs/FINAL_REPORT_9.md` yazıldı.
+
+---
+
+## 2026-11-29 — Faz 9.3: Kullanıcı Tarafı Tasarım + Ekran Düzeltmeleri
+- **Adım 1 (Tasarım Sistemi & T2):** `docs/DESIGN_SYSTEM.md`, `CanBagiDesignSystem.kt` (açık/koyu renk token'ları, tipografi 32/28/22/20/16sp, 8dp ızgara, 24dp kart, ≥56dp dokunma alanı, 10 Material vektör simgesi) ve `DesignSystemContrastTest` (26 renk çifti WCAG AA ≥4.5:1) eklendi.
