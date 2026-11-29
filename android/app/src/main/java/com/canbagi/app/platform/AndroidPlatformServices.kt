@@ -77,24 +77,33 @@ object AppLocalStoreProvider {
     @Volatile
     private var cachedStore: LocalStore? = null
 
+    @Volatile
+    var lastFallbackUserMessage: String? = null
+        private set
+
     fun get(context: Context): LocalStore {
         cachedStore?.let { return it }
         synchronized(this) {
             cachedStore?.let { return it }
-            val created: LocalStore = runCatching {
-                val db = CanBagiDatabase.openEncrypted(context.applicationContext)
-                RoomSqlCipherLocalStore(db)
-            }.getOrElse { err ->
-                Log.w(SpikeConfig.LOG_TAG, "RoomSqlCipher açılamadı (${err.javaClass.simpleName}); bellek içi yedek etkin")
-                FallbackInMemoryLocalStore()
-            }
-            cachedStore = created
-            return created
+            val outcome = com.canbagi.app.domain.ResilientLocalStoreOpener(
+                openEncryptedStore = {
+                    val db = CanBagiDatabase.openEncrypted(context.applicationContext)
+                    RoomSqlCipherLocalStore(db)
+                },
+                createInMemoryFallback = { FallbackInMemoryLocalStore() },
+                onStoreFallbackLogged = { detail ->
+                    Log.w(SpikeConfig.LOG_TAG, "RoomSqlCipher açılamadı ($detail); bellek içi yedek etkin")
+                }
+            ).openSafely()
+            lastFallbackUserMessage = outcome.userMessage
+            cachedStore = outcome.store
+            return outcome.store
         }
     }
 
     internal fun resetForTest() {
         cachedStore = null
+        lastFallbackUserMessage = null
     }
 }
 

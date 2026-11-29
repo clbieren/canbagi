@@ -134,6 +134,7 @@ fun VictimSosSection(
     reduceMotion: Boolean = false,
     stoppedFeedbackVisible: Boolean = false,
     initialStopSheetStep: StopSheetStep = StopSheetStep.HIDDEN,
+    criticalHealthWarning: String? = null,
     showDevGear: Boolean = false,
     onOpenDevSettings: () -> Unit = {}
 ) {
@@ -149,6 +150,7 @@ fun VictimSosSection(
             nowMonotonicMs = nowMonotonicMs,
             reduceMotion = reduceMotion,
             initialStopSheetStep = initialStopSheetStep,
+            criticalHealthWarning = criticalHealthWarning,
             onCall112 = onCall112,
             onCancelSos = onCancelSos,
             onMarkSafe = onMarkSafe,
@@ -295,15 +297,27 @@ fun ReadySosScreen(
             }
         }
 
-        // Tek öncelikli uyarı bandı (aynı anda EN FAZLA 1)
+        // Tek öncelikli uyarı bandı (aynı anda EN FAZLA 1; engelleyici olmayanlar sarı/bilgi renginde, SOS'u engellemez)
         if (warningBanner != null) {
             val isError = warningBanner.kind == PriorityBannerKind.NO_CONSENT || warningBanner.kind == PriorityBannerKind.BLUETOOTH_OFF
-            val bannerBg = if (isError) colors.errorContainer else colors.warningContainer
-            val bannerFg = if (isError) colors.error else colors.warning
+            val isInfo = warningBanner.kind == PriorityBannerKind.OTA_RECHECK_BATTERY ||
+                warningBanner.kind == PriorityBannerKind.NOTIFICATION_PERMISSION_MISSING
+            val bannerBg = when {
+                isError -> colors.errorContainer
+                isInfo -> colors.infoContainer
+                else -> colors.warningContainer
+            }
+            val bannerFg = when {
+                isError -> colors.error
+                isInfo -> colors.info
+                else -> colors.warning
+            }
             val bannerIcon = when (warningBanner.kind) {
                 PriorityBannerKind.BLUETOOTH_OFF -> CanBagiIcons.Bluetooth
                 PriorityBannerKind.LOCATION_OFF -> CanBagiIcons.LocationOff
                 PriorityBannerKind.NO_CONSENT -> CanBagiIcons.Error
+                PriorityBannerKind.BATTERY_OPT_DISABLED, PriorityBannerKind.OTA_RECHECK_BATTERY -> CanBagiIcons.Battery
+                PriorityBannerKind.NOTIFICATION_PERMISSION_MISSING -> CanBagiIcons.Info
                 else -> CanBagiIcons.Warning
             }
             Card(
@@ -504,6 +518,7 @@ fun ActiveSosScreen(
     reduceMotion: Boolean = false,
     initialStopSheetStep: StopSheetStep = StopSheetStep.HIDDEN,
     initialTipVisible: Boolean = true,
+    criticalHealthWarning: String? = null,
     onCall112: () -> Unit,
     onCancelSos: () -> Unit,
     onMarkSafe: () -> Unit,
@@ -730,6 +745,18 @@ fun ActiveSosScreen(
                         textColor = if (lowBat) colors.warning else colors.textPrimary,
                         contentDesc = "Pil durumu: $batText"
                     )
+
+                    // 4) Faz 9.5 G4: Aktif çağrı sırasında kritik ayar bozulursa (Bluetooth kapandı / arka plan kısıtlı) kırmızı uyarı
+                    if (criticalHealthWarning != null) {
+                        StatusListRow(
+                            leadingIcon = CanBagiIcons.Error,
+                            text = criticalHealthWarning,
+                            trailingIcon = CanBagiIcons.Error,
+                            tint = colors.error,
+                            textColor = colors.error,
+                            contentDesc = "Kritik ayar uyarısı: $criticalHealthWarning"
+                        )
+                    }
                 }
             }
 

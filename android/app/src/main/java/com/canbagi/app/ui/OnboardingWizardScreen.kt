@@ -93,6 +93,7 @@ fun OnboardingWizardScreen(
                 WizardItemRow(CanBagiIcons.Info, colors.info, stringResource(R.string.wiz4_step1_item1))
                 WizardItemRow(CanBagiIcons.Warning, colors.warning, stringResource(R.string.wiz4_step1_item2))
                 WizardItemRow(CanBagiIcons.Warning, colors.warning, stringResource(R.string.wiz4_step1_item3))
+                WizardItemRow(CanBagiIcons.Info, colors.info, stringResource(R.string.wiz4_step1_android_only))
                 Spacer(modifier = Modifier.height(CanBagiTokens.Spacing.itemGap))
                 Button(
                     onClick = { step = 2 },
@@ -270,12 +271,23 @@ fun OnboardingWizardScreen(
                     elevation = CardDefaults.cardElevation(CanBagiTokens.Spacing.elevationNone),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = OemBatteryGuidance.forManufacturer(manufacturer),
-                        style = CanBagiTokens.Type.body,
-                        color = colors.info,
-                        modifier = Modifier.padding(CanBagiTokens.Spacing.itemGap)
-                    )
+                    Column(
+                        modifier = Modifier.padding(CanBagiTokens.Spacing.itemGap),
+                        verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap)
+                    ) {
+                        Text(
+                            text = OemBatteryGuidance.forManufacturer(manufacturer),
+                            style = CanBagiTokens.Type.body,
+                            color = colors.info
+                        )
+                        OemBatteryGuidance.extraLockOrSleepTip(manufacturer)?.let { tip ->
+                            Text(
+                                text = tip,
+                                style = CanBagiTokens.Type.bodyBold,
+                                color = colors.info
+                            )
+                        }
+                    }
                 }
                 OutlinedButton(
                     onClick = onRequestBatteryOptimization,

@@ -152,4 +152,15 @@
     <string name="wiz4_btn_battery">Pil Ayarını Aç</string>
     <string name="wiz4_btn_start">Başla</string>
     <string name="wiz4_btn_skip">Atla</string>
+    <!-- Faz 9.5 G4 / G5 / G9c (≤120 karakter, jargonsuz) -->
+    <string name="banner_battery_opt_disabled">Pil kısıtlaması açık. Çağrı arka planda durabilir.</string>
+    <string name="banner_battery_opt_action">Pil Ayarları</string>
+    <string name="banner_notif_perm_missing">Bildirim izni kapalı. Çağrı durumu ekranda görünmeyebilir.</string>
+    <string name="banner_notif_perm_action">Bildirim İzni</string>
+    <string name="banner_ota_recheck_battery">Telefon güncellendi. Pil ayarlarını yeniden kontrol edin.</string>
+    <string name="active_critical_bt_off">Bluetooth kapalı. Çağrı duyulamaz.</string>
+    <string name="active_critical_bg_restricted">Arka plan kısıtlı. Pil ayarından izin verin.</string>
+    <string name="wiz4_step1_android_only">Şu an yalnızca Android telefonlarda çalışır.</string>
+    <string name="error_records_unavailable">Kayıtlar açılamadı. Yardım çağrınız yine de yayınlanabilir.</string>
+    <string name="error_keystore_fallback">Cihaz anahtarı yedek modda çalışıyor.</string>
 </resources>

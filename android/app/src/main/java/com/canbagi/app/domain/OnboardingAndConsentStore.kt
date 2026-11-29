@@ -75,7 +75,7 @@ class SharedPrefsConsentStore(context: Context) : ConsentStore {
 }
 
 /**
- * Faz 9 B4 — Build.MANUFACTURER değerine göre üreticiye özgü pil ve arka plan yönlendirmesi.
+ * Faz 9 B4 + Faz 9.5 G5 — Build.MANUFACTURER değerine göre üreticiye özgü pil ve arka plan yönlendirmesi.
  */
 object OemBatteryGuidance {
     fun forManufacturer(manufacturer: String): String {
@@ -88,9 +88,27 @@ object OemBatteryGuidance {
             norm.contains("samsung") ->
                 "Samsung: Uygulama pil ayarını 'Kısıtlanmamış' yapın."
             norm.contains("oppo") || norm.contains("realme") || norm.contains("oneplus") ->
-                "Oppo/Realme: Pil yönetiminde CanBağı arka plan etkinliğine izin verin."
+                "Oppo/OnePlus: Pil yönetiminde CanBağı arka plan etkinliğine izin verin."
+            norm.contains("vivo") || norm.contains("iqoo") ->
+                "Vivo: Pil ayarlarında CanBağı için yüksek arka plan tüketimine izin verin."
             else ->
                 "Ayarlar > Uygulamalar > CanBağı > Pil bölümünden 'Kısıtlanmamış' seçin."
+        }
+    }
+
+    /** Faz 9.5 G5 — Sihirbaz 4. perdesi için üreticiye özel tek cümlelik ek ipucu. */
+    fun extraLockOrSleepTip(manufacturer: String): String? {
+        val norm = manufacturer.trim().lowercase()
+        return when {
+            norm.contains("xiaomi") || norm.contains("redmi") || norm.contains("poco") ->
+                "Son uygulamalar ekranında CanBağı'nı kilitleyin."
+            norm.contains("samsung") ->
+                "Uyku listesinden çıkarın."
+            norm.contains("huawei") || norm.contains("honor") ->
+                "Uygulama başlatmayı elle yönetin."
+            norm.contains("oppo") || norm.contains("realme") || norm.contains("vivo") || norm.contains("oneplus") ->
+                "Otomatik başlatma ve arka plan iznini açık tutun."
+            else -> null
         }
     }
 }

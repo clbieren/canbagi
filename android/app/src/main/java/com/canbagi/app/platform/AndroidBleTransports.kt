@@ -1,6 +1,7 @@
 package com.canbagi.app.platform
 
 import android.annotation.SuppressLint
+import android.app.PendingIntent
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCallback
@@ -24,9 +25,14 @@ import android.os.Looper
 import android.os.ParcelUuid
 import com.canbagi.app.domain.AdvertisingTransportMode
 import com.canbagi.app.domain.BleAdvertiser
+import com.canbagi.app.domain.BleErrorTracker
 import com.canbagi.app.domain.BleScanner
+import com.canbagi.app.domain.GattAttemptOutcome
 import com.canbagi.app.domain.GattClientTransport
+import com.canbagi.app.domain.GattRetryCoordinator
 import com.canbagi.app.domain.GattServerTransport
+import com.canbagi.app.domain.ScanRestartGuard
+import com.canbagi.app.domain.ScanStartDecision
 import com.canbagi.app.domain.ScannedBleFrame
 import com.canbagi.app.spike.BlePermissions
 import com.canbagi.app.spike.SpikeConfig
@@ -89,6 +95,7 @@ class AndroidBleAdvertiser(private val context: Context) : BleAdvertiser {
             override fun onStartFailure(errorCode: Int) {
                 active = false
                 lastFailureCode = errorCode
+                BleErrorTracker.recordAdvertiseFailure(errorCode)
                 android.util.Log.w(
                     SpikeConfig.LOG_TAG,
                     "ADV_START_FAILURE code=$errorCode ${com.canbagi.app.domain.AdvertiseFailureCodes.describe(errorCode)}"
@@ -118,18 +125,28 @@ class AndroidBleAdvertiser(private val context: Context) : BleAdvertiser {
     override fun lastSuccessMonotonicMs(): Long? = lastSuccessMs
 }
 
-class AndroidBleScanner(private val context: Context) : BleScanner {
+class AndroidBleScanner(
+    private val context: Context,
+    private val restartGuard: ScanRestartGuard = ScanRestartGuard(SystemClockImpl())
+) : BleScanner {
     private var callback: ScanCallback? = null
+    private var pendingScanIntent: PendingIntent? = null
     private var scanning = false
+    private var consecutiveFailures = 0
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     @SuppressLint("MissingPermission")
     override fun startScanning(dutyCyclePercent: Int, onFrame: (ScannedBleFrame) -> Unit): Boolean {
         if (BlePermissions.missingPermissions(context).isNotEmpty()) return false
         val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
         val scanner = btManager?.adapter?.bluetoothLeScanner ?: return false
+        if (restartGuard.tryAcquireStart() is ScanStartDecision.RateLimited) {
+            android.util.Log.w(SpikeConfig.LOG_TAG, "SCAN_RATE_LIMITED_30S_GUARD")
+            return false
+        }
         stopScanning()
 
-        // B3: ScanFilter zorunlu
+        // G6(b): ScanFilter zorunlu + reportDelay (toplu sonuç) ile ekran kapalı tarama
         val filter = ScanFilter.Builder()
             .setManufacturerData(SpikeConfig.TEST_COMPANY_ID, byteArrayOf())
             .build()
@@ -138,20 +155,44 @@ class AndroidBleScanner(private val context: Context) : BleScanner {
             dutyCyclePercent >= 15 -> ScanSettings.SCAN_MODE_BALANCED
             else -> ScanSettings.SCAN_MODE_LOW_POWER
         }
-        val settings = ScanSettings.Builder().setScanMode(mode).build()
+        val settings = ScanSettings.Builder()
+            .setScanMode(mode)
+            .setReportDelay(2_000L)
+            .build()
+
+        fun dispatchResult(result: ScanResult) {
+            val mfg = result.scanRecord?.getManufacturerSpecificData(SpikeConfig.TEST_COMPANY_ID) ?: return
+            val hash = sha256ShortHex(result.device.address)
+            val phy = when (result.primaryPhy) {
+                BluetoothDevice.PHY_LE_1M -> BlePhyType.LE_1M
+                BluetoothDevice.PHY_LE_2M -> BlePhyType.LE_2M
+                BluetoothDevice.PHY_LE_CODED -> BlePhyType.LE_CODED
+                else -> BlePhyType.UNKNOWN
+            }
+            val hasService = result.scanRecord?.serviceUuids?.any { it.uuid == SpikeConfig.TEST_SERVICE_UUID } == true
+            onFrame(ScannedBleFrame(hash, result.rssi, phy, mfg, hasService, gattAddress = result.device.address))
+        }
 
         val cb = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
-                val mfg = result.scanRecord?.getManufacturerSpecificData(SpikeConfig.TEST_COMPANY_ID) ?: return
-                val hash = sha256ShortHex(result.device.address)
-                val phy = when (result.primaryPhy) {
-                    BluetoothDevice.PHY_LE_1M -> BlePhyType.LE_1M
-                    BluetoothDevice.PHY_LE_2M -> BlePhyType.LE_2M
-                    BluetoothDevice.PHY_LE_CODED -> BlePhyType.LE_CODED
-                    else -> BlePhyType.UNKNOWN
+                consecutiveFailures = 0
+                dispatchResult(result)
+            }
+
+            override fun onBatchScanResults(results: MutableList<ScanResult>) {
+                consecutiveFailures = 0
+                for (r in results) dispatchResult(r)
+            }
+
+            override fun onScanFailed(errorCode: Int) {
+                scanning = false
+                consecutiveFailures++
+                BleErrorTracker.recordScanFailure(errorCode)
+                android.util.Log.w(SpikeConfig.LOG_TAG, "SCAN_FAILED code=$errorCode failures=$consecutiveFailures")
+                if (consecutiveFailures <= 5) {
+                    val backoff = restartGuard.failureBackoffMs(consecutiveFailures)
+                    mainHandler.postDelayed({ startScanning(dutyCyclePercent, onFrame) }, backoff)
                 }
-                val hasService = result.scanRecord?.serviceUuids?.any { it.uuid == SpikeConfig.TEST_SERVICE_UUID } == true
-                onFrame(ScannedBleFrame(hash, result.rssi, phy, mfg, hasService, gattAddress = result.device.address))
             }
         }
         callback = cb
@@ -162,13 +203,49 @@ class AndroidBleScanner(private val context: Context) : BleScanner {
         }.getOrDefault(false)
     }
 
+    /**
+     * Faz 9.5 G6(b): İkinci katman PendingIntent taraması (API 26+).
+     * Çift sayımı SightingAggregator (kisaId, seq) anahtarıyla engeller.
+     */
+    @SuppressLint("MissingPermission")
+    fun startPendingIntentLayer(pendingIntent: PendingIntent): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        if (BlePermissions.missingPermissions(context).isNotEmpty()) return false
+        val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+        val scanner = btManager?.adapter?.bluetoothLeScanner ?: return false
+        val filter = ScanFilter.Builder()
+            .setManufacturerData(SpikeConfig.TEST_COMPANY_ID, byteArrayOf())
+            .build()
+        val settings = ScanSettings.Builder()
+            .setScanMode(ScanSettings.SCAN_MODE_LOW_POWER)
+            .build()
+        return runCatching {
+            val status = scanner.startScan(listOf(filter), settings, pendingIntent)
+            if (status == 0) {
+                pendingScanIntent = pendingIntent
+                true
+            } else {
+                BleErrorTracker.recordScanFailure(status)
+                false
+            }
+        }.getOrDefault(false)
+    }
+
     @SuppressLint("MissingPermission")
     override fun stopScanning() {
-        val cb = callback ?: return
+        val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+        val scanner = btManager?.adapter?.bluetoothLeScanner
+        val cb = callback
         callback = null
         scanning = false
-        val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
-        runCatching { btManager?.adapter?.bluetoothLeScanner?.stopScan(cb) }
+        if (cb != null) {
+            runCatching { scanner?.stopScan(cb) }
+        }
+        val pi = pendingScanIntent
+        pendingScanIntent = null
+        if (pi != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            runCatching { scanner?.stopScan(pi) }
+        }
     }
 
     override fun isScanning(): Boolean = scanning
@@ -246,39 +323,59 @@ class AndroidGattClientTransport(private val context: Context) : GattClientTrans
         timeoutMs: Long,
         onResult: (Result<ByteArray>) -> Unit
     ) {
+        val retryCoordinator = GattRetryCoordinator(
+            connectAndRead = { handle, _, onOutcome ->
+                connectOnce(handle, timeoutMs, onOutcome)
+            },
+            closeGatt = { cancelAllInternal() },
+            scheduleDelayed = { delayMs, action -> mainHandler.postDelayed(action, delayMs) },
+            maxAttempts = 3
+        )
+        mainHandler.post {
+            cancelAllInternal()
+            retryCoordinator.fetchWithRetry(deviceHandle, onResult)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun connectOnce(
+        deviceHandle: String,
+        timeoutMs: Long,
+        onOutcome: (GattAttemptOutcome) -> Unit
+    ) {
         mainHandler.post {
             cancelAllInternal()
             val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
             val device = runCatching { btManager?.adapter?.getRemoteDevice(deviceHandle) }.getOrNull()
             if (device == null) {
-                onResult(Result.failure(IllegalArgumentException("Cihaz bulunamadı")))
+                onOutcome(GattAttemptOutcome.Failure(-1, "Cihaz bulunamadı"))
                 return@post
             }
 
             val token = ++activeToken
             var completed = false
 
-            fun finishOnce(result: Result<ByteArray>) {
+            fun finishOnce(outcome: GattAttemptOutcome) {
                 mainHandler.post {
                     if (completed || token != activeToken) return@post
                     completed = true
                     cancelAllInternal()
-                    onResult(result)
+                    onOutcome(outcome)
                 }
             }
 
-            val timeoutTask = Runnable { finishOnce(Result.failure(RuntimeException("GATT timeout"))) }
+            val timeoutTask = Runnable { finishOnce(GattAttemptOutcome.Failure(8, "GATT timeout")) }
             activeTimeout = timeoutTask
             mainHandler.postDelayed(timeoutTask, timeoutMs)
 
             val callback = object : BluetoothGattCallback() {
                 override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
                     if (status != BluetoothGatt.GATT_SUCCESS) {
-                        finishOnce(Result.failure(RuntimeException("GATT status=$status")))
+                        finishOnce(GattAttemptOutcome.Failure(status, "GATT status=$status"))
                     } else if (newState == BluetoothProfile.STATE_CONNECTED) {
                         gatt.requestMtu(247)
                     } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-                        finishOnce(Result.failure(RuntimeException("GATT disconnected")))
+                        finishOnce(GattAttemptOutcome.Failure(8, "GATT disconnected"))
                     }
                 }
 
@@ -288,13 +385,13 @@ class AndroidGattClientTransport(private val context: Context) : GattClientTrans
 
                 override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
                     if (status != BluetoothGatt.GATT_SUCCESS) {
-                        finishOnce(Result.failure(RuntimeException("discoverServices status=$status")))
+                        finishOnce(GattAttemptOutcome.Failure(status, "discoverServices status=$status"))
                         return
                     }
                     val ch = gatt.getService(SpikeConfig.TEST_SERVICE_UUID)
                         ?.getCharacteristic(SpikeConfig.TEST_FULL_PACKET_CHAR_UUID)
                     if (ch == null) {
-                        finishOnce(Result.failure(RuntimeException("Packet karakteristiği bulunamadı")))
+                        finishOnce(GattAttemptOutcome.Failure(-2, "Packet karakteristiği bulunamadı"))
                         return
                     }
                     gatt.readCharacteristic(ch)
@@ -306,8 +403,8 @@ class AndroidGattClientTransport(private val context: Context) : GattClientTrans
                     value: ByteArray,
                     status: Int
                 ) {
-                    if (status == BluetoothGatt.GATT_SUCCESS) finishOnce(Result.success(value))
-                    else finishOnce(Result.failure(RuntimeException("read status=$status")))
+                    if (status == BluetoothGatt.GATT_SUCCESS) finishOnce(GattAttemptOutcome.Success(value))
+                    else finishOnce(GattAttemptOutcome.Failure(status, "read status=$status"))
                 }
 
                 @Deprecated("Deprecated in API 33")
@@ -319,8 +416,8 @@ class AndroidGattClientTransport(private val context: Context) : GattClientTrans
                     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
                         @Suppress("DEPRECATION")
                         val v = characteristic.value ?: ByteArray(0)
-                        if (status == BluetoothGatt.GATT_SUCCESS) finishOnce(Result.success(v))
-                        else finishOnce(Result.failure(RuntimeException("read status=$status")))
+                        if (status == BluetoothGatt.GATT_SUCCESS) finishOnce(GattAttemptOutcome.Success(v))
+                        else finishOnce(GattAttemptOutcome.Failure(status, "read status=$status"))
                     }
                 }
             }

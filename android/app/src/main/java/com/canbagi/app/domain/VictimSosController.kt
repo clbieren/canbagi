@@ -24,18 +24,23 @@ enum class PriorityBannerKind {
     NO_CONSENT,
     BLUETOOTH_OFF,
     MISSING_PERMISSIONS,
-    LOCATION_OFF
+    LOCATION_OFF,
+    OTA_RECHECK_BATTERY,
+    BATTERY_OPT_DISABLED,
+    NOTIFICATION_PERMISSION_MISSING
 }
 
 data class PriorityWarningBanner(
     val kind: PriorityBannerKind,
     val message: String,
-    val actionLabel: String
+    val actionLabel: String,
+    val isBlocking: Boolean = true
 )
 
 /**
- * Faz 9.3 — Ana ekranda aynı anda EN FAZLA 1 uyarı bandı seçer.
- * Öncelik sırası: rıza > Bluetooth > izinler > konum servisi.
+ * Faz 9.3 + Faz 9.5 G4/G5 — Ana ekranda aynı anda EN FAZLA 1 uyarı bandı seçer.
+ * Öncelik sırası: rıza > Bluetooth > izinler > konum servisi > OTA pil kontrolü > pil ayarı kapalı > bildirim izni yok.
+ * Engelleyici olmayan uyarılar (pil ayarı, OTA, bildirim izni) SOS'u ENGELLEMEZ.
  */
 object WarningBannerSelector {
     fun select(
@@ -44,7 +49,10 @@ object WarningBannerSelector {
         bluetoothEnabled: Boolean,
         missingPermissions: List<String>,
         locationEnabled: Boolean,
-        locationRequiredForBle: Boolean
+        locationRequiredForBle: Boolean,
+        ignoringBatteryOptimizations: Boolean = true,
+        hasNotificationPermission: Boolean = true,
+        otaOrAppUpdated: Boolean = false
     ): PriorityWarningBanner? {
         if (!consentAccepted) {
             val msg = if (consentAttemptedWithoutConsent) {
@@ -52,27 +60,54 @@ object WarningBannerSelector {
             } else {
                 "Çağrı için önce izin vermelisiniz."
             }
-            return PriorityWarningBanner(PriorityBannerKind.NO_CONSENT, msg, "İzin Ver")
+            return PriorityWarningBanner(PriorityBannerKind.NO_CONSENT, msg, "İzin Ver", isBlocking = true)
         }
         if (!bluetoothEnabled) {
             return PriorityWarningBanner(
                 PriorityBannerKind.BLUETOOTH_OFF,
                 "Bluetooth kapalı. Çağrı duyulamaz.",
-                "Bluetooth'u Aç"
+                "Bluetooth'u Aç",
+                isBlocking = true
             )
         }
         if (missingPermissions.isNotEmpty()) {
             return PriorityWarningBanner(
                 PriorityBannerKind.MISSING_PERMISSIONS,
                 "İzinler eksik. Çağrı başlatılamaz.",
-                "İzinleri Ver"
+                "İzinleri Ver",
+                isBlocking = true
             )
         }
         if (locationRequiredForBle && !locationEnabled) {
             return PriorityWarningBanner(
                 PriorityBannerKind.LOCATION_OFF,
                 "Konum kapalı. Yakın çağrılar duyulamaz.",
-                "Konumu Aç"
+                "Konumu Aç",
+                isBlocking = true
+            )
+        }
+        if (otaOrAppUpdated) {
+            return PriorityWarningBanner(
+                PriorityBannerKind.OTA_RECHECK_BATTERY,
+                "Telefon güncellendi. Pil ayarlarını yeniden kontrol edin.",
+                "Pil Ayarları",
+                isBlocking = false
+            )
+        }
+        if (!ignoringBatteryOptimizations) {
+            return PriorityWarningBanner(
+                PriorityBannerKind.BATTERY_OPT_DISABLED,
+                "Pil kısıtlaması açık. Çağrı arka planda durabilir.",
+                "Pil Ayarları",
+                isBlocking = false
+            )
+        }
+        if (!hasNotificationPermission) {
+            return PriorityWarningBanner(
+                PriorityBannerKind.NOTIFICATION_PERMISSION_MISSING,
+                "Bildirim izni kapalı. Çağrı durumu ekranda görünmeyebilir.",
+                "Bildirim İzni",
+                isBlocking = false
             )
         }
         return null
