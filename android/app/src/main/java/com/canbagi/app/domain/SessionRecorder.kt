@@ -201,14 +201,23 @@ class SessionRecorder(
     }
 
     /**
-     * Faz 9 C3 — Özet üstte, olay kayıtları altta tek .txt dosyası üretir (Share Sheet ile paylaşım için).
+     * Faz 9 C3 + Faz 9.5 G9(a) — Özet üstte, sağlık/hata teşhis bloğu ve olay kayıtları altta tek .txt dosyası üretir.
      */
-    fun exportReportTxt(targetFile: File, deviceCapabilityBlock: String): File {
+    fun exportReportTxt(
+        targetFile: File,
+        deviceCapabilityBlock: String,
+        diagnosticsBlock: String = ""
+    ): File {
         val summary = computeSummary()
         val lines = readRawLines()
         targetFile.parentFile?.mkdirs()
         val content = buildString {
             appendLine(summary.formatText())
+            if (diagnosticsBlock.isNotBlank()) {
+                appendLine("=== AYAR SAGLIK VE DAYANIKLILIK RAPORU (FAZ 9.5) ===")
+                appendLine(diagnosticsBlock.trim())
+                appendLine()
+            }
             appendLine("=== CIHAZ VE BLE YETENEKLERI ===")
             appendLine(deviceCapabilityBlock.trim())
             appendLine()
@@ -222,6 +231,32 @@ class SessionRecorder(
     }
 
     companion object {
+        fun formatDiagnosticsBlock(
+            health: DeviceHealthSnapshot,
+            manufacturer: String,
+            model: String,
+            androidRelease: String,
+            apiLevel: Int,
+            securityPatch: String,
+            advertiseFailureCounts: Map<Int, Int>,
+            scanFailureCounts: Map<Int, Int>,
+            bluetoothOffCount: Int,
+            bluetoothOnCount: Int,
+            fgsStartCount: Int,
+            fgsDestroyCount: Int
+        ): String = buildString {
+            appendLine("Cihaz: $manufacturer $model | Android $androidRelease (API $apiLevel) | Guvenlik yamasi: $securityPatch")
+            appendLine("Pil muafiyeti (ignoringBatteryOpt): ${health.ignoringBatteryOptimizations}")
+            appendLine("Arka plan kisiti (isBackgroundRestricted): ${health.isBackgroundRestricted}")
+            appendLine("Bekleme kovasi (appStandbyBucket): ${health.standbyBucketLabel()}")
+            appendLine("Pil tasarruf modu: ${health.powerSaveMode}")
+            appendLine("Konum servisi acik: ${health.locationServiceEnabled} | Konum izni: ${health.hasLocationPermission}")
+            appendLine("Bluetooth acik: ${health.bluetoothEnabled} | Ucak modu: ${health.airplaneModeOn} | Bildirim izni: ${health.hasNotificationPermission}")
+            appendLine("onStartFailure kodlari: ${if (advertiseFailureCounts.isEmpty()) "yok" else advertiseFailureCounts}")
+            appendLine("SCAN_FAILED kodlari: ${if (scanFailureCounts.isEmpty()) "yok" else scanFailureCounts}")
+            appendLine("Bluetooth kapanma/acilma sayisi: off=$bluetoothOffCount, on=$bluetoothOnCount")
+            appendLine("Koruma Modu servisi baslangic/olum sayisi: start=$fgsStartCount, destroy=$fgsDestroyCount")
+        }
         const val DEFAULT_MAX_BYTES: Long = 5L * 1024L * 1024L // 5 MB
 
         private val FORBIDDEN_COORD_KEYS = setOf(

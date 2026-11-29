@@ -89,3 +89,26 @@ Beklenen (doğrulanmadı): rozet **"Sunucuya İletildi"**, olay panelde görün�
 | En uzun sessizlik + süreç başlatma | `fgs_screen_off_min` |
 | GATT başarı/deneme, hata 133 | `gatt_success_pct`, `gatt_err133_count`, `gatt_avg_ms` |
 | Bölüm 5 pil tablosu | `battery_pct_per_hr`, `battery_test_notes` |
+
+---
+
+## Faz 9.5 — Dayanıklılık Senaryoları ve Üretici Hazırlık Listesi
+
+### Yeni Saha Senaryoları (`CİHAZ TESTİ BEKLİYOR`)
+- **S3b — Son Uygulamalardan Kaydır (A ve B):** Aktif SOS (A) ve gönüllü tarama (B) çalışırken uygulamayı son uygulamalardan yukarı kaydırın. Koruma Modu kalıcı bildiriminin ve BLE yayınının devam edip etmediğini, sistem öldürdüyse tekrar açıldığında uyarı çıkıp çıkmadığını not edin.
+- **S9 — Bluetooth'u Elle Kapat/Aç:** Aktif çağrı sırasında Bluetooth'u hızlı ayar panelinden kapatın (kırmızı uyarı satırı/bandı görünmeli), 5 sn sonra tekrar açın. Koruma Modu yayınının ve taramasının kullanıcı dokunmadan kendiliğinden devam edip etmediğini doğrulayın.
+- **S10 — Uçak Modunu Aç/Kapat:** Aktif çağrıda uçak modunu açın; Bluetooth kapandıysa uyarıyı gözlemleyin. Bluetooth'u elle yeniden açtığınızda yayının otomatik geri döndüğünü doğrulayın.
+- **S11 — Pil Tasarrufunu Aç:** Cihazın sistem pil tasarrufunu açın. Yayının kesilip kesilmediğini ve Seans Raporu'ndaki `Pil tasarruf modu: true` kaydını kontrol edin.
+- **S12 — 3 Saat Bekleme (Derin Uyku / Doze):** Ekran kapalı 3 saat bekledikten sonra A telefonunun yayınının hâlâ B tarafından duyulup duyulmadığını, `Son yayın` ve `age_min` sayaçlarının derin uyku süresini doğru yansıtıp yansıtmadığını ölçün.
+
+### Üretici Hazırlık Listesi (Seans Öncesi)
+- **Xiaomi / Redmi / Poco (MIUI / HyperOS):**
+  - Ayarlar → Uygulamalar → CanBağı → **Otomatik başlatma (Autostart): AÇIK**.
+  - Pil tasarrufu: **Kısıtlama yok**.
+  - Son uygulamalar ekranında CanBağı kartına uzun basıp **Kilitle (Lock)** simgesini etkinleştirin.
+  - Geliştirici seçenekleri: **USB üzerinden yükleme (Install via USB): AÇIK** (`kur.ps1` için).
+- **Samsung (One UI):**
+  - Pil → Arka plan kullanım sınırları → CanBağı'nı **Uyku / Derin uyku listesi dışında** tutun ("Asla uyutulmayan uygulamalar").
+  - Uygulama pil ayarı: **Kısıtlanmamış**.
+- **Huawei / Honor (EMUI / MagicOS):**
+  - Pil → Uygulama başlatma → CanBağı için **"Otomatik yönet"i KAPATIN**, **"Elle yönet"** altında Otomatik başlatma, İkincil başlatma ve Arka planda çalışmayı açın.

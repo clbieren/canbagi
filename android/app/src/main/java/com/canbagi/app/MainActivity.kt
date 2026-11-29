@@ -6,6 +6,8 @@ import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.widget.Toast
@@ -13,8 +15,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,26 +41,31 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.canbagi.app.domain.BleErrorTracker
 import com.canbagi.app.domain.BleHardwareProfile
+import com.canbagi.app.domain.BluetoothStateRecoveryManager
 import com.canbagi.app.domain.PriorityBannerKind
 import com.canbagi.app.domain.SessionEventType
 import com.canbagi.app.domain.SessionRecorder
 import com.canbagi.app.domain.SharedPrefsConsentStore
 import com.canbagi.app.domain.SharedPrefsSosUiStateStore
+import com.canbagi.app.domain.SystemChangeDetector
+import com.canbagi.app.domain.UploadTrigger
 import com.canbagi.app.domain.VerifiedOutboxSyncer
 import com.canbagi.app.domain.VictimSosController
 import com.canbagi.app.domain.VolunteerCapturePipeline
 import com.canbagi.app.domain.WarningBannerSelector
 import com.canbagi.app.platform.AndroidBleAdvertiser
 import com.canbagi.app.platform.AndroidBleScanner
+import com.canbagi.app.platform.AndroidBluetoothStateMonitor
 import com.canbagi.app.platform.AndroidConnectivityMonitor
+import com.canbagi.app.platform.AndroidDeviceHealthChecker
 import com.canbagi.app.platform.AndroidEmergencyDialer
 import com.canbagi.app.platform.AndroidGattClientTransport
 import com.canbagi.app.platform.AndroidGattServerTransport
@@ -76,6 +81,7 @@ import com.canbagi.app.platform.ProtectionDesiredStore
 import com.canbagi.app.platform.ProtectionModeService
 import com.canbagi.app.platform.RegistrationResult
 import com.canbagi.app.platform.ServerSettingsStore
+import com.canbagi.app.platform.SharedPrefsSystemFingerprintStore
 import com.canbagi.app.platform.SystemClockImpl
 import com.canbagi.app.spike.BleCapabilityFormatter
 import com.canbagi.app.spike.BleCapabilityProbe
@@ -197,6 +203,74 @@ private fun CanBagiAppRoot() {
     val protectionState by ProtectionModeService.state.collectAsState()
     val bleScanner = remember { AndroidBleScanner(appCtx) }
     val gattClient = remember { AndroidGattClientTransport(appCtx) }
+    var deviceHealth by remember { mutableStateOf(AndroidDeviceHealthChecker.check(appCtx)) }
+    var otaOrAppUpdated by remember {
+        mutableStateOf(
+            SystemChangeDetector(SharedPrefsSystemFingerprintStore(appCtx))
+                .checkAndUpdate(Build.FINGERPRINT ?: "unknown", BuildConfig.VERSION_CODE.toLong())
+        )
+    }
+    var volunteerScanActive by remember { mutableStateOf(false) }
+
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    val btRecoveryManager = remember {
+        BluetoothStateRecoveryManager(
+            isProtectionActive = { victimUiState.protectionModeActive || protectionState.isActive },
+            restartAdvertising = {
+                victimUiState = victimController.cancelSosAndStop()
+                victimUiState = victimController.triggerSos { updated -> victimUiState = updated }
+                victimUiState.protectionModeActive
+            },
+            restartScanning = {
+                if (!volunteerScanActive) true
+                else bleScanner.startScanning(dutyCyclePercent = 25) { _ -> }
+            },
+            scheduleDelayed = { delayMs, action -> mainHandler.postDelayed(action, delayMs) },
+            onStateTransition = { _ -> deviceHealth = AndroidDeviceHealthChecker.check(appCtx) }
+        )
+    }
+    val btStateMonitor = remember { AndroidBluetoothStateMonitor(appCtx, btRecoveryManager) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        btStateMonitor.register()
+        val obs = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                deviceHealth = AndroidDeviceHealthChecker.check(appCtx)
+                missingPermissions = BlePermissions.missingPermissions(context)
+                capabilities = BleCapabilityProbe.probe(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(obs)
+            btStateMonitor.unregister()
+        }
+    }
+
+    val uploadTrigger = remember {
+        UploadTrigger(
+            isProtectionServiceRunning = { ProtectionModeService.state.value.isActive },
+            isInternetAvailable = { connectivityMonitor.isInternetAvailable() },
+            runDirectUpload = { onComplete ->
+                scope.launch {
+                    try {
+                        val url = ServerSettingsStore.getServerUrl(appCtx).trim()
+                        if (url.isNotBlank() && consentStore.load().accepted) {
+                            withContext(Dispatchers.IO) {
+                                val api = HttpUploadApi(baseUrl = url, allowInsecureHttpForTest = BuildConfig.DEBUG)
+                                VerifiedOutboxSyncer(localStore, api, connectivityMonitor, SystemClockImpl()).syncOnce()
+                            }
+                        }
+                    } finally {
+                        onComplete()
+                    }
+                }
+            },
+            enqueueWorkManagerFallback = { OutboxSyncWorker.enqueueWhenConnected(appCtx) }
+        )
+    }
+
     val volunteerPipeline = remember {
         VolunteerCapturePipeline(
             observerSigner = AppCryptoProvider.createSignerProvider(appCtx).getSigner(),
@@ -207,11 +281,10 @@ private fun CanBagiAppRoot() {
             onStoreUpdated = {
                 nearbyRecords = localStore.allRecords()
                 outboxPendingCount = localStore.allRecords().count { !it.uploadedToServer && !localStore.isAcked(it.key) }
-                OutboxSyncWorker.enqueueWhenConnected(appCtx)
+                uploadTrigger.triggerIfOnline()
             }
         )
     }
-    var volunteerScanActive by remember { mutableStateOf(false) }
 
     var serverUrl by remember { mutableStateOf(ServerSettingsStore.getServerUrl(context)) }
     var serverStatusLabel by remember { mutableStateOf(if (serverUrl.isBlank()) "sunucu: ayarlı değil" else "sunucu: bekleniyor") }
@@ -377,10 +450,13 @@ private fun CanBagiAppRoot() {
             val warningBanner = WarningBannerSelector.select(
                 consentAccepted = consentRecord.accepted,
                 consentAttemptedWithoutConsent = victimUiState.consentBlockedAttempt,
-                bluetoothEnabled = capabilities.bluetoothEnabled,
+                bluetoothEnabled = deviceHealth.bluetoothEnabled && capabilities.bluetoothEnabled,
                 missingPermissions = missingPermissions,
-                locationEnabled = isLocationEnabled(),
-                locationRequiredForBle = !SpikeConfig.IS_NEVER_FOR_LOCATION_VARIANT
+                locationEnabled = deviceHealth.locationServiceEnabled,
+                locationRequiredForBle = !SpikeConfig.IS_NEVER_FOR_LOCATION_VARIANT,
+                ignoringBatteryOptimizations = deviceHealth.ignoringBatteryOptimizations,
+                hasNotificationPermission = deviceHealth.hasNotificationPermission,
+                otaOrAppUpdated = otaOrAppUpdated
             )
             val liveness = victimController.evaluateBroadcastLiveness(
                 nowMs = nowMonotonicMs,
@@ -473,7 +549,21 @@ private fun CanBagiAppRoot() {
                                     runCatching {
                                         val reportFile = File(context.cacheDir, "session_reports/canbagi_seans_raporu.txt")
                                         val block = BleCapabilityFormatter.toMatrixCsvRow(capabilities) + "\n" + BleCapabilityFormatter.toJson(capabilities)
-                                        sessionRecorder.exportReportTxt(reportFile, block)
+                                        val diag = SessionRecorder.formatDiagnosticsBlock(
+                                            health = AndroidDeviceHealthChecker.check(appCtx),
+                                            manufacturer = Build.MANUFACTURER ?: "unknown",
+                                            model = Build.MODEL ?: "unknown",
+                                            androidRelease = Build.VERSION.RELEASE ?: "unknown",
+                                            apiLevel = Build.VERSION.SDK_INT,
+                                            securityPatch = Build.VERSION.SECURITY_PATCH ?: "unknown",
+                                            advertiseFailureCounts = BleErrorTracker.advertiseFailureCounts(),
+                                            scanFailureCounts = BleErrorTracker.scanFailureCounts(),
+                                            bluetoothOffCount = btRecoveryManager.offEventCount,
+                                            bluetoothOnCount = btRecoveryManager.onEventCount,
+                                            fgsStartCount = ProtectionModeService.startCount.get(),
+                                            fgsDestroyCount = ProtectionModeService.destroyCount.get()
+                                        )
+                                        sessionRecorder.exportReportTxt(reportFile, block, diag)
                                         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", reportFile)
                                         val share = Intent(Intent.ACTION_SEND).apply {
                                             type = "text/plain"
@@ -524,9 +614,25 @@ private fun CanBagiAppRoot() {
                                     PriorityBannerKind.BLUETOOTH_OFF -> runCatching { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
                                     PriorityBannerKind.MISSING_PERMISSIONS -> if (missingPermissions.isNotEmpty()) permissionLauncher.launch(missingPermissions.toTypedArray())
                                     PriorityBannerKind.LOCATION_OFF -> runCatching { context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
+                                    PriorityBannerKind.OTA_RECHECK_BATTERY, PriorityBannerKind.BATTERY_OPT_DISABLED -> {
+                                        otaOrAppUpdated = false
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))
+                                            )
+                                        }
+                                    }
+                                    PriorityBannerKind.NOTIFICATION_PERMISSION_MISSING -> {
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                            )
+                                        }
+                                    }
                                     else -> Unit
                                 }
                             },
+                            criticalHealthWarning = deviceHealth.activeCriticalWarning(),
                             onRestartBroadcast = {
                                 ProtectionDesiredStore.setDesired(context, true)
                                 ProtectionModeService.start(context)

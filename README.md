@@ -2,7 +2,7 @@
 
 İnternet ve hücresel şebeke çöktüğünde, afetzede cihazının kısa bir SOS sinyalini BLE (Bluetooth Low Energy) ile yayınlamasını, gönüllü cihazların bunu yakalayıp cihazda saklamasını (store-and-forward) ve internet bulduğunda yetkili sunucuya iletmesini hedefleyen **tamamlayıcı "B planı"** katmanı.
 
-> **Önemli İlke:** CanBağı; 112, AFAD Acil veya BiP'in yerine geçmez, onları tamamlar. Gerçek cihazda ölçülmemiş hiçbir menzil, enkaz içi erişim veya kurum entegrasyonu iddiası yapılmaz.
+> **Önemli İlke:** CanBağı; 112, AFAD Acil veya BiP'in yerine geçmez, onları tamamlar. Gerçek cihazda ölçülmemiş hiçbir menzil, enkaz içi erişim veya kurum entegrasyonu iddiası yapılmaz. **Şu an yalnızca Android telefonlarda çalışır.**
 
 ## Depo Yapısı (Monorepo)
 
