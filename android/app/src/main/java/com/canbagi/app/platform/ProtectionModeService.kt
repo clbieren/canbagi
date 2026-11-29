@@ -15,7 +15,11 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import com.canbagi.app.BuildConfig
 import com.canbagi.app.R
+import com.canbagi.app.domain.SharedPrefsConsentStore
+import com.canbagi.app.domain.UploadTrigger
+import com.canbagi.app.domain.VerifiedOutboxSyncer
 import com.canbagi.app.spike.FgsUptimeTracker
 import com.canbagi.app.spike.SpikeConfig
 import com.canbagi.core.PowerStateMachine
@@ -23,6 +27,8 @@ import com.canbagi.core.PowerTier
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 data class ProtectionModeState(
     val isActive: Boolean = false,
@@ -43,6 +49,9 @@ class ProtectionModeService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private val powerMachine = PowerStateMachine()
     private val uptimeTracker = FgsUptimeTracker(HEARTBEAT_INTERVAL_SEC)
+    private val uploadExecutor = Executors.newSingleThreadExecutor()
+    private var unobserveConnectivity: (() -> Unit)? = null
+    private var uploadTrigger: UploadTrigger? = null
 
     private val heartbeatRunnable = object : Runnable {
         override fun run() {
@@ -76,10 +85,12 @@ class ProtectionModeService : Service() {
                 _state.value = _state.value.copy(powerTier = profile.tier)
             }
             else -> {
+                startCount.incrementAndGet()
                 startForegroundSafe()
                 uptimeTracker.start(SystemClock.elapsedRealtime())
                 handler.removeCallbacks(heartbeatRunnable)
                 handler.postDelayed(heartbeatRunnable, HEARTBEAT_INTERVAL_SEC * 1000L)
+                setupConnectivityUploadObserver()
                 _state.value = ProtectionModeState(
                     isActive = true,
                     powerTier = powerMachine.currentTier,
@@ -89,6 +100,35 @@ class ProtectionModeService : Service() {
             }
         }
         return START_STICKY
+    }
+
+    private fun setupConnectivityUploadObserver() {
+        unobserveConnectivity?.invoke()
+        val appCtx = applicationContext
+        val connectivity = AndroidConnectivityMonitor(appCtx)
+        val trigger = UploadTrigger(
+            isProtectionServiceRunning = { _state.value.isActive },
+            isInternetAvailable = { connectivity.isInternetAvailable() },
+            runDirectUpload = { onComplete ->
+                uploadExecutor.execute {
+                    try {
+                        if (!SharedPrefsConsentStore(appCtx).load().accepted) return@execute
+                        val url = ServerSettingsStore.getServerUrl(appCtx).trim()
+                        if (url.isBlank()) return@execute
+                        val store = AppLocalStoreProvider.get(appCtx)
+                        val api = HttpUploadApi(baseUrl = url, allowInsecureHttpForTest = BuildConfig.DEBUG)
+                        VerifiedOutboxSyncer(store, api, connectivity, SystemClockImpl()).syncOnce()
+                    } finally {
+                        onComplete()
+                    }
+                }
+            },
+            enqueueWorkManagerFallback = { OutboxSyncWorker.enqueueWhenConnected(appCtx) }
+        )
+        uploadTrigger = trigger
+        unobserveConnectivity = connectivity.observeConnectivity { online ->
+            trigger.onConnectivityChanged(online)
+        }
     }
 
     private fun startForegroundSafe() {
@@ -116,7 +156,11 @@ class ProtectionModeService : Service() {
     }
 
     override fun onDestroy() {
+        destroyCount.incrementAndGet()
+        unobserveConnectivity?.invoke()
+        unobserveConnectivity = null
         handler.removeCallbacks(heartbeatRunnable)
+        uploadExecutor.shutdownNow()
         _state.value = _state.value.copy(isActive = false, lastSummary = "Koruma modu durduruldu")
         super.onDestroy()
     }
@@ -129,6 +173,9 @@ class ProtectionModeService : Service() {
         const val ACTION_UPDATE_BATTERY = "com.canbagi.app.platform.PROTECTION_BATTERY"
         const val EXTRA_BATTERY_PCT = "battery_pct"
         private const val HEARTBEAT_INTERVAL_SEC = 60L
+
+        val startCount = AtomicInteger(0)
+        val destroyCount = AtomicInteger(0)
 
         private val _state = MutableStateFlow(ProtectionModeState())
         val state: StateFlow<ProtectionModeState> = _state.asStateFlow()
