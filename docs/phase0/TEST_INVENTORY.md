@@ -14,10 +14,10 @@
 | `:core` | 9 | **29** | 0 | 0 |
 | `:server` | 7 | **42** | 0 | 0 |
 | `:sim` | 2 | **10** | 0 | 0 |
-| `:app` | 28 | **111** | 0 | 0 |
-| **JVM/Robolectric Toplam** | 54 | **229** | 0 | 0 |
+| `:app` | 34 | **133** | 0 | 0 |
+| **JVM/Robolectric Toplam** | 60 | **251** | 0 | 0 |
 | `/panel` (Vitest) | 1 (`panel.test.tsx`) | **8** | 0 | 0 |
-| **GENEL TOPLAM** | — | **237** | 0 | 0 |
+| **GENEL TOPLAM** | — | **259** | 0 | 0 |
 
 ## Modül: `:protocol` (37 test)
 | Test Sınıfı | Test | Başarısız | Atlanan |
@@ -61,16 +61,22 @@
 | `SimulatorTest` | 2 | 0 | 0 |
 | `SimV2Test` | 8 | 0 | 0 |
 
-## Modül: `:app` (111 test)
+## Modül: `:app` (133 test)
 | Test Sınıfı | Test | Başarısız | Atlanan |
 |---|---:|---:|---:|
 | `AdvertiseFailureCodesTest` | 1 | 0 | 0 |
+| `BluetoothStateRecoveryTest` | 4 | 0 | 0 |
+| `DeepSleepClockResilienceTest` | 2 | 0 | 0 |
+| `DeviceHealthAndOtaTest` | 5 | 0 | 0 |
 | `ErrorPathsAndMessagesTest` | 3 | 0 | 0 |
+| `KeystoreAndStoreFallbacksTest` | 2 | 0 | 0 |
 | `Phase2DomainControllerTest` | 3 | 0 | 0 |
 | `RealPathScenariosTest` | 6 | 0 | 0 |
+| `ScanAndGattResilienceTest` | 5 | 0 | 0 |
 | `SessionRecorderTest` | 4 | 0 | 0 |
 | `SosLocationAuditTest` | 4 | 0 | 0 |
 | `StaleLocationRadiusTest` | 5 | 0 | 0 |
+| `UploadTriggerTest` | 4 | 0 | 0 |
 | `AndroidLocationSourceTest` | 7 | 0 | 0 |
 | `HttpUploadApiTest` | 2 | 0 | 0 |
 | `Phase8WiringAndMutationTest` | 6 | 0 | 0 |
