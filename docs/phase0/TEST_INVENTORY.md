@@ -14,10 +14,10 @@
 | `:core` | 9 | **29** | 0 | 0 |
 | `:server` | 7 | **42** | 0 | 0 |
 | `:sim` | 2 | **10** | 0 | 0 |
-| `:app` | 27 | **105** | 0 | 0 |
-| **JVM/Robolectric Toplam** | 53 | **223** | 0 | 0 |
+| `:app` | 28 | **111** | 0 | 0 |
+| **JVM/Robolectric Toplam** | 54 | **229** | 0 | 0 |
 | `/panel` (Vitest) | 1 (`panel.test.tsx`) | **8** | 0 | 0 |
-| **GENEL TOPLAM** | — | **231** | 0 | 0 |
+| **GENEL TOPLAM** | — | **237** | 0 | 0 |
 
 ## Modül: `:protocol` (37 test)
 | Test Sınıfı | Test | Başarısız | Atlanan |
@@ -61,7 +61,7 @@
 | `SimulatorTest` | 2 | 0 | 0 |
 | `SimV2Test` | 8 | 0 | 0 |
 
-## Modül: `:app` (105 test)
+## Modül: `:app` (111 test)
 | Test Sınıfı | Test | Başarısız | Atlanan |
 |---|---:|---:|---:|
 | `AdvertiseFailureCodesTest` | 1 | 0 | 0 |
@@ -85,9 +85,10 @@
 | `PermissionMatrixTest` | 5 | 0 | 0 |
 | `ScanRecordParserTest` | 3 | 0 | 0 |
 | `AccessibilityAndResilienceComposeTest` | 4 | 0 | 0 |
-| `AndroidScreenshotsTest` | 18 | 0 | 0 |
+| `AndroidScreenshotsTest` | 19 | 0 | 0 |
 | `CompactScreenScreenshotsTest` | 2 | 0 | 0 |
 | `OnboardingAndConsentComposeTest` | 3 | 0 | 0 |
+| `PinnedActionBarLayoutTest` | 4 | 0 | 0 |
 | `DesignSystemContrastTest` | 2 | 0 | 0 |
-| `VictimScreenPanicUiTest` | 7 | 0 | 0 |
+| `VictimScreenPanicUiTest` | 8 | 0 | 0 |
 | `VictimSosComposeUiTest` | 2 | 0 | 0 |
