@@ -522,6 +522,26 @@ fun ActiveSosScreen(
                 textAlign = TextAlign.Center
             )
 
+            // G3: Durdurma onay sayfası açıkken kaydırmaya gerek kalmadan hemen görünür (panik UX + 360x640 + %200 yazı boyutu)
+            if (sheetStep != StopSheetStep.HIDDEN) {
+                StopSosBottomSheetOverlay(
+                    step = sheetStep,
+                    onKeepRunning = { sheetStep = StopSheetStep.HIDDEN },
+                    onChooseCancel = { sheetStep = StopSheetStep.CONFIRM_CANCEL },
+                    onChooseSafe = { sheetStep = StopSheetStep.CONFIRM_SAFE },
+                    onConfirmCancel = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        sheetStep = StopSheetStep.HIDDEN
+                        onCancelSos()
+                    },
+                    onConfirmSafe = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        sheetStep = StopSheetStep.HIDDEN
+                        onMarkSafe()
+                    }
+                )
+            } else {
+
             // Ortada 160dp TIKLANAMAZ nabız halkalı durum dairesi (G5)
             Box(
                 contentAlignment = Alignment.Center,
@@ -767,26 +787,7 @@ fun ActiveSosScreen(
                     color = colors.textPrimary
                 )
             }
-        }
-
-        // Alttan açılan onay sayfası (G3 — tek düğme "Çağrıyı Durdur" -> iki seçenekli sayfa)
-        if (sheetStep != StopSheetStep.HIDDEN) {
-            StopSosBottomSheetOverlay(
-                step = sheetStep,
-                onKeepRunning = { sheetStep = StopSheetStep.HIDDEN },
-                onChooseCancel = { sheetStep = StopSheetStep.CONFIRM_CANCEL },
-                onChooseSafe = { sheetStep = StopSheetStep.CONFIRM_SAFE },
-                onConfirmCancel = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    sheetStep = StopSheetStep.HIDDEN
-                    onCancelSos()
-                },
-                onConfirmSafe = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    sheetStep = StopSheetStep.HIDDEN
-                    onMarkSafe()
-                }
-            )
+            } // end else (sheetStep == HIDDEN)
         }
     }
 }
@@ -833,23 +834,17 @@ fun StopSosBottomSheetOverlay(
     onConfirmSafe: () -> Unit
 ) {
     val colors = LocalCanBagiColors.current
-    Surface(
-        color = colors.surface,
-        shape = CanBagiTokens.Shapes.bottomSheet,
-        shadowElevation = CanBagiTokens.Spacing.elevationNone,
-        border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.outline),
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = CanBagiTokens.Spacing.sectionGap)
+            .background(colors.surface, CanBagiTokens.Shapes.bottomSheet)
+            .border(CanBagiTokens.Spacing.borderWidth, colors.outline, CanBagiTokens.Shapes.bottomSheet)
+            .padding(CanBagiTokens.Spacing.screenPadding)
             .testTag("stop_sos_bottom_sheet")
-            .semantics { contentDescription = "Çağrıyı durdurma onay sayfası" }
+            .semantics { contentDescription = "Çağrıyı durdurma onay sayfası" },
+        verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.itemGap)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(CanBagiTokens.Spacing.screenPadding),
-            verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.itemGap)
-        ) {
             when (step) {
                 StopSheetStep.WHY_STOP -> {
                     Text(
@@ -958,7 +953,6 @@ fun StopSosBottomSheetOverlay(
                 }
                 StopSheetStep.HIDDEN -> Unit
             }
-        }
     }
 }
 

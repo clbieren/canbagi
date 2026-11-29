@@ -4,36 +4,29 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.dp
-import com.canbagi.app.domain.AdvertisingTransportMode
+import com.canbagi.app.domain.BroadcastLiveness
 import com.canbagi.app.domain.ConsentRecord
-import com.canbagi.app.domain.PrerequisiteChecker
-import com.canbagi.app.domain.SessionSummary
+import com.canbagi.app.domain.PriorityBannerKind
+import com.canbagi.app.domain.PriorityWarningBanner
 import com.canbagi.app.domain.VictimSosUiState
+import com.canbagi.app.ui.theme.CanBagiTheme
+import com.canbagi.app.ui.theme.LocalCanBagiColors
+import com.canbagi.core.PowerTier
 import com.canbagi.core.SosState
 import com.canbagi.core.StoredMessageRecord
 import com.canbagi.core.TrustLevel
@@ -49,8 +42,8 @@ import java.io.File
 import java.io.FileOutputStream
 
 /**
- * Faz 9.1 Görev 3 — 10 Compose ekran görüntüsü (1080x2400, açık tema, Robolectric NATIVE).
- * Çıktı dizini: docs/screens/android/
+ * Faz 9.3 T3 — 18 adet 1080x2400 (açık+koyu) Compose ekran görüntüsü.
+ * Her test önce ilgili öğenin ekranda olduğunu doğrular, ardından PNG üretir.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -61,35 +54,24 @@ class AndroidScreenshotsTest {
     val composeRule = createAndroidComposeRule<ComponentActivity>()
 
     private val outputDir: File by lazy {
-        // Çalışma dizini android/app -> iki üst dizin repo kökü
         val repoRoot = File(System.getProperty("user.dir") ?: ".").parentFile?.parentFile ?: File(".")
         File(repoRoot, "docs/screens/android").apply { mkdirs() }
     }
 
     @Composable
-    private fun ScreenFrame(fontScale: Float = 1.0f, content: @Composable () -> Unit) {
-        val baseDensity = LocalDensity.current
-        CompositionLocalProvider(LocalDensity provides Density(baseDensity.density, fontScale = fontScale)) {
-            MaterialTheme(
-                colorScheme = lightColorScheme(
-                    primary = Color(0xFFB71C1C),
-                    onPrimary = Color.White,
-                    background = Color(0xFFFAFAFA),
-                    surface = Color.White,
-                    onSurface = Color(0xFF111111)
-                )
-            ) {
+    private fun Frame(darkTheme: Boolean, fontScale: Float = 1.0f, content: @Composable () -> Unit) {
+        val base = LocalDensity.current
+        CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale = fontScale)) {
+            CanBagiTheme(darkTheme = darkTheme) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color(0xFFFAFAFA))
-                        .padding(16.dp)
+                        .background(LocalCanBagiColors.current.background)
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                            .verticalScroll(rememberScrollState())
                     ) {
                         content()
                     }
@@ -98,346 +80,367 @@ class AndroidScreenshotsTest {
         }
     }
 
-    private fun saveScreenshot(filename: String) {
+    private fun savePng(name: String, expectedW: Int = 1080, expectedH: Int = 2400) {
         composeRule.waitForIdle()
         val rootView = composeRule.activity.window.decorView
-        val w = rootView.width.coerceAtLeast(1080)
-        val h = rootView.height.coerceAtLeast(2400)
-        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bmp)
-        rootView.draw(canvas)
-        assertEquals("Genişlik 1080 px olmalı", 1080, bmp.width)
-        assertEquals("Yükseklik 2400 px olmalı", 2400, bmp.height)
-        val out = File(outputDir, filename)
-        FileOutputStream(out).use { fos ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, fos)
-        }
-        assertTrue("PNG dosyası oluşturulmalı: ${out.absolutePath}", out.exists() && out.length() > 1_000L)
+        val bmp = Bitmap.createBitmap(rootView.width.coerceAtLeast(expectedW), rootView.height.coerceAtLeast(expectedH), Bitmap.Config.ARGB_8888)
+        rootView.draw(Canvas(bmp))
+        assertEquals(expectedW, bmp.width)
+        assertEquals(expectedH, bmp.height)
+        val out = File(outputDir, name)
+        FileOutputStream(out).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        assertTrue(out.exists() && out.length() > 1_000L)
     }
 
     @Test
-    fun a_wizardConsentScreen() {
+    fun s01_hazir() {
         composeRule.setContent {
-            ScreenFrame {
+            Frame(darkTheme = false) {
+                ReadySosScreen(
+                    state = VictimSosUiState(sosState = SosState.IDLE, peopleCount = 1, batteryPercent = 80),
+                    showDevGear = true,
+                    onSelectPeople = {}, onTriggerSos = {}, onCall112 = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText("YARDIM İSTE").assertIsDisplayed()
+        savePng("01_hazir.png")
+    }
+
+    @Test
+    fun s02_hazirBluetoothKapali() {
+        val banner = PriorityWarningBanner(PriorityBannerKind.BLUETOOTH_OFF, "Bluetooth kapalı. Çağrı duyulamaz.", "Bluetooth'u Aç")
+        composeRule.setContent {
+            Frame(darkTheme = false) {
+                ReadySosScreen(
+                    state = VictimSosUiState(sosState = SosState.IDLE, batteryPercent = 78),
+                    warningBanner = banner,
+                    onSelectPeople = {}, onTriggerSos = {}, onCall112 = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText("Bluetooth kapalı. Çağrı duyulamaz.").assertIsDisplayed()
+        savePng("02_hazir_bluetooth_kapali.png")
+    }
+
+    @Test
+    fun s03_hazirRizaYokMesaji() {
+        val banner = PriorityWarningBanner(PriorityBannerKind.NO_CONSENT, "Çağrı için önce izin vermelisiniz. Şimdilik yalnızca 112'yi arayabilirsiniz.", "İzin Ver")
+        composeRule.setContent {
+            Frame(darkTheme = false) {
+                ReadySosScreen(
+                    state = VictimSosUiState(sosState = SosState.IDLE, batteryPercent = 80, consentBlockedAttempt = true),
+                    warningBanner = banner,
+                    onSelectPeople = {}, onTriggerSos = {}, onCall112 = {}
+                )
+            }
+        }
+        composeRule.onNodeWithTag("priority_warning_banner").assertIsDisplayed()
+        savePng("03_hazir_riza_yok_mesaji.png")
+    }
+
+    @Test
+    fun s04_aktifKonumAlindi() {
+        composeRule.setContent {
+            Frame(darkTheme = true) {
+                ActiveSosScreen(
+                    state = VictimSosUiState(
+                        sosState = SosState.ACTIVE, protectionModeActive = true, peopleCount = 2, batteryPercent = 76,
+                        hasLocation = true, locationAgeSeconds = 120, locationAccuracyMeters = 25,
+                        sosStartedMonotonicMs = 0L, lastBroadcastMonotonicMs = 716_000L
+                    ),
+                    liveness = BroadcastLiveness(true, 4L, false),
+                    nowMonotonicMs = 720_000L, reduceMotion = true,
+                    onCall112 = {}, onCancelSos = {}, onMarkSafe = {}, onRestartBroadcast = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText("Çağrınız yayında").assertIsDisplayed()
+        composeRule.onNodeWithText("Konum alındı (2 dk önce)").assertIsDisplayed()
+        savePng("04_aktif_konum_alindi.png")
+    }
+
+    @Test
+    fun s05_aktifKonumAlinamadi() {
+        composeRule.setContent {
+            Frame(darkTheme = true) {
+                ActiveSosScreen(
+                    state = VictimSosUiState(
+                        sosState = SosState.ACTIVE, protectionModeActive = true, batteryPercent = 72, hasLocation = false
+                    ),
+                    liveness = BroadcastLiveness(true, 3L, false),
+                    nowMonotonicMs = 60_000L, reduceMotion = true,
+                    onCall112 = {}, onCancelSos = {}, onMarkSafe = {}, onRestartBroadcast = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText("Konum alınamadı").assertIsDisplayed()
+        savePng("05_aktif_konum_alinamadi.png")
+    }
+
+    @Test
+    fun s06_aktifKonumEski47dk() {
+        composeRule.setContent {
+            Frame(darkTheme = true) {
+                ActiveSosScreen(
+                    state = VictimSosUiState(
+                        sosState = SosState.ACTIVE, protectionModeActive = true, batteryPercent = 65,
+                        hasLocation = true, isLocationStale = true, locationAgeSeconds = 47 * 60, locationAccuracyMeters = 2280
+                    ),
+                    liveness = BroadcastLiveness(true, 3L, false),
+                    nowMonotonicMs = 60_000L, reduceMotion = true,
+                    onCall112 = {}, onCancelSos = {}, onMarkSafe = {}, onRestartBroadcast = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText("Konum eski (47 dk önce)").assertIsDisplayed()
+        savePng("06_aktif_konum_eski_47dk.png")
+    }
+
+    @Test
+    fun s07_aktifPil10() {
+        composeRule.setContent {
+            Frame(darkTheme = true) {
+                ActiveSosScreen(
+                    state = VictimSosUiState(
+                        sosState = SosState.ACTIVE, protectionModeActive = true, batteryPercent = 10,
+                        powerTier = PowerTier.TIER_VERY_LOW_5_15, isLowBatteryThrottled = true, hasLocation = true, locationAgeSeconds = 60
+                    ),
+                    liveness = BroadcastLiveness(true, 6L, false),
+                    nowMonotonicMs = 60_000L, reduceMotion = true,
+                    onCall112 = {}, onCancelSos = {}, onMarkSafe = {}, onRestartBroadcast = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText("Pil çok düşük. Yayın seyrekleştirildi.").assertIsDisplayed()
+        savePng("07_aktif_pil_10.png")
+    }
+
+    @Test
+    fun s08_aktifYayinDurdu() {
+        composeRule.setContent {
+            Frame(darkTheme = true) {
+                ActiveSosScreen(
+                    state = VictimSosUiState(
+                        sosState = SosState.ACTIVE, protectionModeActive = true, batteryPercent = 68, hasLocation = true, broadcastStalled = true
+                    ),
+                    liveness = BroadcastLiveness(true, 28L, true),
+                    nowMonotonicMs = 60_000L, reduceMotion = true,
+                    onCall112 = {}, onCancelSos = {}, onMarkSafe = {}, onRestartBroadcast = {}
+                )
+            }
+        }
+        composeRule.onNodeWithTag("broadcast_stalled_row").assertIsDisplayed()
+        savePng("08_aktif_yayin_durdu.png")
+    }
+
+    @Test
+    fun s09_durdurSayfasiAcik() {
+        composeRule.setContent {
+            Frame(darkTheme = true) {
+                ActiveSosScreen(
+                    state = VictimSosUiState(sosState = SosState.ACTIVE, protectionModeActive = true, batteryPercent = 74),
+                    liveness = BroadcastLiveness(true, 2L, false),
+                    nowMonotonicMs = 60_000L, reduceMotion = true,
+                    initialStopSheetStep = StopSheetStep.CONFIRM_CANCEL,
+                    onCall112 = {}, onCancelSos = {}, onMarkSafe = {}, onRestartBroadcast = {}
+                )
+            }
+        }
+        composeRule.onNodeWithTag("stop_sos_bottom_sheet").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Çağrı durdurulsun mu?").assertIsDisplayed()
+        savePng("09_durdur_sayfasi_acik.png")
+    }
+
+    @Test
+    fun s10_guvendeyimSayfasiAcik() {
+        composeRule.setContent {
+            Frame(darkTheme = true) {
+                ActiveSosScreen(
+                    state = VictimSosUiState(sosState = SosState.ACTIVE, protectionModeActive = true, batteryPercent = 74),
+                    liveness = BroadcastLiveness(true, 2L, false),
+                    nowMonotonicMs = 60_000L, reduceMotion = true,
+                    initialStopSheetStep = StopSheetStep.CONFIRM_SAFE,
+                    onCall112 = {}, onCancelSos = {}, onMarkSafe = {}, onRestartBroadcast = {}
+                )
+            }
+        }
+        composeRule.onNodeWithTag("stop_sos_bottom_sheet").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Güvende olduğunuzu bildirin").assertIsDisplayed()
+        savePng("10_guvendeyim_sayfasi_acik.png")
+    }
+
+    @Test
+    fun s11_aktifYazi200() {
+        composeRule.setContent {
+            Frame(darkTheme = true, fontScale = 2.0f) {
+                ActiveSosScreen(
+                    state = VictimSosUiState(sosState = SosState.ACTIVE, protectionModeActive = true, batteryPercent = 70, hasLocation = true, locationAgeSeconds = 120),
+                    liveness = BroadcastLiveness(true, 3L, false),
+                    nowMonotonicMs = 60_000L, reduceMotion = true,
+                    onCall112 = {}, onCancelSos = {}, onMarkSafe = {}, onRestartBroadcast = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText("Çağrınız yayında").assertIsDisplayed()
+        savePng("11_aktif_yazi_200.png")
+    }
+
+    @Test
+    fun s12_gonulluListe() {
+        val sample = listOf(
+            StoredMessageRecord("msg:1:1", "1111", "a1b2c3d4", 1, 4, 72, ByteArray(8), TrustLevel.HIGH_REGISTERED, false, 1L, 2L, 7, false),
+            StoredMessageRecord("msg:2:1", "2222", "deadbeef", 1, 9, 55, ByteArray(8), TrustLevel.HIGH_REGISTERED, false, 1L, 2L, 3, true)
+        )
+        composeRule.setContent {
+            Frame(darkTheme = false) {
+                VolunteerNearbySection(records = sample, isInternetAvailable = true, pendingCount = 1)
+            }
+        }
+        composeRule.onNodeWithText("4 dk önce duyuldu").assertIsDisplayed()
+        composeRule.onNodeWithText("Gönderildi").assertIsDisplayed()
+        savePng("12_gonullu_liste.png")
+    }
+
+    @Test
+    fun s13_gonulluBos() {
+        composeRule.setContent {
+            Frame(darkTheme = false) {
+                VolunteerNearbySection(records = emptyList(), isInternetAvailable = true, pendingCount = 0)
+            }
+        }
+        composeRule.onNodeWithText("Şu an yakınınızda çağrı yok.").assertIsDisplayed()
+        savePng("13_gonullu_bos.png")
+    }
+
+    @Test
+    fun s14_gonulluInternetYok() {
+        val sample = listOf(
+            StoredMessageRecord("msg:1:1", "1111", "a1b2c3d4", 1, 2, 60, ByteArray(8), TrustLevel.HIGH_REGISTERED, false, 1L, 2L, 5, false)
+        )
+        composeRule.setContent {
+            Frame(darkTheme = false) {
+                VolunteerNearbySection(records = sample, isInternetAvailable = false, pendingCount = 1)
+            }
+        }
+        composeRule.onNodeWithText("İnternet yok — kayıtlar telefonda saklanıyor").assertIsDisplayed()
+        savePng("14_gonullu_internet_yok.png")
+    }
+
+    @Test
+    fun s15_sihirbaz1() {
+        composeRule.setContent {
+            Frame(darkTheme = false) {
                 OnboardingWizardScreen(
-                    consent = ConsentRecord(accepted = false),
-                    missingPermissions = listOf("android.permission.BLUETOOTH_SCAN"),
-                    manufacturer = "Xiaomi",
-                    deviceRegLabel = "cihaz: kayıtsız (yerel mod)",
-                    onConsentChanged = {},
-                    onRequestPermissions = {},
-                    onOpenAppSettings = {},
-                    onRequestBatteryOptimization = {},
-                    onCall112 = {},
-                    onFinish = {}
+                    consent = ConsentRecord(), missingPermissions = emptyList(), manufacturer = "Xiaomi", initialStep = 1,
+                    onConsentChanged = {}, onRequestPermissions = {}, onOpenAppSettings = {}, onRequestBatteryOptimization = {}, onCall112 = {}, onFinish = {}
                 )
             }
         }
-        composeRule.onNodeWithContentDescription("Sonraki adım").performClick()
-        saveScreenshot("a_wizard_consent.png")
+        composeRule.onNodeWithText("CanBağı nedir?").assertIsDisplayed()
+        savePng("15_sihirbaz_1.png")
     }
 
     @Test
-    fun b_sosIdle() {
+    fun s16_sihirbaz2() {
         composeRule.setContent {
-            ScreenFrame {
-                VictimSosSection(
-                    state = VictimSosUiState(sosState = SosState.IDLE, peopleCount = 1, batteryPercent = 82),
-                    onSelectPeople = {}, onTriggerSos = {}, onCall112 = {}, onCancelSos = {}, onMarkSafe = {}
+            Frame(darkTheme = false) {
+                OnboardingWizardScreen(
+                    consent = ConsentRecord(accepted = false), missingPermissions = emptyList(), manufacturer = "Xiaomi", initialStep = 2,
+                    onConsentChanged = {}, onRequestPermissions = {}, onOpenAppSettings = {}, onRequestBatteryOptimization = {}, onCall112 = {}, onFinish = {}
                 )
             }
         }
-        saveScreenshot("b_sos_idle.png")
+        composeRule.onNodeWithText("TASLAK: hukuki görüş bekliyor").assertIsDisplayed()
+        savePng("16_sihirbaz_2.png")
     }
 
     @Test
-    fun c_sosActive() {
+    fun s17_sihirbaz3() {
         composeRule.setContent {
-            ScreenFrame {
-                VictimSosSection(
-                    state = VictimSosUiState(
-                        sosState = SosState.ACTIVE,
-                        peopleCount = 2,
-                        batteryPercent = 76,
-                        protectionModeActive = true,
-                        advertisingMode = AdvertisingTransportMode.LEGACY_1M_ONLY,
-                        statusNote = "BLE SOS yayını aktif (TEST)"
-                    ),
-                    onSelectPeople = {}, onTriggerSos = {}, onCall112 = {}, onCancelSos = {}, onMarkSafe = {}
+            Frame(darkTheme = false) {
+                OnboardingWizardScreen(
+                    consent = ConsentRecord(accepted = true), missingPermissions = listOf("android.permission.BLUETOOTH_SCAN"), manufacturer = "Xiaomi", initialStep = 3,
+                    onConsentChanged = {}, onRequestPermissions = {}, onOpenAppSettings = {}, onRequestBatteryOptimization = {}, onCall112 = {}, onFinish = {}
                 )
             }
         }
-        saveScreenshot("c_sos_active.png")
+        composeRule.onNodeWithText("İzinler").assertIsDisplayed()
+        savePng("17_sihirbaz_3.png")
     }
 
     @Test
-    fun d_noConsentBlocked() {
+    fun s18_sihirbaz4() {
         composeRule.setContent {
-            ScreenFrame {
-                VictimSosSection(
-                    state = VictimSosUiState(
-                        sosState = SosState.IDLE,
-                        peopleCount = 1,
-                        batteryPercent = 80,
-                        protectionModeActive = false,
-                        statusNote = "Açık rıza olmadan SOS yayını başlatılamaz. Yalnızca 112 düğmesi çalışır."
-                    ),
-                    onSelectPeople = {}, onTriggerSos = {}, onCall112 = {}, onCancelSos = {}, onMarkSafe = {}
+            Frame(darkTheme = false) {
+                OnboardingWizardScreen(
+                    consent = ConsentRecord(accepted = true), missingPermissions = emptyList(), manufacturer = "Xiaomi", initialStep = 4,
+                    onConsentChanged = {}, onRequestPermissions = {}, onOpenAppSettings = {}, onRequestBatteryOptimization = {}, onCall112 = {}, onFinish = {}
                 )
             }
         }
-        saveScreenshot("d_no_consent.png")
+        composeRule.onNodeWithText("Pil ayarı ve hazırsınız").assertIsDisplayed()
+        savePng("18_sihirbaz_4.png")
+    }
+}
+
+/**
+ * Faz 9.3 T3 — Küçük ekran (360x640dp) Hazır ve Aktif ekran görüntüleri (200dp SOS dairesi doğrulamasıyla).
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w360dp-h640dp-320dpi")
+class CompactScreenScreenshotsTest {
+
+    @get:Rule
+    val composeRule = createAndroidComposeRule<ComponentActivity>()
+
+    private val outputDir: File by lazy {
+        val repoRoot = File(System.getProperty("user.dir") ?: ".").parentFile?.parentFile ?: File(".")
+        File(repoRoot, "docs/screens/android").apply { mkdirs() }
+    }
+
+    private fun saveCompactPng(name: String) {
+        composeRule.waitForIdle()
+        val rootView = composeRule.activity.window.decorView
+        val bmp = Bitmap.createBitmap(rootView.width.coerceAtLeast(720), rootView.height.coerceAtLeast(1280), Bitmap.Config.ARGB_8888)
+        rootView.draw(Canvas(bmp))
+        val out = File(outputDir, name)
+        FileOutputStream(out).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        assertTrue(out.exists() && out.length() > 1_000L)
     }
 
     @Test
-    fun e_bluetoothOff() {
-        val status = PrerequisiteChecker.evaluate(false, emptyList(), true, true)
+    fun s19_kucukEkran360x640_hazirVeAktif() {
         composeRule.setContent {
-            ScreenFrame {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF8E1)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(status.message, color = Color(0xFFE65100), fontWeight = FontWeight.Bold)
-                        OutlinedButton(onClick = {}, modifier = Modifier.fillMaxWidth()) {
-                            Text(status.buttonLabel ?: "Bluetooth'u Aç")
-                        }
-                    }
+            CanBagiTheme(darkTheme = false) {
+                Column(modifier = Modifier.fillMaxSize().background(LocalCanBagiColors.current.background).verticalScroll(rememberScrollState())) {
+                    ReadySosScreen(
+                        state = VictimSosUiState(sosState = SosState.IDLE, batteryPercent = 80),
+                        onSelectPeople = {}, onTriggerSos = {}, onCall112 = {}
+                    )
                 }
-                VictimSosSection(
-                    state = VictimSosUiState(sosState = SosState.IDLE, batteryPercent = 65, statusNote = "Bluetooth kapalı"),
-                    onSelectPeople = {}, onTriggerSos = {}, onCall112 = {}, onCancelSos = {}, onMarkSafe = {}
-                )
             }
         }
-        saveScreenshot("e_bluetooth_off.png")
+        composeRule.onNodeWithText("YARDIM İSTE").assertIsDisplayed()
+        saveCompactPng("19_kucuk_ekran_360x640_hazir.png")
     }
 
     @Test
-    fun f_battery10Percent() {
+    fun s19b_kucukEkran360x640_aktif() {
         composeRule.setContent {
-            ScreenFrame {
-                VictimSosSection(
-                    state = VictimSosUiState(
-                        sosState = SosState.ACTIVE,
-                        peopleCount = 1,
-                        batteryPercent = 10,
-                        protectionModeActive = true,
-                        statusNote = "Düşük pil (%10) — uzun aralıklı BLE SOS yayını aktif"
-                    ),
-                    onSelectPeople = {}, onTriggerSos = {}, onCall112 = {}, onCancelSos = {}, onMarkSafe = {}
-                )
+            CanBagiTheme(darkTheme = true) {
+                Column(modifier = Modifier.fillMaxSize().background(LocalCanBagiColors.current.background).verticalScroll(rememberScrollState())) {
+                    ActiveSosScreen(
+                        state = VictimSosUiState(sosState = SosState.ACTIVE, protectionModeActive = true, batteryPercent = 72, hasLocation = true, locationAgeSeconds = 60),
+                        liveness = BroadcastLiveness(true, 3L, false),
+                        nowMonotonicMs = 60_000L, reduceMotion = true,
+                        onCall112 = {}, onCancelSos = {}, onMarkSafe = {}, onRestartBroadcast = {}
+                    )
+                }
             }
         }
-        saveScreenshot("f_battery_10.png")
-    }
-
-    @Test
-    fun g_fontScale200Percent() {
-        composeRule.setContent {
-            ScreenFrame(fontScale = 2.0f) {
-                VictimSosSection(
-                    state = VictimSosUiState(
-                        sosState = SosState.ACTIVE,
-                        peopleCount = 2,
-                        batteryPercent = 70,
-                        protectionModeActive = true,
-                        statusNote = "BLE SOS yayını aktif"
-                    ),
-                    onSelectPeople = {}, onTriggerSos = {}, onCall112 = {}, onCancelSos = {}, onMarkSafe = {}
-                )
-            }
-        }
-        saveScreenshot("g_font_scale_200.png")
-    }
-
-    @Test
-    fun h_call112ButtonView() {
-        composeRule.setContent {
-            ScreenFrame {
-                VictimSosSection(
-                    state = VictimSosUiState(
-                        sosState = SosState.ACTIVE,
-                        peopleCount = 1,
-                        batteryPercent = 80,
-                        protectionModeActive = true,
-                        dialerOpenedCount = 1,
-                        statusNote = "112 telefon ekranı açıldı; BLE yayını paralel sürüyor"
-                    ),
-                    onSelectPeople = {}, onTriggerSos = {}, onCall112 = {}, onCancelSos = {}, onMarkSafe = {}
-                )
-            }
-        }
-        saveScreenshot("h_call_112_button.png")
-    }
-
-    @Test
-    fun i_volunteerTwoStatusBadges() {
-        val sampleRecords = listOf(
-            StoredMessageRecord(
-                key = "msg:a1b2c3d4:1",
-                messageIdHex = "a1b2c3d4e5f60001",
-                kisaIdHex = "a1b2c3d4",
-                seq = 1,
-                ageMinutes = 2,
-                batteryPercent = 74,
-                payloadBytes = ByteArray(24),
-                trustLevel = TrustLevel.HIGH_REGISTERED,
-                isTombstone = false,
-                firstSeenMs = 1_000L,
-                lastUpdatedMs = 2_000L,
-                sightingCount = 4,
-                uploadedToServer = false
-            ),
-            StoredMessageRecord(
-                key = "msg:deadbeef:2",
-                messageIdHex = "deadbeef12345678",
-                kisaIdHex = "deadbeef",
-                seq = 2,
-                ageMinutes = 5,
-                batteryPercent = 52,
-                payloadBytes = ByteArray(24),
-                trustLevel = TrustLevel.HIGH_REGISTERED,
-                isTombstone = false,
-                firstSeenMs = 500L,
-                lastUpdatedMs = 1_500L,
-                sightingCount = 7,
-                uploadedToServer = true
-            )
-        )
-        composeRule.setContent {
-            ScreenFrame {
-                VolunteerNearbySection(records = sampleRecords)
-            }
-        }
-        saveScreenshot("i_volunteer_two_badges.png")
-    }
-
-    @Test
-    fun j_sessionReportScreen() {
-        val summary = SessionSummary(
-            totalEvents = 42,
-            advDurationMs = 600_000L,
-            totalCaptures = 18,
-            longestSilenceMs = 12_400L,
-            avgRssiDbm = -68,
-            gattAttempts = 10,
-            gattSuccesses = 9,
-            gattSuccessPercent = 90,
-            gattErr133Count = 1,
-            uploadSuccessCount = 2,
-            uploadFailureCount = 0,
-            processRestartCount = 1,
-            powerTierCounts = mapOf("TIER_HIGH_50_PLUS" to 12, "TIER_MED_20_50" to 3)
-        )
-        composeRule.setContent {
-            ScreenFrame {
-                SessionReportSection(
-                    deviceSummaryLine = "Cihaz: TestModel (API 34) · ExtAdv=EVET · CodedPHY=HAYIR",
-                    sessionSummary = summary,
-                    onRefreshSummary = {},
-                    onShareReport = {}
-                )
-            }
-        }
-        saveScreenshot("j_session_report.png")
-    }
-
-    @Test
-    fun k_sosActiveWithLocation() {
-        composeRule.setContent {
-            ScreenFrame {
-                VictimSosSection(
-                    state = VictimSosUiState(
-                        sosState = SosState.ACTIVE,
-                        peopleCount = 2,
-                        batteryPercent = 76,
-                        protectionModeActive = true,
-                        hasLocation = true,
-                        locationAccuracyMeters = 25,
-                        locationAgeSeconds = 120,
-                        sosStartedMonotonicMs = 0L,
-                        lastBroadcastMonotonicMs = 715_000L
-                    ),
-                    onSelectPeople = {}, onTriggerSos = {}, onCall112 = {}, onCancelSos = {}, onMarkSafe = {},
-                    nowMonotonicMs = 720_000L
-                )
-            }
-        }
-        saveScreenshot("k_sos_active_with_location.png")
-    }
-
-    @Test
-    fun l_sosActiveNoLocation() {
-        composeRule.setContent {
-            ScreenFrame {
-                VictimSosSection(
-                    state = VictimSosUiState(
-                        sosState = SosState.ACTIVE,
-                        peopleCount = 1,
-                        batteryPercent = 72,
-                        protectionModeActive = true,
-                        hasLocation = false,
-                        sosStartedMonotonicMs = 0L,
-                        lastBroadcastMonotonicMs = 295_000L
-                    ),
-                    onSelectPeople = {}, onTriggerSos = {}, onCall112 = {}, onCancelSos = {}, onMarkSafe = {},
-                    nowMonotonicMs = 300_000L
-                )
-            }
-        }
-        saveScreenshot("l_sos_active_no_location.png")
-    }
-
-    @Test
-    fun m_sosActiveStaleLocation47Min() {
-        composeRule.setContent {
-            ScreenFrame {
-                VictimSosSection(
-                    state = VictimSosUiState(
-                        sosState = SosState.ACTIVE,
-                        peopleCount = 3,
-                        batteryPercent = 64,
-                        protectionModeActive = true,
-                        hasLocation = true,
-                        isLocationStale = true,
-                        locationAccuracyMeters = 2280,
-                        locationAgeSeconds = 47 * 60,
-                        locationStatusNote = "Konum eski (47 dk önce, yaklaşık 2280 m)",
-                        sosStartedMonotonicMs = 0L,
-                        lastBroadcastMonotonicMs = 715_000L
-                    ),
-                    onSelectPeople = {}, onTriggerSos = {}, onCall112 = {}, onCancelSos = {}, onMarkSafe = {},
-                    nowMonotonicMs = 720_000L
-                )
-            }
-        }
-        saveScreenshot("m_sos_active_stale_47m.png")
-    }
-
-    @Test
-    fun n_cancelConfirmDialog() {
-        composeRule.setContent {
-            ScreenFrame {
-                VictimSosSection(
-                    state = VictimSosUiState(
-                        sosState = SosState.ACTIVE,
-                        peopleCount = 2,
-                        batteryPercent = 76,
-                        protectionModeActive = true,
-                        hasLocation = true,
-                        locationAccuracyMeters = 25,
-                        locationAgeSeconds = 120,
-                        sosStartedMonotonicMs = 0L,
-                        lastBroadcastMonotonicMs = 715_000L
-                    ),
-                    onSelectPeople = {}, onTriggerSos = {}, onCall112 = {}, onCancelSos = {}, onMarkSafe = {},
-                    nowMonotonicMs = 720_000L,
-                    initialPendingStopDialog = true
-                )
-            }
-        }
-        saveScreenshot("n_cancel_confirm_dialog.png")
+        composeRule.onNodeWithText("Çağrınız yayında").assertIsDisplayed()
+        saveCompactPng("19_kucuk_ekran_360x640_aktif.png")
     }
 }

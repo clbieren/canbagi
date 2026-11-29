@@ -9,10 +9,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import com.canbagi.app.domain.AdvertisingTransportMode
 import com.canbagi.app.domain.BleAdvertiser
 import com.canbagi.app.domain.BleHardwareProfile
@@ -195,12 +197,14 @@ class VictimSosComposeUiTest {
             }
         }
 
-        // 1) SOS başlat -> İptal Et butonuna bas -> onay penceresinde Onayla -> imzalı tombstone + seq=1 + CANCELLED
+        // 1) SOS başlat -> Çağrıyı Durdur -> Yardıma gerek kalmadı -> Evet, durdur -> imzalı tombstone + seq=1 + CANCELLED
         composeRule.onNodeWithContentDescription("Enkazdayım yardım çağrısı oluştur").performScrollTo().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithContentDescription("SOS çağrısını iptal et").performScrollTo().performClick()
+        composeRule.onNodeWithContentDescription("Çağrıyı durdur seçeneklerini aç").performScrollTo().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithContentDescription("Yardım çağrısını durdurmayı onayla").performClick()
+        composeRule.onNodeWithContentDescription("Yardıma gerek kalmadı seçeneği").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Evet çağrıyı durdur").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForIdle()
 
         assertEquals(SosState.CANCELLED, controller.uiState.sosState)
@@ -211,12 +215,14 @@ class VictimSosComposeUiTest {
         assertTrue("İptal tombstone notu TOMBSTONE/CANCEL içermeli", cancelPacket.note.contains("TOMBSTONE:CANCELLED"))
         assertEquals(1, cancelPacket.seq)
 
-        // 2) Yeniden SOS başlat -> Güvendeyim butonuna bas -> onay penceresinde Onayla -> imzalı tombstone + seq=1 + CLOSED
+        // 2) Yeniden SOS başlat -> Çağrıyı Durdur -> Güvendeyim -> Evet, güvendeyim -> imzalı tombstone + seq=1 + CLOSED
         composeRule.onNodeWithContentDescription("Enkazdayım yardım çağrısı oluştur").performScrollTo().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithContentDescription("Güvendeyim yayını kapat").performScrollTo().performClick()
+        composeRule.onNodeWithContentDescription("Çağrıyı durdur seçeneklerini aç").performScrollTo().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithContentDescription("Yardım çağrısını durdurmayı onayla").performClick()
+        composeRule.onNodeWithContentDescription("Güvendeyim seçeneği").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Evet güvendeyim").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForIdle()
 
         assertEquals(SosState.CLOSED, controller.uiState.sosState)

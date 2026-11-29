@@ -3,8 +3,6 @@ package com.canbagi.app.ui
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -12,25 +10,46 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.canbagi.app.domain.AdvertisingTransportMode
+import com.canbagi.app.domain.BleAdvertiser
+import com.canbagi.app.domain.BleHardwareProfile
+import com.canbagi.app.domain.BroadcastLiveness
+import com.canbagi.app.domain.Clock
+import com.canbagi.app.domain.ConsentRecord
+import com.canbagi.app.domain.EmergencyDialer
+import com.canbagi.app.domain.GattServerTransport
+import com.canbagi.app.domain.LocationSnapshot
+import com.canbagi.app.domain.LocationSource
+import com.canbagi.app.domain.PriorityBannerKind
+import com.canbagi.app.domain.SignerProvider
+import com.canbagi.app.domain.VictimSosController
 import com.canbagi.app.domain.VictimSosUiState
+import com.canbagi.app.domain.WarningBannerSelector
+import com.canbagi.app.ui.theme.CanBagiTheme
 import com.canbagi.core.SosState
 import com.canbagi.core.StoredMessageRecord
 import com.canbagi.core.TrustLevel
+import com.canbagi.protocol.JvmEcdsaP256Signer
+import com.canbagi.protocol.PacketSigner
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -39,7 +58,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * Faz 9.2 Görev 3 — Afetzede ve Gönüllü ekranı Türkçe metin, jargonsuzluk, ham enum yasağı ve onay penceresi testleri.
+ * Faz 9.3 T1 — Tüm ekran/düzeltme (G1–G6) ve tasarım ilkeleri tek sorumluluklu Compose JVM testleri.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w360dp-h800dp-480dpi")
@@ -48,109 +67,264 @@ class VictimScreenPanicUiTest {
     @get:Rule
     val composeRule = createComposeRule()
 
-    private val forbiddenUiTokens = listOf("BLE", "ACTIVE", "IDLE", "PENDING_SEND", "CANCELLED", "CLOSED", "GATT", "advertising", "seq=")
+    private val forbiddenJargon = listOf(
+        "BLE", "GATT", "ACTIVE", "IDLE", "PENDING_SEND", "CANCELLED", "CLOSED",
+        "advertising", "RSSI", "ADR", "seq=", "tombstone", "gözlem", "güncelleme"
+    )
 
-    @Test
-    fun g3_noRawEnumOrTechnicalJargonInVictimAndVolunteerScreens() {
-        val sample = listOf(
-            StoredMessageRecord(
-                key = "msg:abc:1", messageIdHex = "abc", kisaIdHex = "a1b2c3d4", seq = 1,
-                ageMinutes = 2, batteryPercent = 70, payloadBytes = ByteArray(8),
-                trustLevel = TrustLevel.HIGH_REGISTERED, isTombstone = false,
-                firstSeenMs = 1L, lastUpdatedMs = 2L, sightingCount = 3, uploadedToServer = false
-            )
-        )
-        composeRule.setContent {
-            MaterialTheme(colorScheme = lightColorScheme()) {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    VictimSosSection(
-                        state = VictimSosUiState(
-                            sosState = SosState.ACTIVE,
-                            peopleCount = 2,
-                            batteryPercent = 76,
-                            protectionModeActive = true,
-                            hasLocation = true,
-                            locationAccuracyMeters = 25,
-                            locationAgeSeconds = 120,
-                            sosStartedMonotonicMs = 0L,
-                            lastBroadcastMonotonicMs = 715_000L
-                        ),
-                        onSelectPeople = {}, onTriggerSos = {}, onCall112 = {}, onCancelSos = {}, onMarkSafe = {},
-                        nowMonotonicMs = 720_000L
-                    )
-                    VolunteerNearbySection(records = sample)
-                }
-            }
+    private fun collectAllVisibleText(): String {
+        val texts = mutableListOf<String>()
+        fun walk(node: SemanticsNode) {
+            node.config.getOrNull(SemanticsProperties.Text)?.forEach { texts.add(it.text) }
+            node.children.forEach { walk(it) }
         }
-
-        // Tüm görünür metin düğümlerini topla ve ham enum / jargon içermediğini doğrula
-        val allTexts = mutableListOf<String>()
-        fun collect(node: androidx.compose.ui.semantics.SemanticsNode) {
-            node.config.getOrNull(SemanticsProperties.Text)?.forEach { allTexts.add(it.text) }
-            node.children.forEach { collect(it) }
-        }
-        collect(composeRule.onRoot().fetchSemanticsNode())
-        val joined = allTexts.joinToString("\n")
-
-        for (tok in forbiddenUiTokens) {
-            assertFalse("UI metinlerinde ham enum veya teknik jargon ('$tok') bulunmamalı:\n$joined", joined.contains(tok))
-        }
-        assertTrue("Türkçe başlık olmalı", joined.contains("Yardım çağrınız yayınlanıyor"))
-        assertTrue("Alt satır olmalı", joined.contains("Yakındaki CanBağı kullanıcıları duyabilir."))
-        assertTrue("Türkçe durum olmalı", joined.contains("Çağrı aktif"))
-        assertTrue("Çağrı süresi olmalı", joined.contains("Çağrı başlayalı: 12 dk"))
-        assertTrue("Son yayın göstergesi olmalı", joined.contains("Son yayın: 5 sn önce"))
-        assertTrue("Pil satırı olmalı", joined.contains("Pil: %76"))
-        assertTrue("Konum satırı olmalı", joined.contains("Konum: alındı, yaklaşık 25 m, 2 dk önce"))
+        walk(composeRule.onRoot().fetchSemanticsNode())
+        return texts.joinToString("\n")
     }
 
     @Test
-    fun g3f_stopConfirmationDialogPreventsAccidentalStopAndFitsAt200PercentFontScale() {
-        var cancelledCount = 0
-        var safeCount = 0
-
+    fun t1_g1_readyScreenShowsZeroLocationOrBroadcastText() {
         composeRule.setContent {
-            val base = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale = 2.0f)) {
-                MaterialTheme(colorScheme = lightColorScheme()) {
-                    var state by remember {
-                        mutableStateOf(
-                            VictimSosUiState(
-                                sosState = SosState.ACTIVE,
-                                protectionModeActive = true,
-                                batteryPercent = 70
-                            )
-                        )
-                    }
-                    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                        VictimSosSection(
-                            state = state,
-                            onSelectPeople = {},
-                            onTriggerSos = {},
-                            onCall112 = {},
-                            onCancelSos = { cancelledCount++; state = state.copy(sosState = SosState.CANCELLED, protectionModeActive = false) },
-                            onMarkSafe = { safeCount++; state = state.copy(sosState = SosState.CLOSED, protectionModeActive = false) }
-                        )
-                    }
+            CanBagiTheme(darkTheme = false) {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    ReadySosScreen(
+                        state = VictimSosUiState(
+                            sosState = SosState.IDLE,
+                            batteryPercent = 80,
+                            hasLocation = false,
+                            locationStatusNote = "Konum alınamadı"
+                        ),
+                        onSelectPeople = {}, onTriggerSos = {}, onCall112 = {}
+                    )
+                }
+            }
+        }
+        val all = collectAllVisibleText()
+        assertFalse("Çağrı kapalıyken konumsuz/konum uyarısı görünmemeli:\n$all", all.contains("Konum"))
+        assertFalse("Çağrı kapalıyken yayınlanıyor metni görünmemeli:\n$all", all.contains("yayınlanıyor"))
+        assertTrue(all.contains("YARDIM İSTE"))
+        assertTrue(all.contains("Enkazdayım"))
+    }
+
+    @Test
+    fun t1_g2_realBroadcastLivenessNeverFakes5SecAndDetectsStall() {
+        var advActive = true
+        var lastSuccess: Long? = null
+        val fakeAdv = object : BleAdvertiser {
+            override fun startAdvertising(miniBeaconBytes: ByteArray, fullPacketBytes: ByteArray?, intervalMs: Long, mode: AdvertisingTransportMode): Boolean = advActive
+            override fun stopAdvertising() { advActive = false }
+            override fun isAdvertising(): Boolean = advActive
+            override fun lastSuccessMonotonicMs(): Long? = lastSuccess
+        }
+        var nowMs = 10_000L
+        val signer = JvmEcdsaP256Signer(JvmEcdsaP256Signer.generateKeyPair())
+        val ctrl = VictimSosController(
+            deviceKey = ByteArray(32) { 3 },
+            signerProvider = object : SignerProvider { override fun getSigner(): PacketSigner = signer },
+            advertiser = fakeAdv,
+            gattServer = object : GattServerTransport {
+                override fun startServer(fullPacketProvider: () -> ByteArray?) = true
+                override fun stopServer() {}
+                override fun isRunning() = false
+            },
+            locationSource = object : LocationSource { override fun lastKnownLocation(): LocationSnapshot? = null },
+            clock = object : Clock {
+                override fun monotonicMs() = nowMs
+                override fun epochSecondsHint() = 1_770_000_000L
+            },
+            emergencyDialer = object : EmergencyDialer { override fun open112Dialer() = true },
+            hardwareProfile = BleHardwareProfile(true, false, false, 31),
+            consentProvider = { true }
+        )
+
+        // Hiç yayın başlamadan önce: secondsSinceLastSuccess null olmalı (asla "5 sn önce" değil!)
+        val idleLive = ctrl.evaluateBroadcastLiveness(nowMs)
+        assertFalse(idleLive.hasEverBroadcast)
+        assertNull(idleLive.secondsSinceLastSuccess)
+
+        // Yayın başlar (t=10s) -> t=14s'de 4 sn önce, stalled=false
+        lastSuccess = 10_000L
+        ctrl.triggerSos()
+        nowMs = 14_000L
+        val liveOk = ctrl.evaluateBroadcastLiveness(nowMs)
+        assertTrue(liveOk.hasEverBroadcast)
+        assertEquals(4L, liveOk.secondsSinceLastSuccess)
+        assertFalse(liveOk.isStalled)
+
+        // t=30s'de (20 sn > 15 sn eşiği) -> stalled=true
+        nowMs = 30_000L
+        val liveStalled = ctrl.evaluateBroadcastLiveness(nowMs)
+        assertTrue("15 sn'den uzun süredir yenilenmeyen yayın durmuş sayılmalı", liveStalled.isStalled)
+    }
+
+    @Test
+    fun t1_g5_activeStatusCircleIsNonClickableAndBlocksSecondSos() {
+        composeRule.setContent {
+            CanBagiTheme(darkTheme = true) {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    ActiveSosScreen(
+                        state = VictimSosUiState(sosState = SosState.ACTIVE, protectionModeActive = true, batteryPercent = 76),
+                        liveness = BroadcastLiveness(true, 2L, false),
+                        nowMonotonicMs = 12_000L,
+                        reduceMotion = true,
+                        onCall112 = {}, onCancelSos = {}, onMarkSafe = {}, onRestartBroadcast = {}
+                    )
+                }
+            }
+        }
+        val circleNode = composeRule.onNodeWithTag("active_status_circle").fetchSemanticsNode()
+        assertNull(
+            "Aktif durum dairesi tıklanamaz olmalı (ikinci SOS başlatılamaz)",
+            circleNode.config.getOrNull(SemanticsActions.OnClick)
+        )
+    }
+
+    @Test
+    fun t1_g3_stopBottomSheetHasDominantVazgecOnTopAndPreventsAccidentalStop() {
+        var cancelled = 0
+        var safe = 0
+        composeRule.setContent {
+            CanBagiTheme(darkTheme = true) {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    ActiveSosScreen(
+                        state = VictimSosUiState(sosState = SosState.ACTIVE, protectionModeActive = true, batteryPercent = 70),
+                        liveness = BroadcastLiveness(true, 3L, false),
+                        nowMonotonicMs = 10_000L,
+                        reduceMotion = true,
+                        onCall112 = {},
+                        onCancelSos = { cancelled++ },
+                        onMarkSafe = { safe++ },
+                        onRestartBroadcast = {}
+                    )
                 }
             }
         }
 
-        // İptal Et'e bas -> onaylanmadan YAYIN DURMAMALI
-        composeRule.onNodeWithContentDescription("SOS çağrısını iptal et").performScrollTo().performClick()
-        assertEquals("Onay penceresi onaylanmadan iptal çalışmamalı", 0, cancelledCount)
-        composeRule.onNodeWithText("Yardım çağrısı durdurulsun mu?").assertIsDisplayed()
+        // Çağrıyı Durdur -> sayfa açılır, yayın henüz durmaz
+        composeRule.onNodeWithTag("btn_stop_call").performScrollTo().performClick()
+        assertEquals(0, cancelled)
+        composeRule.onNodeWithTag("stop_sos_bottom_sheet").assertIsDisplayed()
 
-        // Vazgeç -> pencere kapanır, yayın sürer
-        composeRule.onNodeWithContentDescription("Durdurmaktan vazgeç").performClick()
-        assertEquals(0, cancelledCount)
-        assertTrue(composeRule.onAllNodesWithText("Yardım çağrısı durdurulsun mu?").fetchSemanticsNodes().isEmpty())
+        // "Vazgeç, çağrı sürsün" EN ÜSTTE ve BASKIN olmalı
+        val keepTop = composeRule.onNodeWithTag("sheet_primary_keep_running").getUnclippedBoundsInRoot().top
+        val cancelOptTop = composeRule.onNodeWithContentDescription("Yardıma gerek kalmadı seçeneği").getUnclippedBoundsInRoot().top
+        assertTrue("Vazgeç düğmesi iptal seçeneğinin ÜSTÜNDE ve baskın olmalı", keepTop < cancelOptTop)
 
-        // Tekrar İptal Et -> Onayla -> yayın durur
-        composeRule.onNodeWithContentDescription("SOS çağrısını iptal et").performScrollTo().performClick()
-        val confirmBounds = composeRule.onNodeWithContentDescription("Yardım çağrısını durdurmayı onayla").getUnclippedBoundsInRoot()
-        assertTrue("Onay düğmesi %200 yazı boyutunda görünür yükseklikte olmalı", (confirmBounds.bottom - confirmBounds.top) >= 36.dp)
-        composeRule.onNodeWithContentDescription("Yardım çağrısını durdurmayı onayla").performClick()
-        assertEquals("Onaylandıktan sonra iptal çalışmalı", 1, cancelledCount)
+        // Yardıma gerek kalmadı -> onay sayfası -> Evet, durdur
+        composeRule.onNodeWithContentDescription("Yardıma gerek kalmadı seçeneği").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        assertEquals("İkinci onay verilmeden yayın durmamalı", 0, cancelled)
+        assertTrue("CONFIRM_CANCEL başlığı görünmeli", collectAllVisibleText().contains("Çağrı durdurulsun mu?"))
+        composeRule.onNodeWithContentDescription("Evet çağrıyı durdur").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        assertEquals(1, cancelled)
+        assertEquals(0, safe)
+    }
+
+    @Test
+    fun t1_g6_noRawEnumsOrJargonInActiveVolunteerAndWizardScreens() {
+        val sample = listOf(
+            StoredMessageRecord(
+                key = "msg:abc:1", messageIdHex = "abc", kisaIdHex = "a1b2c3d4", seq = 1,
+                ageMinutes = 4, batteryPercent = 70, payloadBytes = ByteArray(8),
+                trustLevel = TrustLevel.HIGH_REGISTERED, isTombstone = false,
+                firstSeenMs = 1L, lastUpdatedMs = 2L, sightingCount = 7, uploadedToServer = false
+            )
+        )
+        composeRule.setContent {
+            CanBagiTheme(darkTheme = false) {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    ActiveSosScreen(
+                        state = VictimSosUiState(
+                            sosState = SosState.ACTIVE, protectionModeActive = true, batteryPercent = 76,
+                            hasLocation = true, locationAgeSeconds = 120, locationAccuracyMeters = 25
+                        ),
+                        liveness = BroadcastLiveness(true, 4L, false),
+                        nowMonotonicMs = 720_000L,
+                        reduceMotion = true,
+                        onCall112 = {}, onCancelSos = {}, onMarkSafe = {}, onRestartBroadcast = {}
+                    )
+                    VolunteerNearbySection(records = sample, isInternetAvailable = true, pendingCount = 1)
+                    OnboardingWizardScreen(
+                        consent = ConsentRecord(accepted = false),
+                        missingPermissions = emptyList(),
+                        manufacturer = "Samsung",
+                        initialStep = 2,
+                        onConsentChanged = {}, onRequestPermissions = {}, onOpenAppSettings = {},
+                        onRequestBatteryOptimization = {}, onCall112 = {}, onFinish = {}
+                    )
+                }
+            }
+        }
+        // Sihirbaz ayrıntı metnini de aç ki RSSI/ADR-016 kontrol edilsin
+        composeRule.onNodeWithContentDescription("Ayrıntılı aydınlatma metnini aç").performScrollTo().performClick()
+        val all = collectAllVisibleText()
+        for (tok in forbiddenJargon) {
+            assertFalse("UI ve sihirbazda yasak terim/ham enum ('$tok') bulunmamalı:\n$all", all.contains(tok))
+        }
+        assertTrue("Gönüllüde '7 kez duyuldu' yazmalı", all.contains("7 kez duyuldu"))
+        assertTrue("Sihirbazda 'sinyal gücü' yazmalı", all.contains("sinyal gücü"))
+    }
+
+    @Test
+    fun t1_reduceMotionMarksStaticRingAndAllTouchTargetsAtLeast56dp() {
+        composeRule.setContent {
+            CanBagiTheme(darkTheme = false) {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    ReadySosScreen(
+                        state = VictimSosUiState(sosState = SosState.IDLE, batteryPercent = 80),
+                        onSelectPeople = {}, onTriggerSos = {}, onCall112 = {}
+                    )
+                    ActiveSosScreen(
+                        state = VictimSosUiState(sosState = SosState.ACTIVE, protectionModeActive = true, batteryPercent = 70),
+                        liveness = BroadcastLiveness(true, 2L, false),
+                        nowMonotonicMs = 10_000L,
+                        reduceMotion = true,
+                        onCall112 = {}, onCancelSos = {}, onMarkSafe = {}, onRestartBroadcast = {}
+                    )
+                }
+            }
+        }
+        // Reduce-motion doğrulaması
+        composeRule.onNodeWithContentDescription("Yayın aktif durum halkası sabit").assertExists()
+
+        // Dokunma hedefleri >= 56dp ve ana SOS dairesi >= 240dp
+        val sosBounds = composeRule.onNodeWithTag("sos_main_circle_button").getUnclippedBoundsInRoot()
+        assertTrue("Ana SOS düğmesi normal ekranda 240dp olmalı", (sosBounds.bottom - sosBounds.top) >= 240.dp)
+
+        val chip1 = composeRule.onNodeWithContentDescription("1 kişi seç").getUnclippedBoundsInRoot()
+        assertTrue("Kişi seçici >= 56dp olmalı", (chip1.bottom - chip1.top) >= 56.dp)
+
+        val stopBtn = composeRule.onNodeWithTag("btn_stop_call").getUnclippedBoundsInRoot()
+        assertTrue("Çağrıyı Durdur düğmesi >= 56dp olmalı", (stopBtn.bottom - stopBtn.top) >= 56.dp)
+    }
+
+    @Test
+    fun t1_g4_warningBannerPriorityAndNoConsentBannerShownOnAttempt() {
+        // Öncelik: rıza > Bluetooth > izin > konum servisi (aynı anda EN FAZLA 1)
+        val b1 = WarningBannerSelector.select(false, true, false, listOf("p1"), false, true)
+        assertEquals(PriorityBannerKind.NO_CONSENT, b1?.kind)
+        assertTrue(b1!!.message.contains("önce izin vermelisiniz"))
+
+        val b2 = WarningBannerSelector.select(true, false, false, listOf("p1"), false, true)
+        assertEquals(PriorityBannerKind.BLUETOOTH_OFF, b2?.kind)
+
+        val b3 = WarningBannerSelector.select(true, false, true, listOf("p1"), false, true)
+        assertEquals(PriorityBannerKind.MISSING_PERMISSIONS, b3?.kind)
+
+        val b4 = WarningBannerSelector.select(true, false, true, emptyList(), false, true)
+        assertEquals(PriorityBannerKind.LOCATION_OFF, b4?.kind)
+
+        composeRule.setContent {
+            CanBagiTheme(darkTheme = false) {
+                ReadySosScreen(
+                    state = VictimSosUiState(sosState = SosState.IDLE, consentBlockedAttempt = true),
+                    warningBanner = b1,
+                    onSelectPeople = {}, onTriggerSos = {}, onCall112 = {}
+                )
+            }
+        }
+        composeRule.onNodeWithTag("priority_warning_banner").assertIsDisplayed()
+        composeRule.onNodeWithText(b1.message).assertIsDisplayed()
     }
 }

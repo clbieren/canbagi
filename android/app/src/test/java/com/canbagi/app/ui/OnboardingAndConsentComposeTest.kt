@@ -110,21 +110,23 @@ class OnboardingAndConsentComposeTest {
 
         composeRule.setContent {
             var state by remember { mutableStateOf(controller.uiState) }
-            VictimSosSection(
-                state = state,
-                onSelectPeople = { state = controller.selectPeopleCount(it) },
-                onTriggerSos = { state = controller.triggerSos() },
-                onCall112 = { state = controller.open112Dialer() },
-                onCancelSos = { state = controller.cancelSosAndStop() },
-                onMarkSafe = { state = controller.markSafeAndStop() }
-            )
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                VictimSosSection(
+                    state = state,
+                    onSelectPeople = { state = controller.selectPeopleCount(it) },
+                    onTriggerSos = { state = controller.triggerSos() },
+                    onCall112 = { state = controller.open112Dialer() },
+                    onCancelSos = { state = controller.cancelSosAndStop() },
+                    onMarkSafe = { state = controller.markSafeAndStop() }
+                )
+            }
         }
 
-        composeRule.onNodeWithContentDescription("Enkazdayım yardım çağrısı oluştur").performClick()
+        composeRule.onNodeWithContentDescription("Enkazdayım yardım çağrısı oluştur").performScrollTo().performClick()
         assertFalse("Rıza olmadan BLE yayını başlamamalı", adv.active)
         assertEquals(0, adv.startCount)
 
-        composeRule.onNodeWithContentDescription("112 acil arama ekranını aç").performClick()
+        composeRule.onNodeWithContentDescription("112 acil arama ekranını aç").performScrollTo().performClick()
         assertEquals("Rıza olmasa da 112 düğmesi çalışmalı", 1, dialCount)
     }
 
@@ -171,34 +173,26 @@ class OnboardingAndConsentComposeTest {
         }
 
         // Adım 1
-        composeRule.onNodeWithText("1. CanBağı Nedir / Ne Değildir?").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("Sonraki adım").performScrollTo().performClick()
+        composeRule.onNodeWithText("CanBağı nedir?").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Anladım sonraki adım").performScrollTo().performClick()
 
         // Adım 2 — KVKK TASLAK
         composeRule.onNodeWithText("TASLAK: hukuki görüş bekliyor").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithContentDescription("KVKK açık rıza onayı").performScrollTo().performClick()
         assertTrue(consentStore.load().accepted)
-        composeRule.onNodeWithContentDescription("Sonraki adım").performScrollTo().performClick()
+        composeRule.onNodeWithContentDescription("Devam et").performScrollTo().performClick()
 
         // Adım 3 — İzin reddi ve Ayarlar yönlendirmesi
-        composeRule.onNodeWithText("Eksik izinler: BLUETOOTH_SCAN").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("İzinler").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Uygulama ayarlarını aç").performScrollTo().performClick()
         assertTrue(settingsOpened)
         composeRule.onNodeWithContentDescription("Sonraki adım").performScrollTo().performClick()
 
-        // Adım 4 — Pil + Xiaomi OEM rehberi
+        // Adım 4 — Pil + Xiaomi OEM rehberi + Başla
         composeRule.onNodeWithText(OemBatteryGuidance.forManufacturer("Xiaomi")).performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("Pil optimizasyonundan muaf tut").performScrollTo().performClick()
+        composeRule.onNodeWithContentDescription("Pil ayarını aç").performScrollTo().performClick()
         assertTrue(batteryOptRequested)
-        composeRule.onNodeWithContentDescription("Sonraki adım").performScrollTo().performClick()
-
-        // Adım 5 -> 6 -> 7
-        composeRule.onNodeWithText("5. Herkes Hem Afetzede Hem Gönüllüdür").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("Sonraki adım").performScrollTo().performClick()
-        composeRule.onNodeWithText("6. Cihaz Kayıt Durumu").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("Sonraki adım").performScrollTo().performClick()
-        composeRule.onNodeWithText("7. Kısa İki Telefon Test Rehberi").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("Kurulumu tamamla").performScrollTo().performClick()
+        composeRule.onNodeWithContentDescription("Kurulumu tamamla ve başla").performScrollTo().performClick()
         assertTrue(finished)
     }
 }
