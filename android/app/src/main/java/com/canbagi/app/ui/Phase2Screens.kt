@@ -1,81 +1,79 @@
 package com.canbagi.app.ui
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextAlign
 import com.canbagi.app.BuildConfig
 import com.canbagi.app.R
+import com.canbagi.app.domain.BroadcastLiveness
+import com.canbagi.app.domain.PriorityBannerKind
+import com.canbagi.app.domain.PriorityWarningBanner
 import com.canbagi.app.domain.SessionSummary
 import com.canbagi.app.domain.VictimSosUiState
+import com.canbagi.app.ui.theme.CanBagiIcons
+import com.canbagi.app.ui.theme.CanBagiTokens
+import com.canbagi.app.ui.theme.LocalCanBagiColors
 import com.canbagi.core.SosState
 import com.canbagi.core.StoredMessageRecord
 
 /**
- * Faz 9.1 Görev 7 — Açık ve koyu temada WCAG AA (≥4.5:1) kontrast garantili renk paleti.
+ * Faz 9.3 — Durdurma onay alt sayfası adımları (G3).
  */
-object CanBagiPalette {
-    val sosButtonBg = Color(0xFFB71C1C)
-    val sosButtonFg = Color.White
-
-    fun statusCardBg(dark: Boolean, active: Boolean): Color = when {
-        dark && active -> Color(0xFF1B3B1F)
-        dark && !active -> Color(0xFF262626)
-        !dark && active -> Color(0xFFE8F5E9)
-        else -> Color(0xFFEEEEEE)
-    }
-
-    fun statusCardTitle(dark: Boolean, active: Boolean): Color = when {
-        dark && active -> Color(0xFFC8E6C9)
-        dark && !active -> Color(0xFFF5F5F5)
-        !dark && active -> Color(0xFF1B5E20)
-        else -> Color(0xFF212121)
-    }
-
-    fun statusCardBody(dark: Boolean): Color = if (dark) Color(0xFFEEEEEE) else Color(0xFF111111)
-
-    fun locationAlertText(dark: Boolean, isWarning: Boolean): Color = when {
-        dark && isWarning -> Color(0xFFFFB4AB)
-        dark && !isWarning -> Color(0xFFA5D6A7)
-        !dark && isWarning -> Color(0xFFB71C1C)
-        else -> Color(0xFF1B5E20)
-    }
-
-    fun tipCardBg(dark: Boolean): Color = if (dark) Color(0xFF102A43) else Color(0xFFE3F2FD)
-    fun tipCardFg(dark: Boolean): Color = if (dark) Color(0xFFBBDEFB) else Color(0xFF0D47A1)
-
-    fun call112Text(dark: Boolean): Color = if (dark) Color(0xFFFF8A80) else Color(0xFFB71C1C)
-
-    fun warningCardBg(dark: Boolean): Color = if (dark) Color(0xFF3E2723) else Color(0xFFFFF3E0)
-    fun warningCardFg(dark: Boolean): Color = if (dark) Color(0xFFFFE0B2) else Color(0xFF4E2600)
+enum class StopSheetStep {
+    HIDDEN,
+    WHY_STOP,
+    CONFIRM_CANCEL,
+    CONFIRM_SAFE
 }
 
 @Composable
@@ -88,36 +86,27 @@ fun sosStateLabel(state: SosState): String = when (state) {
 }
 
 /**
- * Faz 9.2 Görev 3(c) — Her zaman görünür konum durum satırı (simge + Türkçe metin).
+ * Faz 9.3 — Aktif çağrı ekranındaki Konum satırı (simge + ≤8 kelime kısa Türkçe metin).
+ * Ekran 1'de (çağrı kapalı) ASLA çağrılmaz (G1).
  */
-fun formatLocationStatusLine(state: VictimSosUiState): String {
-    if (state.isLocationFetching && !state.hasLocation) return "… Konum alınıyor…"
-    if (state.locationStatusNote.isNotBlank()) {
-        val icon = when {
-            state.isMockLocation || state.isLocationStale -> "⚠"
-            !state.hasLocation -> "!"
-            else -> "✓"
-        }
-        return "$icon ${state.locationStatusNote}"
+fun formatActiveLocationRow(state: VictimSosUiState): Pair<String, Boolean> {
+    if (state.isLocationFetching && !state.hasLocation) {
+        return "Konum alınıyor…" to false
     }
     if (!state.hasLocation) {
-        return "! Konum alınamadı, çağrı konumsuz yayınlanıyor"
+        return "Konum alınamadı" to true
     }
     val mins = (state.locationAgeSeconds ?: 0) / 60
-    val acc = state.locationAccuracyMeters
     return when {
-        state.isLocationStale -> "⚠ Konum eski ($mins dk önce)"
-        acc != null && mins > 0 -> "✓ Konum: alındı, yaklaşık $acc m, $mins dk önce"
-        acc != null -> "✓ Konum: alındı, yaklaşık $acc m"
-        else -> "✓ Konum: alındı"
+        state.isMockLocation -> "Sahte konum algılandı" to true
+        state.isLocationStale -> "Konum eski ($mins dk önce)" to true
+        mins > 0 -> "Konum alındı ($mins dk önce)" to false
+        else -> "Konum alındı" to false
     }
 }
 
-private enum class PendingStopAction { CANCEL, SAFE }
-
 /**
- * Faz 2 B4 / Faz 9.1 G7 / Faz 9.2 G3 — Afetzede Ekranı (ham enum yok, jargonsuz Türkçe,
- * tek onay penceresi, açık + koyu tema WCAG AA kontrast, %200 yazı boyutu, TalkBack).
+ * Faz 9.3 — Ana SOS ekranı sarmalayıcısı: çağrı kapalıysa Ekran 1 (Hazır), aktifse Ekran 2 (Yayındasınız).
  */
 @Composable
 fun VictimSosSection(
@@ -127,298 +116,1055 @@ fun VictimSosSection(
     onCall112: () -> Unit,
     onCancelSos: () -> Unit = {},
     onMarkSafe: () -> Unit,
+    warningBanner: PriorityWarningBanner? = null,
+    onWarningAction: () -> Unit = {},
+    onRestartBroadcast: () -> Unit = onTriggerSos,
+    liveness: BroadcastLiveness? = null,
     nowMonotonicMs: Long = state.lastBroadcastMonotonicMs ?: state.sosStartedMonotonicMs ?: 0L,
-    initialPendingStopDialog: Boolean = false
+    reduceMotion: Boolean = false,
+    stoppedFeedbackVisible: Boolean = false,
+    initialStopSheetStep: StopSheetStep = StopSheetStep.HIDDEN,
+    showDevGear: Boolean = false,
+    onOpenDevSettings: () -> Unit = {}
 ) {
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    var pendingStop by remember {
-        mutableStateOf<PendingStopAction?>(if (initialPendingStopDialog) PendingStopAction.CANCEL else null)
-    }
-
-    if (pendingStop != null) {
-        AlertDialog(
-            onDismissRequest = { pendingStop = null },
-            title = {
-                Text(
-                    text = stringResource(R.string.confirm_stop_title),
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            text = {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    Text(text = stringResource(R.string.confirm_stop_body))
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val act = pendingStop
-                        pendingStop = null
-                        if (act == PendingStopAction.CANCEL) onCancelSos() else onMarkSafe()
-                    },
-                    modifier = Modifier.semantics { contentDescription = "Yardım çağrısını durdurmayı onayla" }
-                ) { Text(stringResource(R.string.btn_confirm_stop)) }
-            },
-            dismissButton = {
-                OutlinedButton(
-                    onClick = { pendingStop = null },
-                    modifier = Modifier.semantics { contentDescription = "Durdurmaktan vazgeç" }
-                ) { Text(stringResource(R.string.btn_dismiss_stop)) }
-            }
+    val isActive = state.sosState == SosState.ACTIVE || state.sosState == SosState.PENDING_SEND
+    if (isActive) {
+        ActiveSosScreen(
+            state = state,
+            liveness = liveness ?: BroadcastLiveness(
+                hasEverBroadcast = state.lastBroadcastMonotonicMs != null,
+                secondsSinceLastSuccess = state.lastBroadcastMonotonicMs?.let { ((nowMonotonicMs - it).coerceAtLeast(0L)) / 1_000L },
+                isStalled = state.broadcastStalled
+            ),
+            nowMonotonicMs = nowMonotonicMs,
+            reduceMotion = reduceMotion,
+            initialStopSheetStep = initialStopSheetStep,
+            onCall112 = onCall112,
+            onCancelSos = onCancelSos,
+            onMarkSafe = onMarkSafe,
+            onRestartBroadcast = onRestartBroadcast
+        )
+    } else {
+        ReadySosScreen(
+            state = state,
+            warningBanner = warningBanner,
+            stoppedFeedbackVisible = stoppedFeedbackVisible,
+            showDevGear = showDevGear,
+            onOpenDevSettings = onOpenDevSettings,
+            onWarningAction = onWarningAction,
+            onSelectPeople = onSelectPeople,
+            onTriggerSos = onTriggerSos,
+            onCall112 = onCall112
         )
     }
+}
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Ana durum kartı (ham enum YOK, teknik jargon YOK)
-        Card(
-            colors = CardDefaults.cardColors(
-                containerColor = CanBagiPalette.statusCardBg(isDark, state.protectionModeActive)
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .semantics { contentDescription = "SOS ve koruma modu durum özeti" }
+/**
+ * Faz 9.3 — EKRAN 1: ANA EKRAN, ÇAĞRI KAPALI ("Hazır", açık tema).
+ * - Konum satırı, çağrı süresi, güç önerisi BU EKRANDA YOKTUR (G1).
+ * - Aynı anda en fazla 1 uyarı bandı (öncelik: rıza > Bluetooth > izin > konum servisi).
+ */
+@Composable
+fun ReadySosScreen(
+    state: VictimSosUiState,
+    warningBanner: PriorityWarningBanner? = null,
+    stoppedFeedbackVisible: Boolean = false,
+    showDevGear: Boolean = false,
+    onOpenDevSettings: () -> Unit = {},
+    onWarningAction: () -> Unit = {},
+    onSelectPeople: (Int) -> Unit,
+    onTriggerSos: () -> Unit,
+    onCall112: () -> Unit
+) {
+    val colors = LocalCanBagiColors.current
+    val haptic = LocalHapticFeedback.current
+    val screenHeightDp = LocalConfiguration.current.screenHeightDp
+    val sosDiameter = if (screenHeightDp < CanBagiTokens.Sizes.compactScreenHeightThreshold.value) {
+        CanBagiTokens.Sizes.sosButtonDiameterCompact
+    } else {
+        CanBagiTokens.Sizes.sosButtonDiameter
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.background)
+            .padding(CanBagiTokens.Spacing.screenPadding),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.itemGap)
+    ) {
+        // Üst küçük satır: solda Pil, sağda yalnızca test derlemesinde TEST etiketi + dişli
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = if (state.protectionModeActive) {
-                            stringResource(R.string.badge_protection_active)
-                        } else {
-                            stringResource(R.string.badge_protection_inactive)
-                        },
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = CanBagiPalette.statusCardTitle(isDark, state.protectionModeActive),
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (BuildConfig.DEBUG) {
-                        Text(
-                            text = stringResource(R.string.badge_test_mode_small),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = CanBagiPalette.warningCardFg(isDark)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap)
+            ) {
+                Icon(
+                    imageVector = CanBagiIcons.Battery,
+                    contentDescription = "Pil seviyesi",
+                    tint = colors.textPrimary,
+                    modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard)
+                )
+                Text(
+                    text = stringResource(R.string.label_battery_level, state.batteryPercent),
+                    style = CanBagiTokens.Type.body,
+                    color = colors.textPrimary
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap)
+            ) {
+                if (BuildConfig.DEBUG) {
+                    Surface(
+                        color = colors.infoContainer,
+                        shape = CanBagiTokens.Shapes.pill
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = CanBagiTokens.Spacing.itemGap, vertical = CanBagiTokens.Spacing.compactGap),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap)
+                        ) {
+                            Icon(
+                                imageVector = CanBagiIcons.Info,
+                                contentDescription = "Test modu",
+                                tint = colors.info,
+                                modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard)
+                            )
+                            Text(
+                                text = stringResource(R.string.badge_test_mode_small),
+                                style = CanBagiTokens.Type.secondaryBold,
+                                color = colors.info
+                            )
+                        }
+                    }
+                }
+                if (showDevGear) {
+                    IconButton(
+                        onClick = onOpenDevSettings,
+                        modifier = Modifier
+                            .size(CanBagiTokens.Sizes.minTouchTarget)
+                            .semantics { contentDescription = "Geliştirici ve rapor ayarları" }
+                    ) {
+                        Icon(
+                            imageVector = CanBagiIcons.Settings,
+                            contentDescription = "Ayarlar",
+                            tint = colors.textPrimary
                         )
                     }
                 }
-                if (state.protectionModeActive) {
-                    Text(
-                        text = stringResource(R.string.badge_protection_active_sub),
-                        fontSize = 14.sp,
-                        color = CanBagiPalette.statusCardBody(isDark)
-                    )
-                }
+            }
+        }
+
+        // Çağrı durduruldu 3 sn geri bildirim bandı
+        if (stoppedFeedbackVisible) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = colors.infoContainer),
+                shape = CanBagiTokens.Shapes.card,
+                elevation = CardDefaults.cardElevation(CanBagiTokens.Spacing.elevationNone),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+            ) {
                 Text(
-                    text = sosStateLabel(state.sosState),
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = CanBagiPalette.statusCardBody(isDark)
-                )
-                // Konum durum satırı HER ZAMAN görünür (renk + metin + simge)
-                Text(
-                    text = formatLocationStatusLine(state),
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = CanBagiPalette.locationAlertText(
-                        isDark,
-                        isWarning = !state.hasLocation || state.isLocationStale || state.isMockLocation
-                    ),
-                    modifier = Modifier.semantics { contentDescription = "Konum durumu" }
-                )
-                // Ek satırlar: Çağrı başlayalı, Son yayın, Pil
-                if (state.protectionModeActive && state.sosStartedMonotonicMs != null) {
-                    val elapsedMin = ((nowMonotonicMs - state.sosStartedMonotonicMs).coerceAtLeast(0L) / 60_000L).toInt()
-                    val lastBroadcastSec = state.lastBroadcastMonotonicMs?.let {
-                        ((nowMonotonicMs - it).coerceAtLeast(0L) / 1_000L).toInt()
-                    } ?: 0
-                    Text(
-                        text = "${stringResource(R.string.label_sos_elapsed, elapsedMin)} · ${stringResource(R.string.label_last_broadcast, lastBroadcastSec)}",
-                        fontSize = 14.sp,
-                        color = CanBagiPalette.statusCardBody(isDark)
-                    )
-                }
-                Text(
-                    text = stringResource(R.string.label_battery_level, state.batteryPercent),
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = CanBagiPalette.statusCardBody(isDark)
+                    text = stringResource(R.string.status_call_stopped_toast),
+                    style = CanBagiTokens.Type.bodyBold,
+                    color = colors.info,
+                    modifier = Modifier.padding(CanBagiTokens.Spacing.itemGap)
                 )
             }
         }
 
-        // Kişi sayısı hızlı seçici
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "${stringResource(R.string.label_people_count)}: ${state.peopleCount}",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+        // Tek öncelikli uyarı bandı (aynı anda EN FAZLA 1)
+        if (warningBanner != null) {
+            val isError = warningBanner.kind == PriorityBannerKind.NO_CONSENT || warningBanner.kind == PriorityBannerKind.BLUETOOTH_OFF
+            val bannerBg = if (isError) colors.errorContainer else colors.warningContainer
+            val bannerFg = if (isError) colors.error else colors.warning
+            val bannerIcon = when (warningBanner.kind) {
+                PriorityBannerKind.BLUETOOTH_OFF -> CanBagiIcons.Bluetooth
+                PriorityBannerKind.LOCATION_OFF -> CanBagiIcons.LocationOff
+                PriorityBannerKind.NO_CONSENT -> CanBagiIcons.Error
+                else -> CanBagiIcons.Warning
+            }
+            Card(
+                colors = CardDefaults.cardColors(containerColor = bannerBg),
+                shape = CanBagiTokens.Shapes.card,
+                elevation = CardDefaults.cardElevation(CanBagiTokens.Spacing.elevationNone),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("priority_warning_banner")
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+            ) {
+                Column(
+                    modifier = Modifier.padding(CanBagiTokens.Spacing.itemGap),
+                    verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.itemGap)
                 ) {
-                    listOf(1, 2, 3, 5).forEach { count ->
-                        val selected = state.peopleCount == count
-                        Button(
-                            onClick = { onSelectPeople(count) },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (selected) Color(0xFFB71C1C) else Color(0xFF616161)
-                            ),
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap)
+                    ) {
+                        Icon(
+                            imageVector = bannerIcon,
+                            contentDescription = warningBanner.actionLabel,
+                            tint = bannerFg,
+                            modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard)
+                        )
+                        Text(
+                            text = warningBanner.message,
+                            style = CanBagiTokens.Type.bodyBold,
+                            color = bannerFg
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onWarningAction,
+                        shape = CanBagiTokens.Shapes.button,
+                        border = BorderStroke(CanBagiTokens.Spacing.borderWidth, bannerFg),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
+                            .semantics { contentDescription = warningBanner.actionLabel }
+                    ) {
+                        Text(
+                            text = warningBanner.actionLabel,
+                            style = CanBagiTokens.Type.buttonLabel,
+                            color = bannerFg
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(CanBagiTokens.Spacing.compactGap))
+
+        // DEV DAİRESEL SOS DÜĞMESİ (240dp / kısa ekranda 200dp)
+        Button(
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                onTriggerSos()
+            },
+            shape = CanBagiTokens.Shapes.button,
+            elevation = ButtonDefaults.buttonElevation(
+                defaultElevation = CanBagiTokens.Spacing.elevationNone,
+                pressedElevation = CanBagiTokens.Spacing.elevationNone
+            ),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = colors.primaryAction,
+                contentColor = colors.onPrimaryAction
+            ),
+            modifier = Modifier
+                .size(sosDiameter)
+                .testTag("sos_main_circle_button")
+                .semantics { contentDescription = "Enkazdayım yardım çağrısı oluştur" }
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = stringResource(R.string.btn_sos_main_title),
+                    style = CanBagiTokens.Type.mainTitle,
+                    color = colors.onPrimaryAction,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = stringResource(R.string.btn_sos_main_sub),
+                    style = CanBagiTokens.Type.body,
+                    color = colors.onPrimaryAction,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(CanBagiTokens.Spacing.compactGap))
+
+        // Kaç kişisiniz? 4 büyük daire seçici (1, 2, 3, 4+)
+        Text(
+            text = stringResource(R.string.label_how_many_people),
+            style = CanBagiTokens.Type.bodyBold,
+            color = colors.textPrimary
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.itemGap, Alignment.CenterHorizontally)
+        ) {
+            listOf(1 to "1", 2 to "2", 3 to "3", 4 to "4+").forEach { (count, label) ->
+                val selected = (count < 4 && state.peopleCount == count) || (count == 4 && state.peopleCount >= 4)
+                val bg = if (selected) colors.primaryAction else colors.background
+                val fg = if (selected) colors.onPrimaryAction else colors.textPrimary
+                val border = if (selected) colors.primaryAction else colors.outline
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(CanBagiTokens.Sizes.peopleChipSize)
+                        .clip(CanBagiTokens.Shapes.button)
+                        .background(bg)
+                        .border(CanBagiTokens.Spacing.borderWidth, border, CanBagiTokens.Shapes.button)
+                        .clickable { onSelectPeople(count) }
+                        .semantics { contentDescription = "$label kişi seç" }
+                ) {
+                    Text(
+                        text = label,
+                        style = CanBagiTokens.Type.buttonLabel,
+                        color = fg
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(CanBagiTokens.Spacing.sectionGap))
+
+        // En altta tam genişlik 64dp çerçeveli 112 düğmesi + 16sp alt bilgi
+        OutlinedButton(
+            onClick = onCall112,
+            shape = CanBagiTokens.Shapes.button,
+            border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.primaryAction),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = CanBagiTokens.Sizes.secondaryButtonHeight)
+                .semantics { contentDescription = "112 acil arama ekranını aç" }
+        ) {
+            Icon(
+                imageVector = CanBagiIcons.Call,
+                contentDescription = null,
+                tint = colors.primaryAction,
+                modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard)
+            )
+            Spacer(modifier = Modifier.width(CanBagiTokens.Spacing.compactGap))
+            Text(
+                text = stringResource(R.string.btn_call_112_short),
+                style = CanBagiTokens.Type.buttonLabel,
+                color = colors.primaryAction
+            )
+        }
+        Text(
+            text = stringResource(R.string.helper_112_dialer),
+            style = CanBagiTokens.Type.secondary,
+            color = colors.textSecondary,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+/**
+ * Faz 9.3 — EKRAN 2: ANA EKRAN, ÇAĞRI AKTİF ("Yayındasınız", koyu tema #000000).
+ * - Ortadaki 160dp durum dairesi TIKLANAMAZ (G5).
+ * - Yalnızca SOS aktifken 2 sn nabız halkası (reduceMotion açıksa hareket YOK).
+ * - Eski konum yalnızca Konum satırında sarı renge döner (G6b).
+ */
+@Composable
+fun ActiveSosScreen(
+    state: VictimSosUiState,
+    liveness: BroadcastLiveness,
+    nowMonotonicMs: Long,
+    reduceMotion: Boolean = false,
+    initialStopSheetStep: StopSheetStep = StopSheetStep.HIDDEN,
+    onCall112: () -> Unit,
+    onCancelSos: () -> Unit,
+    onMarkSafe: () -> Unit,
+    onRestartBroadcast: () -> Unit
+) {
+    val colors = LocalCanBagiColors.current
+    val haptic = LocalHapticFeedback.current
+    var detailsExpanded by remember { mutableStateOf(false) }
+    var tipVisible by remember { mutableStateOf(true) }
+    var sheetStep by remember { mutableStateOf(initialStopSheetStep) }
+
+    val pulseAlpha: Float = if (reduceMotion || liveness.isStalled) {
+        CanBagiTokens.Motion.pulseMinAlpha
+    } else {
+        val transition = rememberInfiniteTransition(label = "sosPulse")
+        val anim by transition.animateFloat(
+            initialValue = CanBagiTokens.Motion.pulseMinAlpha,
+            targetValue = CanBagiTokens.Motion.pulseMaxAlpha,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = CanBagiTokens.Motion.pulseDurationMs),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "sosPulseAlpha"
+        )
+        anim
+    }
+
+    Box(modifier = Modifier.fillMaxWidth().background(colors.background)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(CanBagiTokens.Spacing.screenPadding),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.itemGap)
+        ) {
+            // En üstte büyük durum: [check_circle yeşil] "Çağrınız yayında"
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap),
+                modifier = Modifier.semantics {
+                    liveRegion = LiveRegionMode.Polite
+                    contentDescription = "Çağrı yayında"
+                }
+            ) {
+                Icon(
+                    imageVector = CanBagiIcons.CheckCircle,
+                    contentDescription = null,
+                    tint = colors.success,
+                    modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard)
+                )
+                Text(
+                    text = stringResource(R.string.status_active_title),
+                    style = CanBagiTokens.Type.statusTitle,
+                    color = colors.textPrimary
+                )
+            }
+            Text(
+                text = stringResource(R.string.status_active_subtitle),
+                style = CanBagiTokens.Type.body,
+                color = colors.textSecondary,
+                textAlign = TextAlign.Center
+            )
+
+            // Ortada 160dp TIKLANAMAZ nabız halkalı durum dairesi (G5)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(CanBagiTokens.Sizes.activeStatusCircleDiameter)
+                    .testTag("active_status_circle")
+                    .semantics {
+                        contentDescription = if (reduceMotion) "Yayın aktif durum halkası sabit" else "Yayın aktif nabız halkası"
+                    }
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .alpha(pulseAlpha)
+                        .clip(CanBagiTokens.Shapes.button)
+                        .background(if (liveness.isStalled) colors.error else colors.success)
+                )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(CanBagiTokens.Sizes.activeStatusCircleDiameter - CanBagiTokens.Spacing.sectionGap)
+                        .clip(CanBagiTokens.Shapes.button)
+                        .background(colors.surface)
+                        .border(
+                            CanBagiTokens.Spacing.borderWidth,
+                            if (liveness.isStalled) colors.error else colors.success,
+                            CanBagiTokens.Shapes.button
+                        )
+                ) {
+                    Icon(
+                        imageVector = if (liveness.isStalled) CanBagiIcons.Error else CanBagiIcons.Check,
+                        contentDescription = null,
+                        tint = if (liveness.isStalled) colors.error else colors.success,
+                        modifier = Modifier.size(CanBagiTokens.Sizes.iconLarge)
+                    )
+                }
+            }
+
+            // Üç satırlık Durum Listesi (Konum / Yayın / Pil)
+            Card(
+                colors = CardDefaults.cardColors(containerColor = colors.surface),
+                shape = CanBagiTokens.Shapes.card,
+                elevation = CardDefaults.cardElevation(CanBagiTokens.Spacing.elevationNone),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(CanBagiTokens.Spacing.itemGap),
+                    verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.itemGap)
+                ) {
+                    // 1) Konum satırı (yalnızca bu satır eski konumda sarı olur — G6b)
+                    val (locText, locWarning) = formatActiveLocationRow(state)
+                    val locColor = when {
+                        !state.hasLocation && !state.isLocationFetching -> colors.error
+                        locWarning -> colors.warning
+                        else -> colors.success
+                    }
+                    val locIcon = if (state.hasLocation) CanBagiIcons.LocationOn else CanBagiIcons.LocationOff
+                    val locEndIcon = when {
+                        !state.hasLocation && !state.isLocationFetching -> CanBagiIcons.Error
+                        locWarning -> CanBagiIcons.Warning
+                        state.isLocationFetching -> CanBagiIcons.Info
+                        else -> CanBagiIcons.CheckCircle
+                    }
+                    StatusListRow(
+                        leadingIcon = locIcon,
+                        text = locText,
+                        trailingIcon = locEndIcon,
+                        tint = locColor,
+                        textColor = if (locWarning) colors.warning else colors.textPrimary,
+                        contentDesc = "Konum durumu: $locText"
+                    )
+
+                    // 2) Yayın satırı (G2: durduysa kırmızı ve tıklanabilir)
+                    if (liveness.isStalled) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap),
                             modifier = Modifier
-                                .weight(1f)
-                                .semantics { contentDescription = "$count kişi seç" }
+                                .fillMaxWidth()
+                                .heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
+                                .clip(CanBagiTokens.Shapes.card)
+                                .clickable { onRestartBroadcast() }
+                                .padding(vertical = CanBagiTokens.Spacing.compactGap)
+                                .testTag("broadcast_stalled_row")
+                                .semantics { contentDescription = "Yayın durdu yeniden başlat" }
                         ) {
-                            Text(text = "$count", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            Icon(CanBagiIcons.Error, contentDescription = null, tint = colors.error, modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard))
+                            Text(
+                                text = stringResource(R.string.status_broadcast_stopped_tap),
+                                style = CanBagiTokens.Type.bodyBold,
+                                color = colors.error,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(CanBagiIcons.Error, contentDescription = null, tint = colors.error, modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard))
+                        }
+                    } else {
+                        StatusListRow(
+                            leadingIcon = CanBagiIcons.Bluetooth,
+                            text = stringResource(R.string.status_broadcast_running),
+                            trailingIcon = CanBagiIcons.CheckCircle,
+                            tint = colors.success,
+                            textColor = colors.textPrimary,
+                            contentDesc = "Yayın durumu: Yayın sürüyor"
+                        )
+                    }
+
+                    // 3) Pil satırı (G6e: ≤%15 uyarısı PowerStateMachine kademesinden gelir)
+                    val lowBat = state.isLowBatteryThrottled || state.batteryPercent <= 15
+                    val batText = if (lowBat) {
+                        stringResource(R.string.status_battery_low_throttled)
+                    } else {
+                        stringResource(R.string.label_battery_level, state.batteryPercent)
+                    }
+                    StatusListRow(
+                        leadingIcon = CanBagiIcons.Battery,
+                        text = batText,
+                        trailingIcon = if (lowBat) CanBagiIcons.Warning else CanBagiIcons.CheckCircle,
+                        tint = if (lowBat) colors.warning else colors.textSecondary,
+                        textColor = if (lowBat) colors.warning else colors.textPrimary,
+                        contentDesc = "Pil durumu: $batText"
+                    )
+                }
+            }
+
+            // "Ayrıntılar" (açılır, varsayılan KAPALI — teknik terim YOK)
+            Card(
+                colors = CardDefaults.cardColors(containerColor = colors.surface),
+                shape = CanBagiTokens.Shapes.card,
+                elevation = CardDefaults.cardElevation(CanBagiTokens.Spacing.elevationNone),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(CanBagiTokens.Spacing.itemGap)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
+                            .clickable { detailsExpanded = !detailsExpanded }
+                            .semantics { contentDescription = "Ayrıntıları aç veya kapat" }
+                    ) {
+                        Text(
+                            text = stringResource(R.string.label_details_toggle),
+                            style = CanBagiTokens.Type.bodyBold,
+                            color = colors.textPrimary
+                        )
+                        Icon(
+                            imageVector = if (detailsExpanded) CanBagiIcons.ExpandLess else CanBagiIcons.ExpandMore,
+                            contentDescription = null,
+                            tint = colors.textPrimary
+                        )
+                    }
+                    if (detailsExpanded) {
+                        val elapsedMin = state.sosStartedMonotonicMs?.let { ((nowMonotonicMs - it).coerceAtLeast(0L) / 60_000L).toInt() } ?: 0
+                        val lastBroadcastText = if (liveness.hasEverBroadcast && liveness.secondsSinceLastSuccess != null) {
+                            stringResource(R.string.label_last_broadcast, liveness.secondsSinceLastSuccess.toInt())
+                        } else {
+                            "Son yayın: henüz yok"
+                        }
+                        val accText = state.locationAccuracyMeters?.let { "Konum doğruluğu: yaklaşık $it m" } ?: "Konum doğruluğu: bilinmiyor"
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap),
+                            modifier = Modifier.padding(top = CanBagiTokens.Spacing.compactGap)
+                        ) {
+                            Text(stringResource(R.string.label_sos_elapsed, elapsedMin), style = CanBagiTokens.Type.secondary, color = colors.textSecondary)
+                            Text("Kişi sayısı: ${state.peopleCount}", style = CanBagiTokens.Type.secondary, color = colors.textSecondary)
+                            Text(lastBroadcastText, style = CanBagiTokens.Type.secondary, color = colors.textSecondary)
+                            Text(accText, style = CanBagiTokens.Type.secondary, color = colors.textSecondary)
+                            Text(stringResource(R.string.details_airplane_tip), style = CanBagiTokens.Type.secondary, color = colors.textSecondary)
                         }
                     }
                 }
             }
-        }
 
-        // Tek büyük SOS butonu
-        Button(
-            onClick = onTriggerSos,
-            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB71C1C), contentColor = Color.White),
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 68.dp)
-                .semantics { contentDescription = "Enkazdayım yardım çağrısı oluştur" }
-        ) {
-            Text(
-                text = stringResource(R.string.btn_create_sos),
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold
-            )
-        }
-
-        if (state.sosState == SosState.ACTIVE || state.sosState == SosState.PENDING_SEND) {
-            // Yanlışlıkla dokunmaya karşı SOS düğmesinden görsel ayrım
-            Spacer(modifier = Modifier.height(16.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = { pendingStop = PendingStopAction.CANCEL },
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 52.dp)
-                        .semantics { contentDescription = "SOS çağrısını iptal et" }
+            // Güç önerisi kartı (bilgi renginde, kapatılabilir)
+            if (tipVisible) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = colors.infoContainer),
+                    shape = CanBagiTokens.Shapes.card,
+                    elevation = CardDefaults.cardElevation(CanBagiTokens.Spacing.elevationNone),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(text = stringResource(R.string.btn_cancel_sos), fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                }
-                OutlinedButton(
-                    onClick = { pendingStop = PendingStopAction.SAFE },
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 52.dp)
-                        .semantics { contentDescription = "Güvendeyim yayını kapat" }
-                ) {
-                    Text(text = stringResource(R.string.btn_mark_safe), fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-
-        // 112'yi Ara (yalnızca ACTION_DIAL, BLE yayınından bağımsız)
-        OutlinedButton(
-            onClick = onCall112,
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 56.dp)
-                .semantics { contentDescription = "112 acil arama ekranını aç" }
-        ) {
-            Text(
-                text = stringResource(R.string.btn_call_112),
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
-                color = CanBagiPalette.call112Text(isDark)
-            )
-        }
-
-        // Güç tasarrufu önerisi
-        Card(
-            colors = CardDefaults.cardColors(containerColor = CanBagiPalette.tipCardBg(isDark)),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(
-                text = stringResource(R.string.power_saving_tip),
-                modifier = Modifier.padding(12.dp),
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
-                color = CanBagiPalette.tipCardFg(isDark)
-            )
-        }
-    }
-}
-
-/**
- * Faz 2 B4 — Gönüllü Ekranı (yakındaki çağrılar + iki kademeli durum rozeti + güvenlik uyarısı).
- */
-@Composable
-fun VolunteerNearbySection(
-    records: List<StoredMessageRecord>
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Card(
-            colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF3E0)),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(
-                text = stringResource(R.string.volunteer_warning),
-                modifier = Modifier.padding(12.dp),
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color(0xFF4E2600)
-            )
-        }
-
-        Text(
-            text = stringResource(R.string.volunteer_nearby_title),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold
-        )
-
-        if (records.isEmpty()) {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = stringResource(R.string.volunteer_empty),
-                    modifier = Modifier.padding(12.dp),
-                    fontSize = 15.sp
-                )
-            }
-        } else {
-            for (rec in records) {
-                val badge = if (rec.uploadedToServer) {
-                    stringResource(R.string.badge_uploaded_server)
-                } else {
-                    stringResource(R.string.badge_stored_offline)
-                }
-                val badgeColor = if (rec.uploadedToServer) Color(0xFF1B5E20) else Color(0xFFE65100)
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = Modifier.padding(CanBagiTokens.Spacing.itemGap),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap)
+                    ) {
+                        Icon(CanBagiIcons.Info, contentDescription = null, tint = colors.info, modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard))
                         Text(
-                            text = "Çağrı #${rec.kisaIdHex.take(6)} · Güncelleme ${rec.seq} · ${rec.sightingCount} gözlem",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold
+                            text = stringResource(R.string.active_power_tip),
+                            style = CanBagiTokens.Type.body,
+                            color = colors.info,
+                            modifier = Modifier.weight(1f)
                         )
-                        Text(
-                            text = badge,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = badgeColor
-                        )
+                        IconButton(
+                            onClick = { tipVisible = false },
+                            modifier = Modifier
+                                .size(CanBagiTokens.Sizes.minTouchTarget)
+                                .semantics { contentDescription = "Güç önerisini kapat" }
+                        ) {
+                            Icon(CanBagiIcons.Close, contentDescription = "Kapat", tint = colors.info)
+                        }
                     }
                 }
             }
+
+            Spacer(modifier = Modifier.height(CanBagiTokens.Spacing.compactGap))
+
+            // Altta iki tam genişlik 64dp düğme: üstte 112, altta nötr "Çağrıyı Durdur"
+            OutlinedButton(
+                onClick = onCall112,
+                shape = CanBagiTokens.Shapes.button,
+                border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.primaryAction),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = CanBagiTokens.Sizes.secondaryButtonHeight)
+                    .semantics { contentDescription = "112 acil arama ekranını aç" }
+            ) {
+                Icon(CanBagiIcons.Call, contentDescription = null, tint = colors.primaryAction, modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard))
+                Spacer(modifier = Modifier.width(CanBagiTokens.Spacing.compactGap))
+                Text(
+                    text = stringResource(R.string.btn_call_112_short),
+                    style = CanBagiTokens.Type.buttonLabel,
+                    color = colors.primaryAction
+                )
+            }
+
+            Spacer(modifier = Modifier.height(CanBagiTokens.Spacing.compactGap))
+
+            OutlinedButton(
+                onClick = { sheetStep = StopSheetStep.WHY_STOP },
+                shape = CanBagiTokens.Shapes.button,
+                border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.outline),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = CanBagiTokens.Sizes.secondaryButtonHeight)
+                    .testTag("btn_stop_call")
+                    .semantics { contentDescription = "Çağrıyı durdur seçeneklerini aç" }
+            ) {
+                Text(
+                    text = stringResource(R.string.btn_stop_call),
+                    style = CanBagiTokens.Type.buttonLabel,
+                    color = colors.textPrimary
+                )
+            }
+        }
+
+        // Alttan açılan onay sayfası (G3 — tek düğme "Çağrıyı Durdur" -> iki seçenekli sayfa)
+        if (sheetStep != StopSheetStep.HIDDEN) {
+            StopSosBottomSheetOverlay(
+                step = sheetStep,
+                onKeepRunning = { sheetStep = StopSheetStep.HIDDEN },
+                onChooseCancel = { sheetStep = StopSheetStep.CONFIRM_CANCEL },
+                onChooseSafe = { sheetStep = StopSheetStep.CONFIRM_SAFE },
+                onConfirmCancel = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    sheetStep = StopSheetStep.HIDDEN
+                    onCancelSos()
+                },
+                onConfirmSafe = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    sheetStep = StopSheetStep.HIDDEN
+                    onMarkSafe()
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatusListRow(
+    leadingIcon: ImageVector,
+    text: String,
+    trailingIcon: ImageVector,
+    tint: Color,
+    textColor: Color,
+    contentDesc: String
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap),
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { contentDescription = contentDesc }
+    ) {
+        Icon(leadingIcon, contentDescription = null, tint = tint, modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard))
+        Text(
+            text = text,
+            style = CanBagiTokens.Type.body,
+            color = textColor,
+            modifier = Modifier.weight(1f)
+        )
+        Icon(trailingIcon, contentDescription = null, tint = tint, modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard))
+    }
+}
+
+/**
+ * Faz 9.3 G3 — Alttan açılan Çağrıyı Durdurma onay sayfası (Bottom Sheet).
+ * - "Vazgeç, çağrı sürsün" ÜSTTE, BASKIN (dolu bilgi renginde, 72dp) ve varsayılan odaktadır.
+ * - %200 yazı boyutunda taşmaz (dikey kaydırmalı).
+ */
+@Composable
+fun StopSosBottomSheetOverlay(
+    step: StopSheetStep,
+    onKeepRunning: () -> Unit,
+    onChooseCancel: () -> Unit,
+    onChooseSafe: () -> Unit,
+    onConfirmCancel: () -> Unit,
+    onConfirmSafe: () -> Unit
+) {
+    val colors = LocalCanBagiColors.current
+    Surface(
+        color = colors.surface,
+        shape = CanBagiTokens.Shapes.bottomSheet,
+        shadowElevation = CanBagiTokens.Spacing.elevationNone,
+        border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.outline),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = CanBagiTokens.Spacing.sectionGap)
+            .testTag("stop_sos_bottom_sheet")
+            .semantics { contentDescription = "Çağrıyı durdurma onay sayfası" }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(CanBagiTokens.Spacing.screenPadding),
+            verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.itemGap)
+        ) {
+            when (step) {
+                StopSheetStep.WHY_STOP -> {
+                    Text(
+                        text = stringResource(R.string.sheet_why_stop_title),
+                        style = CanBagiTokens.Type.statusTitle,
+                        color = colors.textPrimary
+                    )
+                    // BASKIN (dolu bilgi renginde, 72dp, EN ÜSTTE)
+                    Button(
+                        onClick = onKeepRunning,
+                        shape = CanBagiTokens.Shapes.button,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.info,
+                            contentColor = if (colors.isDark) colors.background else colors.onPrimaryAction
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = CanBagiTokens.Sizes.bottomSheetButtonHeight)
+                            .testTag("sheet_primary_keep_running")
+                            .semantics { contentDescription = "Vazgeç çağrı sürsün" }
+                    ) {
+                        Text(stringResource(R.string.sheet_btn_keep_running), style = CanBagiTokens.Type.buttonLabel)
+                    }
+                    OutlinedButton(
+                        onClick = onChooseCancel,
+                        shape = CanBagiTokens.Shapes.button,
+                        border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.outline),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = CanBagiTokens.Sizes.bottomSheetButtonHeight)
+                            .semantics { contentDescription = "Yardıma gerek kalmadı seçeneği" }
+                    ) {
+                        Text(stringResource(R.string.sheet_btn_no_longer_needed), style = CanBagiTokens.Type.buttonLabel, color = colors.textPrimary)
+                    }
+                    OutlinedButton(
+                        onClick = onChooseSafe,
+                        shape = CanBagiTokens.Shapes.button,
+                        border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.outline),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = CanBagiTokens.Sizes.bottomSheetButtonHeight)
+                            .semantics { contentDescription = "Güvendeyim seçeneği" }
+                    ) {
+                        Text(stringResource(R.string.sheet_btn_im_safe), style = CanBagiTokens.Type.buttonLabel, color = colors.textPrimary)
+                    }
+                }
+                StopSheetStep.CONFIRM_CANCEL -> {
+                    Text(stringResource(R.string.sheet_cancel_title), style = CanBagiTokens.Type.statusTitle, color = colors.textPrimary)
+                    Text(stringResource(R.string.sheet_cancel_body), style = CanBagiTokens.Type.body, color = colors.textSecondary)
+                    Button(
+                        onClick = onKeepRunning,
+                        shape = CanBagiTokens.Shapes.button,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.info,
+                            contentColor = if (colors.isDark) colors.background else colors.onPrimaryAction
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = CanBagiTokens.Sizes.bottomSheetButtonHeight)
+                            .testTag("sheet_primary_keep_running")
+                            .semantics { contentDescription = "Vazgeç çağrı sürsün" }
+                    ) {
+                        Text(stringResource(R.string.sheet_btn_keep_running), style = CanBagiTokens.Type.buttonLabel)
+                    }
+                    OutlinedButton(
+                        onClick = onConfirmCancel,
+                        shape = CanBagiTokens.Shapes.button,
+                        border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.outline),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = CanBagiTokens.Sizes.bottomSheetButtonHeight)
+                            .semantics { contentDescription = "Evet çağrıyı durdur" }
+                    ) {
+                        Text(stringResource(R.string.sheet_cancel_confirm), style = CanBagiTokens.Type.buttonLabel, color = colors.textPrimary)
+                    }
+                }
+                StopSheetStep.CONFIRM_SAFE -> {
+                    Text(stringResource(R.string.sheet_safe_title), style = CanBagiTokens.Type.statusTitle, color = colors.textPrimary)
+                    Text(stringResource(R.string.sheet_safe_body), style = CanBagiTokens.Type.body, color = colors.textSecondary)
+                    Button(
+                        onClick = onKeepRunning,
+                        shape = CanBagiTokens.Shapes.button,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.info,
+                            contentColor = if (colors.isDark) colors.background else colors.onPrimaryAction
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = CanBagiTokens.Sizes.bottomSheetButtonHeight)
+                            .testTag("sheet_primary_keep_running")
+                            .semantics { contentDescription = "Vazgeç" }
+                    ) {
+                        Text(stringResource(R.string.sheet_safe_dismiss), style = CanBagiTokens.Type.buttonLabel)
+                    }
+                    OutlinedButton(
+                        onClick = onConfirmSafe,
+                        shape = CanBagiTokens.Shapes.button,
+                        border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.outline),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = CanBagiTokens.Sizes.bottomSheetButtonHeight)
+                            .semantics { contentDescription = "Evet güvendeyim" }
+                    ) {
+                        Text(stringResource(R.string.sheet_safe_confirm), style = CanBagiTokens.Type.buttonLabel, color = colors.textPrimary)
+                    }
+                }
+                StopSheetStep.HIDDEN -> Unit
+            }
         }
     }
 }
 
 /**
- * Faz 9 C3 / 9.1 G3 — Seans Raporu ekran bileşeni (MainActivity ve ekran görüntüsü testi ortak kullanır).
+ * Faz 9.3 — EKRAN 3: GÖNÜLLÜ ("Yakınımdakiler").
+ * - "gözlem/güncelleme/seq" kelimeleri YASAK; "X dk önce duyuldu" + "N kez duyuldu".
+ * - Sunucu/internet durum satırı + Bekleyen: N (G6d).
+ */
+@Composable
+fun VolunteerNearbySection(
+    records: List<StoredMessageRecord>,
+    isInternetAvailable: Boolean = true,
+    pendingCount: Int = records.count { !it.uploadedToServer },
+    nowMonotonicMs: Long? = null
+) {
+    val colors = LocalCanBagiColors.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.background)
+            .padding(CanBagiTokens.Spacing.screenPadding),
+        verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.itemGap)
+    ) {
+        // Sabit sakin bilgi kartı (bilgi renginde)
+        Card(
+            colors = CardDefaults.cardColors(containerColor = colors.infoContainer),
+            shape = CanBagiTokens.Shapes.card,
+            elevation = CardDefaults.cardElevation(CanBagiTokens.Spacing.elevationNone),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier.padding(CanBagiTokens.Spacing.itemGap),
+                horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(CanBagiIcons.Info, contentDescription = null, tint = colors.info, modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard))
+                Text(
+                    text = stringResource(R.string.volunteer_calm_info),
+                    style = CanBagiTokens.Type.body,
+                    color = colors.info
+                )
+            }
+        }
+
+        // Sunucu/internet durum satırı (G6d)
+        Card(
+            colors = CardDefaults.cardColors(containerColor = colors.surface),
+            shape = CanBagiTokens.Shapes.card,
+            elevation = CardDefaults.cardElevation(CanBagiTokens.Spacing.elevationNone),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(CanBagiTokens.Spacing.itemGap),
+                verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap)
+                ) {
+                    Icon(
+                        imageVector = if (isInternetAvailable) CanBagiIcons.Wifi else CanBagiIcons.WifiOff,
+                        contentDescription = null,
+                        tint = if (isInternetAvailable) colors.success else colors.warning,
+                        modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard)
+                    )
+                    Text(
+                        text = if (isInternetAvailable) {
+                            stringResource(R.string.volunteer_online_status)
+                        } else {
+                            stringResource(R.string.volunteer_offline_status)
+                        },
+                        style = CanBagiTokens.Type.bodyBold,
+                        color = colors.textPrimary
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.volunteer_pending_count, pendingCount),
+                    style = CanBagiTokens.Type.body,
+                    color = colors.textSecondary
+                )
+            }
+        }
+
+        if (records.isEmpty()) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = colors.surface),
+                shape = CanBagiTokens.Shapes.card,
+                elevation = CardDefaults.cardElevation(CanBagiTokens.Spacing.elevationNone),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(CanBagiTokens.Spacing.sectionGap),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.itemGap)
+                ) {
+                    Icon(
+                        imageVector = CanBagiIcons.LocationOn,
+                        contentDescription = null,
+                        tint = colors.textSecondary,
+                        modifier = Modifier.size(CanBagiTokens.Sizes.iconLarge)
+                    )
+                    Text(
+                        text = stringResource(R.string.volunteer_empty_title),
+                        style = CanBagiTokens.Type.statusTitle,
+                        color = colors.textPrimary,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = stringResource(R.string.volunteer_empty_sub),
+                        style = CanBagiTokens.Type.body,
+                        color = colors.textSecondary,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        } else {
+            for (rec in records) {
+                VolunteerCallCard(record = rec, nowMonotonicMs = nowMonotonicMs)
+            }
+        }
+    }
+}
+
+@Composable
+private fun VolunteerCallCard(
+    record: StoredMessageRecord,
+    nowMonotonicMs: Long?
+) {
+    val colors = LocalCanBagiColors.current
+    var expanded by remember { mutableStateOf(false) }
+    val minsAgo = if (nowMonotonicMs != null && nowMonotonicMs >= record.lastUpdatedMs) {
+        ((nowMonotonicMs - record.lastUpdatedMs) / 60_000L).toInt()
+    } else {
+        record.ageMinutes
+    }
+    val sent = record.uploadedToServer
+    val badgeColor = if (sent) colors.success else colors.warning
+    val badgeBg = if (sent) colors.successContainer else colors.warningContainer
+    val badgeIcon = if (sent) CanBagiIcons.CheckCircle else CanBagiIcons.Info
+    val badgeText = if (sent) stringResource(R.string.volunteer_badge_sent) else stringResource(R.string.volunteer_badge_saved)
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = colors.surface),
+        shape = CanBagiTokens.Shapes.card,
+        elevation = CardDefaults.cardElevation(CanBagiTokens.Spacing.elevationNone),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(CanBagiTokens.Spacing.itemGap),
+            verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap)
+        ) {
+            Text(
+                text = stringResource(R.string.volunteer_heard_ago, minsAgo),
+                style = CanBagiTokens.Type.bodyBold,
+                color = colors.textPrimary
+            )
+            Text(
+                text = stringResource(R.string.volunteer_heard_times, record.sightingCount),
+                style = CanBagiTokens.Type.body,
+                color = colors.textSecondary
+            )
+            Surface(color = badgeBg, shape = CanBagiTokens.Shapes.pill) {
+                Row(
+                    modifier = Modifier.padding(horizontal = CanBagiTokens.Spacing.itemGap, vertical = CanBagiTokens.Spacing.compactGap),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap)
+                ) {
+                    Icon(badgeIcon, contentDescription = null, tint = badgeColor, modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard))
+                    Text(badgeText, style = CanBagiTokens.Type.bodyBold, color = badgeColor)
+                }
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
+                    .clickable { expanded = !expanded }
+                    .semantics { contentDescription = "Çağrı ayrıntılarını göster" }
+            ) {
+                Text(
+                    text = stringResource(R.string.label_details_toggle),
+                    style = CanBagiTokens.Type.secondaryBold,
+                    color = colors.textSecondary,
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(
+                    imageVector = if (expanded) CanBagiIcons.ExpandLess else CanBagiIcons.ExpandMore,
+                    contentDescription = null,
+                    tint = colors.textSecondary
+                )
+            }
+            if (expanded) {
+                Text(
+                    text = "Kısa kimlik: ${record.kisaIdHex.take(6)}",
+                    style = CanBagiTokens.Type.secondary,
+                    color = colors.textSecondary
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Faz 9 C3 / 9.3 — Seans Raporu (yalnızca geliştirici/test dişli menüsünde).
  */
 @Composable
 fun SessionReportSection(
@@ -427,34 +1173,52 @@ fun SessionReportSection(
     onRefreshSummary: () -> Unit,
     onShareReport: () -> Unit
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val colors = LocalCanBagiColors.current
+    Card(
+        colors = CardDefaults.cardColors(containerColor = colors.surface),
+        shape = CanBagiTokens.Shapes.card,
+        elevation = CardDefaults.cardElevation(CanBagiTokens.Spacing.elevationNone),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(CanBagiTokens.Spacing.itemGap),
+            verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.itemGap)
+        ) {
             Text(
-                text = "Seans Raporu (Tanılama — Koordinatsız)",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
+                text = "Seans Raporu (Test)",
+                style = CanBagiTokens.Type.statusTitle,
+                color = colors.textPrimary
             )
             Text(
                 text = deviceSummaryLine,
-                style = MaterialTheme.typography.bodySmall
+                style = CanBagiTokens.Type.secondary,
+                color = colors.textSecondary
             )
             Text(
                 text = sessionSummary.formatText(),
-                style = MaterialTheme.typography.bodySmall
+                style = CanBagiTokens.Type.secondary,
+                color = colors.textPrimary
             )
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.itemGap)
+            ) {
                 OutlinedButton(
                     onClick = onRefreshSummary,
+                    shape = CanBagiTokens.Shapes.button,
                     modifier = Modifier
                         .weight(1f)
+                        .heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
                         .semantics { contentDescription = "Seans özetini yenile" }
-                ) { Text("Özeti Yenile") }
+                ) { Text("Yenile", style = CanBagiTokens.Type.secondaryBold) }
                 Button(
                     onClick = onShareReport,
+                    shape = CanBagiTokens.Shapes.button,
                     modifier = Modifier
                         .weight(1f)
+                        .heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
                         .semantics { contentDescription = "Seans raporunu metin dosyası olarak paylaş" }
-                ) { Text("Raporu Paylaş (.txt)") }
+                ) { Text("Paylaş (.txt)", style = CanBagiTokens.Type.secondaryBold) }
             }
         }
     }
