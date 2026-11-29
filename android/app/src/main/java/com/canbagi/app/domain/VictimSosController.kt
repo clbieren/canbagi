@@ -13,10 +13,78 @@ import com.canbagi.protocol.MiniBeacon
 import com.canbagi.protocol.MiniBeaconCodec
 import java.security.SecureRandom
 
+data class BroadcastLiveness(
+    val hasEverBroadcast: Boolean,
+    val secondsSinceLastSuccess: Long?,
+    val isStalled: Boolean
+)
+
+enum class PriorityBannerKind {
+    NONE,
+    NO_CONSENT,
+    BLUETOOTH_OFF,
+    MISSING_PERMISSIONS,
+    LOCATION_OFF
+}
+
+data class PriorityWarningBanner(
+    val kind: PriorityBannerKind,
+    val message: String,
+    val actionLabel: String
+)
+
+/**
+ * Faz 9.3 — Ana ekranda aynı anda EN FAZLA 1 uyarı bandı seçer.
+ * Öncelik sırası: rıza > Bluetooth > izinler > konum servisi.
+ */
+object WarningBannerSelector {
+    fun select(
+        consentAccepted: Boolean,
+        consentAttemptedWithoutConsent: Boolean,
+        bluetoothEnabled: Boolean,
+        missingPermissions: List<String>,
+        locationEnabled: Boolean,
+        locationRequiredForBle: Boolean
+    ): PriorityWarningBanner? {
+        if (!consentAccepted) {
+            val msg = if (consentAttemptedWithoutConsent) {
+                "Çağrı için önce izin vermelisiniz. Şimdilik yalnızca 112'yi arayabilirsiniz."
+            } else {
+                "Çağrı için önce izin vermelisiniz."
+            }
+            return PriorityWarningBanner(PriorityBannerKind.NO_CONSENT, msg, "İzin Ver")
+        }
+        if (!bluetoothEnabled) {
+            return PriorityWarningBanner(
+                PriorityBannerKind.BLUETOOTH_OFF,
+                "Bluetooth kapalı. Çağrı duyulamaz.",
+                "Bluetooth'u Aç"
+            )
+        }
+        if (missingPermissions.isNotEmpty()) {
+            return PriorityWarningBanner(
+                PriorityBannerKind.MISSING_PERMISSIONS,
+                "İzinler eksik. Çağrı başlatılamaz.",
+                "İzinleri Ver"
+            )
+        }
+        if (locationRequiredForBle && !locationEnabled) {
+            return PriorityWarningBanner(
+                PriorityBannerKind.LOCATION_OFF,
+                "Konum kapalı. Yakın çağrılar duyulamaz.",
+                "Konumu Aç"
+            )
+        }
+        return null
+    }
+}
+
 data class VictimSosUiState(
     val sosState: SosState = SosState.IDLE,
     val peopleCount: Int = 1,
     val batteryPercent: Int = 80,
+    val powerTier: PowerTier = PowerTier.TIER_HIGH_50_PLUS,
+    val isLowBatteryThrottled: Boolean = false,
     val protectionModeActive: Boolean = false,
     val advertisingMode: AdvertisingTransportMode = AdvertisingTransportMode.LEGACY_1M_ONLY,
     val dialerOpenedCount: Int = 0,
@@ -29,7 +97,9 @@ data class VictimSosUiState(
     val locationAgeSeconds: Int? = null,
     val locationStatusNote: String = "",
     val sosStartedMonotonicMs: Long? = null,
-    val lastBroadcastMonotonicMs: Long? = null
+    val lastBroadcastMonotonicMs: Long? = null,
+    val broadcastStalled: Boolean = false,
+    val consentBlockedAttempt: Boolean = false
 )
 
 /**
@@ -84,7 +154,12 @@ class VictimSosController(
     fun updateBattery(percent: Int): VictimSosUiState {
         val pct = percent.coerceIn(0, 100)
         val profile = powerStateMachine.updateBattery(pct)
-        uiState = uiState.copy(batteryPercent = pct)
+        val lowThrottled = profile.tier.rank <= PowerTier.TIER_VERY_LOW_5_15.rank
+        uiState = uiState.copy(
+            batteryPercent = pct,
+            powerTier = profile.tier,
+            isLowBatteryThrottled = lowThrottled
+        )
         if (uiState.protectionModeActive && !profile.gattServerEnabled && gattServer.isRunning()) {
             gattServer.stopServer()
         }
@@ -92,15 +167,44 @@ class VictimSosController(
     }
 
     /**
+     * Faz 9.3 G2: Gerçek yayın canlılığı. Hiç yayın yapılmadıysa secondsSinceLastSuccess = null döner.
+     * Beklenen aralık × 3 (en az 15 sn) güncellenmezse veya advertiser durduysa isStalled = true.
+     */
+    fun evaluateBroadcastLiveness(nowMs: Long, protectionServiceRunning: Boolean = true): BroadcastLiveness {
+        if (!uiState.protectionModeActive) {
+            return BroadcastLiveness(hasEverBroadcast = false, secondsSinceLastSuccess = null, isStalled = false)
+        }
+        val lastMs = advertiser.lastSuccessMonotonicMs() ?: uiState.lastBroadcastMonotonicMs
+        if (lastMs == null) {
+            return BroadcastLiveness(hasEverBroadcast = false, secondsSinceLastSuccess = null, isStalled = true)
+        }
+        val elapsedMs = (nowMs - lastMs).coerceAtLeast(0L)
+        val profile = powerStateMachine.updateBattery(uiState.batteryPercent)
+        val stallThresholdMs = maxOf(profile.advIntervalMs * 3L, 15_000L)
+        val watchdog = ProtectionWatchdog.evaluate(protectionDesired = true, serviceRunning = protectionServiceRunning)
+        val stalled = elapsedMs >= stallThresholdMs || !advertiser.isAdvertising() || watchdog.stoppedUnexpectedly
+        return BroadcastLiveness(
+            hasEverBroadcast = true,
+            secondsSinceLastSuccess = elapsedMs / 1_000L,
+            isStalled = stalled
+        )
+    }
+
+    /**
      * SOS çağrısını başlatır ve BLE yayınını 112'den bağımsız olarak hemen açar.
-     * Faz 9 B: Açık rıza verilmeden SOS BLE yayını BAŞLATILMAZ (yalnızca 112 düğmesi çalışır).
+     * Faz 9 B / 9.3 G4: Açık rıza verilmeden SOS yayını BAŞLATILMAZ (yalnızca 112 düğmesi çalışır).
+     * Faz 9.3 G5: Aktif çağrı varken ikinci SOS başlatılamaz.
      */
     fun triggerSos(onUiUpdated: (VictimSosUiState) -> Unit = {}): VictimSosUiState {
         if (!consentProvider()) {
             uiState = uiState.copy(
                 protectionModeActive = false,
-                statusNote = "Açık rıza olmadan SOS yayını başlatılamaz. Yalnızca 112 düğmesi çalışır."
+                consentBlockedAttempt = true,
+                statusNote = "Çağrı için önce izin vermelisiniz. Şimdilik yalnızca 112'yi arayabilirsiniz."
             )
+            return uiState
+        }
+        if (lifecycle.state == SosState.ACTIVE || lifecycle.state == SosState.PENDING_SEND) {
             return uiState
         }
         val nowMs = clock.monotonicMs()
@@ -136,11 +240,14 @@ class VictimSosController(
 
         val advStarted = startBroadcastForEmission(emission, effectiveAcc)
 
+        val profile = powerStateMachine.updateBattery(uiState.batteryPercent)
         uiState = uiState.copy(
             sosState = emission.state,
+            powerTier = profile.tier,
+            isLowBatteryThrottled = profile.tier.rank <= PowerTier.TIER_VERY_LOW_5_15.rank,
             protectionModeActive = advStarted,
             advertisingMode = AdvertisingStrategySelector.select(hardwareProfile),
-            statusNote = if (advStarted) "Yardım çağrınız yayınlanıyor" else "Yayın başlatılamadı; Bluetooth'u kontrol edin",
+            statusNote = if (advStarted) "Çağrınız yayında" else "Yayın başlatılamadı; Bluetooth'u kontrol edin",
             hasLocation = loc != null,
             isLocationStale = staleLocation,
             isLocationFetching = needsFreshFix,
@@ -149,7 +256,9 @@ class VictimSosController(
             locationAgeSeconds = fixAgeSec,
             locationStatusNote = locNote,
             sosStartedMonotonicMs = nowMs,
-            lastBroadcastMonotonicMs = if (advStarted) nowMs else null
+            lastBroadcastMonotonicMs = if (advStarted) (advertiser.lastSuccessMonotonicMs() ?: nowMs) else null,
+            broadcastStalled = !advStarted,
+            consentBlockedAttempt = false
         )
 
         // Faz 9.2 G1(c): Son bilinen konum yok veya 2 dakikadan eskiyse SOS'u BEKLETMEDEN taze konum dene (10 sn)

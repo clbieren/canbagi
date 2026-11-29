@@ -82,15 +82,15 @@ object OemBatteryGuidance {
         val norm = manufacturer.trim().lowercase()
         return when {
             norm.contains("xiaomi") || norm.contains("redmi") || norm.contains("poco") ->
-                "Xiaomi / MIUI-HyperOS: Ayarlar > Uygulamalar > CanBağı > Pil tasarrufu = 'Kısıtlama yok' seçin ve 'Otomatik başlatma'yı açın."
+                "Xiaomi: Pil tasarrufunu 'Kısıtlama yok' yapın ve Otomatik başlatmayı açın."
             norm.contains("huawei") || norm.contains("honor") ->
-                "Huawei / Honor: Ayarlar > Pil > Uygulama başlatma > CanBağı için 'Otomatik yönet'i kapatıp 3 seçeneği de (otomatik/ikincil/arka plan) açın."
+                "Huawei: Pil > Uygulama başlatma bölümünde CanBağı için arka planı açın."
             norm.contains("samsung") ->
-                "Samsung One UI: Ayarlar > Uygulamalar > CanBağı > Pil > 'Kısıtlanmamış' seçin ve 'Uyku modundaki uygulamalar' listesinden çıkarın."
+                "Samsung: Uygulama pil ayarını 'Kısıtlanmamış' yapın."
             norm.contains("oppo") || norm.contains("realme") || norm.contains("oneplus") ->
-                "Oppo / Realme / OnePlus: Ayarlar > Pil > Uygulama pil yönetimi > CanBağı için 'Arka plan etkinliğine izin ver'i açın."
+                "Oppo/Realme: Pil yönetiminde CanBağı arka plan etkinliğine izin verin."
             else ->
-                "Android Genel: Ayarlar > Uygulamalar > CanBağı > Pil > 'Kısıtlanmamış' (Unrestricted) seçeneğini işaretleyin."
+                "Ayarlar > Uygulamalar > CanBağı > Pil bölümünden 'Kısıtlanmamış' seçin."
         }
     }
 }

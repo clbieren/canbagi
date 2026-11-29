@@ -81,6 +81,8 @@ interface BleAdvertiser {
 
     fun stopAdvertising()
     fun isAdvertising(): Boolean
+    /** Faz 9.3 G2: Son başarılı yayın/yenileme monotonik zamanı (ms). Hiç yayın yapılmadıysa null. */
+    fun lastSuccessMonotonicMs(): Long? = null
 }
 
 data class ScannedBleFrame(

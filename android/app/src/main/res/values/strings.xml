@@ -77,4 +77,79 @@
     <string name="wizard_btn_prev">Geri</string>
     <string name="wizard_btn_next">İleri</string>
     <string name="wizard_btn_finish">Kurulumu Tamamla</string>
+    <!-- Faz 9.3: Kullanıcı Tarafı Tasarım Metinleri (jargonsuz, ≤120 karakter, ana başlıklar ≤8 kelime) -->
+    <string name="nav_ask_help">Yardım İste</string>
+    <string name="nav_nearby">Yakınımdakiler</string>
+    <string name="btn_sos_main_title">YARDIM İSTE</string>
+    <string name="btn_sos_main_sub">Enkazdayım</string>
+    <string name="label_how_many_people">Kaç kişisiniz?</string>
+    <string name="btn_call_112_short">112\'yi Ara</string>
+    <string name="helper_112_dialer">Telefon çağrısı yapmaz; arama ekranını açar.</string>
+    <string name="status_active_title">Çağrınız yayında</string>
+    <string name="status_active_subtitle">Yakındaki CanBağı kullanıcıları sizi duyabilir.</string>
+    <string name="status_broadcast_running">Yayın sürüyor</string>
+    <string name="status_broadcast_stopped_tap">Yayın durdu — dokunarak yeniden başlat</string>
+    <string name="status_battery_low_throttled">Pil çok düşük. Yayın seyrekleştirildi.</string>
+    <string name="label_details_toggle">Ayrıntılar</string>
+    <string name="btn_stop_call">Çağrıyı Durdur</string>
+    <string name="status_call_stopped_toast">Çağrı durduruldu</string>
+    <string name="active_power_tip">Şebeke varsa önce 112\'yi arayın. Şebeke yoksa ekranı kapatın; yayın arka planda sürer.</string>
+    <string name="details_airplane_tip">Hiç şebeke yoksa uçak modu açıp Bluetooth\'u açık bırakın; uçak modu 112\'yi engeller.</string>
+
+    <!-- Durdurma Onay Sayfaları (Bottom Sheet) -->
+    <string name="sheet_why_stop_title">Çağrıyı neden durduruyorsunuz?</string>
+    <string name="sheet_btn_keep_running">Vazgeç, çağrı sürsün</string>
+    <string name="sheet_btn_no_longer_needed">Yardıma gerek kalmadı</string>
+    <string name="sheet_btn_im_safe">Güvendeyim</string>
+    <string name="sheet_cancel_title">Çağrı durdurulsun mu?</string>
+    <string name="sheet_cancel_body">Durdurursanız kimse sizi duyamaz.</string>
+    <string name="sheet_cancel_confirm">Evet, durdur</string>
+    <string name="sheet_safe_title">Güvende olduğunuzu bildirin</string>
+    <string name="sheet_safe_body">Çağrı durur ve yakındakilere \'güvendeyim\' iletilir.</string>
+    <string name="sheet_safe_dismiss">Vazgeç</string>
+    <string name="sheet_safe_confirm">Evet, güvendeyim</string>
+
+    <!-- Gönüllü (Yakınımdakiler) Ekranı -->
+    <string name="volunteer_calm_info">Siz kurtarıcı değilsiniz. Enkaza girmeyin; yetkililere haber verin.</string>
+    <string name="volunteer_online_status">İnternet var — kayıtlar gönderiliyor</string>
+    <string name="volunteer_offline_status">İnternet yok — kayıtlar telefonda saklanıyor</string>
+    <string name="volunteer_pending_count">Bekleyen: %1$d</string>
+    <string name="volunteer_heard_ago">%1$d dk önce duyuldu</string>
+    <string name="volunteer_heard_times">%1$d kez duyuldu</string>
+    <string name="volunteer_badge_sent">Gönderildi</string>
+    <string name="volunteer_badge_saved">Telefonda saklandı — internet bekleniyor</string>
+    <string name="volunteer_empty_title">Şu an yakınınızda çağrı yok.</string>
+    <string name="volunteer_empty_sub">Uygulama arka planda dinlemeye devam eder.</string>
+
+    <!-- Faz 9.3: 4 Perdelik Sade Kurulum Sihirbazı (RSSI/ADR YOK) -->
+    <string name="wiz4_step1_title">CanBağı nedir?</string>
+    <string name="wiz4_step1_item1">İnternet yokken yardım çağrınızı yakındaki telefonlara iletir.</string>
+    <string name="wiz4_step1_item2">112\'nin yerine geçmez.</string>
+    <string name="wiz4_step1_item3">Kurtarıcı değilsiniz; enkaza girmeyin.</string>
+    <string name="wiz4_btn_understood">Anladım</string>
+
+    <string name="wiz4_step2_title">İznimiz</string>
+    <string name="wiz4_step2_item1">Konumunuzu, kişi sayınızı ve pil durumunuzu paylaşırız.</string>
+    <string name="wiz4_step2_item2">Adınızı, telefon numaranızı veya kimlik bilginizi ASLA almayız.</string>
+    <string name="wiz4_step2_item3">İstediğiniz an izninizi geri çekebilirsiniz.</string>
+    <string name="wiz4_step2_read_details">Ayrıntılı metni oku</string>
+    <string name="wiz4_step2_details_body">Toplananlar: rastgele cihaz kimliği, acil yardım çağrısı (kişi sayısı, pil, varsa yaklaşık konum) ve sinyal gücü. Toplanmayanlar: ad, soyad, telefon, kimlik ve rehber ASLA alınmaz. Amaç: yardım çağrısını yetkili merkeze iletmektir. Saklama süresi daha sonra netleştirilecektir. İzninizi istediğiniz an geri çekebilirsiniz.</string>
+    <string name="wiz4_step2_checkbox">Okudum, izin veriyorum.</string>
+    <string name="wiz4_btn_continue">Devam</string>
+    <string name="wiz4_btn_only_112">İzin vermeden yalnızca 112\'yi ara</string>
+
+    <string name="wiz4_step3_title">İzinler</string>
+    <string name="wiz4_step3_item1">Bluetooth: çağrıyı yayınlamak ve duymak için.</string>
+    <string name="wiz4_step3_item2">Konum: yaklaşık yerinizi bildirmek için.</string>
+    <string name="wiz4_step3_item3">Bildirim: çağrının sürdüğünü göstermek için.</string>
+    <string name="wiz4_step3_denied_bt">Bluetooth izni kapalı olduğu için çağrı duyulamaz.</string>
+    <string name="wiz4_btn_grant_perms">İzinleri Ver</string>
+    <string name="wiz4_btn_open_settings">Ayarları Aç</string>
+
+    <string name="wiz4_step4_title">Pil ayarı ve hazırsınız</string>
+    <string name="wiz4_step4_item1">Çağrının arka planda sürmesi için pil kısıtını kaldırın.</string>
+    <string name="wiz4_step4_ready">Hazırsınız.</string>
+    <string name="wiz4_btn_battery">Pil Ayarını Aç</string>
+    <string name="wiz4_btn_start">Başla</string>
+    <string name="wiz4_btn_skip">Atla</string>
 </resources>

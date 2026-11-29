@@ -41,6 +41,9 @@ class AndroidBleAdvertiser(private val context: Context) : BleAdvertiser {
     private var advCallback: AdvertiseCallback? = null
     private var active = false
 
+    @Volatile
+    private var lastSuccessMs: Long? = null
+
     /** Son onStartFailure kodu (yoksa null). Sorun giderme için; CİHAZ TESTİ BEKLİYOR. */
     @Volatile
     var lastFailureCode: Int? = null
@@ -79,7 +82,10 @@ class AndroidBleAdvertiser(private val context: Context) : BleAdvertiser {
             .build()
 
         val cb = object : AdvertiseCallback() {
-            override fun onStartSuccess(settingsInEffect: AdvertiseSettings?) { active = true }
+            override fun onStartSuccess(settingsInEffect: AdvertiseSettings?) {
+                active = true
+                lastSuccessMs = android.os.SystemClock.elapsedRealtime()
+            }
             override fun onStartFailure(errorCode: Int) {
                 active = false
                 lastFailureCode = errorCode
@@ -93,6 +99,7 @@ class AndroidBleAdvertiser(private val context: Context) : BleAdvertiser {
         return runCatching {
             advertiser.startAdvertising(settings, data, scanResp, cb)
             active = true
+            lastSuccessMs = android.os.SystemClock.elapsedRealtime()
             true
         }.getOrDefault(false)
     }
@@ -102,11 +109,13 @@ class AndroidBleAdvertiser(private val context: Context) : BleAdvertiser {
         val cb = advCallback ?: return
         advCallback = null
         active = false
+        lastSuccessMs = null
         val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
         runCatching { btManager?.adapter?.bluetoothLeAdvertiser?.stopAdvertising(cb) }
     }
 
     override fun isAdvertising(): Boolean = active
+    override fun lastSuccessMonotonicMs(): Long? = lastSuccessMs
 }
 
 class AndroidBleScanner(private val context: Context) : BleScanner {
