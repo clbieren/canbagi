@@ -1,6 +1,9 @@
 package com.canbagi.app.ui
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
@@ -26,6 +29,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import com.canbagi.app.domain.AdvertisingTransportMode
 import com.canbagi.app.domain.BleAdvertiser
 import com.canbagi.app.domain.BleHardwareProfile
@@ -86,17 +90,15 @@ class VictimScreenPanicUiTest {
     fun t1_g1_readyScreenShowsZeroLocationOrBroadcastText() {
         composeRule.setContent {
             CanBagiTheme(darkTheme = false) {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    ReadySosScreen(
-                        state = VictimSosUiState(
-                            sosState = SosState.IDLE,
-                            batteryPercent = 80,
-                            hasLocation = false,
-                            locationStatusNote = "Konum alınamadı"
-                        ),
-                        onSelectPeople = {}, onTriggerSos = {}, onCall112 = {}
-                    )
-                }
+                ReadySosScreen(
+                    state = VictimSosUiState(
+                        sosState = SosState.IDLE,
+                        batteryPercent = 80,
+                        hasLocation = false,
+                        locationStatusNote = "Konum alınamadı"
+                    ),
+                    onSelectPeople = {}, onTriggerSos = {}, onCall112 = {}
+                )
             }
         }
         val all = collectAllVisibleText()
@@ -139,17 +141,17 @@ class VictimScreenPanicUiTest {
 
         // Hiç yayın başlamadan önce: secondsSinceLastSuccess null olmalı (asla "5 sn önce" değil!)
         val idleLive = ctrl.evaluateBroadcastLiveness(nowMs)
-        assertFalse(idleLive.hasEverBroadcast)
-        assertNull(idleLive.secondsSinceLastSuccess)
+        assertFalse("Yayın hiç başlamadan hasEverBroadcast false olmalı", idleLive.hasEverBroadcast)
+        assertNull("Yayın başlamadan son yayın süresi null olmalı (sahte '5 sn önce' üretilmemeli)", idleLive.secondsSinceLastSuccess)
 
         // Yayın başlar (t=10s) -> t=14s'de 4 sn önce, stalled=false
         lastSuccess = 10_000L
         ctrl.triggerSos()
         nowMs = 14_000L
         val liveOk = ctrl.evaluateBroadcastLiveness(nowMs)
-        assertTrue(liveOk.hasEverBroadcast)
-        assertEquals(4L, liveOk.secondsSinceLastSuccess)
-        assertFalse(liveOk.isStalled)
+        assertTrue("Gerçek yayın başladıktan sonra hasEverBroadcast true olmalı", liveOk.hasEverBroadcast)
+        assertEquals("Son yayın saniyesi gerçek zaman farkı (4 sn) olmalı, sabit sahte 5 sn olmamalı", 4L, liveOk.secondsSinceLastSuccess)
+        assertFalse("4 sn farkında yayın durmuş (stalled) sayılmamalı", liveOk.isStalled)
 
         // t=30s'de (20 sn > 15 sn eşiği) -> stalled=true
         nowMs = 30_000L
@@ -161,15 +163,13 @@ class VictimScreenPanicUiTest {
     fun t1_g5_activeStatusCircleIsNonClickableAndBlocksSecondSos() {
         composeRule.setContent {
             CanBagiTheme(darkTheme = true) {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    ActiveSosScreen(
-                        state = VictimSosUiState(sosState = SosState.ACTIVE, protectionModeActive = true, batteryPercent = 76),
-                        liveness = BroadcastLiveness(true, 2L, false),
-                        nowMonotonicMs = 12_000L,
-                        reduceMotion = true,
-                        onCall112 = {}, onCancelSos = {}, onMarkSafe = {}, onRestartBroadcast = {}
-                    )
-                }
+                ActiveSosScreen(
+                    state = VictimSosUiState(sosState = SosState.ACTIVE, protectionModeActive = true, batteryPercent = 76),
+                    liveness = BroadcastLiveness(true, 2L, false),
+                    nowMonotonicMs = 12_000L,
+                    reduceMotion = true,
+                    onCall112 = {}, onCancelSos = {}, onMarkSafe = {}, onRestartBroadcast = {}
+                )
             }
         }
         val circleNode = composeRule.onNodeWithTag("active_status_circle").fetchSemanticsNode()
@@ -185,23 +185,21 @@ class VictimScreenPanicUiTest {
         var safe = 0
         composeRule.setContent {
             CanBagiTheme(darkTheme = true) {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    ActiveSosScreen(
-                        state = VictimSosUiState(sosState = SosState.ACTIVE, protectionModeActive = true, batteryPercent = 70),
-                        liveness = BroadcastLiveness(true, 3L, false),
-                        nowMonotonicMs = 10_000L,
-                        reduceMotion = true,
-                        onCall112 = {},
-                        onCancelSos = { cancelled++ },
-                        onMarkSafe = { safe++ },
-                        onRestartBroadcast = {}
-                    )
-                }
+                ActiveSosScreen(
+                    state = VictimSosUiState(sosState = SosState.ACTIVE, protectionModeActive = true, batteryPercent = 70),
+                    liveness = BroadcastLiveness(true, 3L, false),
+                    nowMonotonicMs = 10_000L,
+                    reduceMotion = true,
+                    onCall112 = {},
+                    onCancelSos = { cancelled++ },
+                    onMarkSafe = { safe++ },
+                    onRestartBroadcast = {}
+                )
             }
         }
 
-        // Çağrıyı Durdur -> sayfa açılır, yayın henüz durmaz
-        composeRule.onNodeWithTag("btn_stop_call").performScrollTo().performClick()
+        // Çağrıyı Durdur -> sayfa açılır, yayın henüz durmaz (sabit alt çubukta olduğu için kaydırma gerekmez)
+        composeRule.onNodeWithTag("btn_stop_call").assertIsDisplayed().performClick()
         assertEquals(0, cancelled)
         composeRule.onNodeWithTag("stop_sos_bottom_sheet").assertIsDisplayed()
 
@@ -234,16 +232,18 @@ class VictimScreenPanicUiTest {
         composeRule.setContent {
             CanBagiTheme(darkTheme = false) {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    ActiveSosScreen(
-                        state = VictimSosUiState(
-                            sosState = SosState.ACTIVE, protectionModeActive = true, batteryPercent = 76,
-                            hasLocation = true, locationAgeSeconds = 120, locationAccuracyMeters = 25
-                        ),
-                        liveness = BroadcastLiveness(true, 4L, false),
-                        nowMonotonicMs = 720_000L,
-                        reduceMotion = true,
-                        onCall112 = {}, onCancelSos = {}, onMarkSafe = {}, onRestartBroadcast = {}
-                    )
+                    Box(modifier = Modifier.height(800.dp)) {
+                        ActiveSosScreen(
+                            state = VictimSosUiState(
+                                sosState = SosState.ACTIVE, protectionModeActive = true, batteryPercent = 76,
+                                hasLocation = true, locationAgeSeconds = 120, locationAccuracyMeters = 25
+                            ),
+                            liveness = BroadcastLiveness(true, 4L, false),
+                            nowMonotonicMs = 720_000L,
+                            reduceMotion = true,
+                            onCall112 = {}, onCancelSos = {}, onMarkSafe = {}, onRestartBroadcast = {}
+                        )
+                    }
                     VolunteerNearbySection(records = sample, isInternetAvailable = true, pendingCount = 1)
                     OnboardingWizardScreen(
                         consent = ConsentRecord(accepted = false),
@@ -271,17 +271,21 @@ class VictimScreenPanicUiTest {
         composeRule.setContent {
             CanBagiTheme(darkTheme = false) {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    ReadySosScreen(
-                        state = VictimSosUiState(sosState = SosState.IDLE, batteryPercent = 80),
-                        onSelectPeople = {}, onTriggerSos = {}, onCall112 = {}
-                    )
-                    ActiveSosScreen(
-                        state = VictimSosUiState(sosState = SosState.ACTIVE, protectionModeActive = true, batteryPercent = 70),
-                        liveness = BroadcastLiveness(true, 2L, false),
-                        nowMonotonicMs = 10_000L,
-                        reduceMotion = true,
-                        onCall112 = {}, onCancelSos = {}, onMarkSafe = {}, onRestartBroadcast = {}
-                    )
+                    Box(modifier = Modifier.height(800.dp)) {
+                        ReadySosScreen(
+                            state = VictimSosUiState(sosState = SosState.IDLE, batteryPercent = 80),
+                            onSelectPeople = {}, onTriggerSos = {}, onCall112 = {}
+                        )
+                    }
+                    Box(modifier = Modifier.height(800.dp)) {
+                        ActiveSosScreen(
+                            state = VictimSosUiState(sosState = SosState.ACTIVE, protectionModeActive = true, batteryPercent = 70),
+                            liveness = BroadcastLiveness(true, 2L, false),
+                            nowMonotonicMs = 10_000L,
+                            reduceMotion = true,
+                            onCall112 = {}, onCancelSos = {}, onMarkSafe = {}, onRestartBroadcast = {}
+                        )
+                    }
                 }
             }
         }
@@ -297,6 +301,47 @@ class VictimScreenPanicUiTest {
 
         val stopBtn = composeRule.onNodeWithTag("btn_stop_call").getUnclippedBoundsInRoot()
         assertTrue("Çağrıyı Durdur düğmesi >= 56dp olmalı", (stopBtn.bottom - stopBtn.top) >= 56.dp)
+    }
+
+    @Test
+    fun t1_g5b_reduceMotionControlsRealPulseAlphaAnimationOverTime() {
+        composeRule.mainClock.autoAdvance = false
+        var reduceMotion by mutableStateOf(false)
+        composeRule.setContent {
+            CanBagiTheme(darkTheme = true) {
+                ActiveSosScreen(
+                    state = VictimSosUiState(sosState = SosState.ACTIVE, protectionModeActive = true, batteryPercent = 70),
+                    liveness = BroadcastLiveness(true, 2L, false),
+                    nowMonotonicMs = 10_000L,
+                    reduceMotion = reduceMotion,
+                    onCall112 = {}, onCancelSos = {}, onMarkSafe = {}, onRestartBroadcast = {}
+                )
+            }
+        }
+        composeRule.mainClock.advanceTimeByFrame()
+        val alphaOffStart = composeRule.onNodeWithTag("active_pulse_ring")
+            .fetchSemanticsNode().config.getOrNull(PulseAlphaSemanticsKey)
+        composeRule.mainClock.advanceTimeBy(1_000L)
+        composeRule.mainClock.advanceTimeByFrame()
+        val alphaOffLater = composeRule.onNodeWithTag("active_pulse_ring")
+            .fetchSemanticsNode().config.getOrNull(PulseAlphaSemanticsKey)
+        assertTrue(
+            "reduceMotion=false iken gerçek nabız alpha değeri 1 sn içinde değişmeli (başlangıç=$alphaOffStart, 1sn=$alphaOffLater)",
+            alphaOffStart != null && alphaOffLater != null && abs(alphaOffLater - alphaOffStart) > 0.05f
+        )
+
+        reduceMotion = true
+        composeRule.mainClock.advanceTimeByFrame()
+        val alphaOnStart = composeRule.onNodeWithTag("active_pulse_ring")
+            .fetchSemanticsNode().config.getOrNull(PulseAlphaSemanticsKey)
+        composeRule.mainClock.advanceTimeBy(1_000L)
+        composeRule.mainClock.advanceTimeByFrame()
+        val alphaOnLater = composeRule.onNodeWithTag("active_pulse_ring")
+            .fetchSemanticsNode().config.getOrNull(PulseAlphaSemanticsKey)
+        assertTrue(
+            "reduceMotion=true iken gerçek nabız alpha değeri 1 sn boyunca sabit kalmalı (başlangıç=$alphaOnStart, 1sn=$alphaOnLater)",
+            alphaOnStart != null && alphaOnLater != null && abs(alphaOnLater - alphaOnStart) < 0.001f
+        )
     }
 
     @Test

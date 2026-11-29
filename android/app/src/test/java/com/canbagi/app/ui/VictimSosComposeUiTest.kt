@@ -140,16 +140,14 @@ class VictimSosComposeUiTest {
 
         composeRule.setContent {
             var uiState by remember { mutableStateOf(controller.uiState) }
-            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                VictimSosSection(
-                    state = uiState,
-                    onSelectPeople = { uiState = controller.selectPeopleCount(it) },
-                    onTriggerSos = { uiState = controller.triggerSos() },
-                    onCall112 = { uiState = controller.open112Dialer() },
-                    onCancelSos = { uiState = controller.cancelSosAndStop() },
-                    onMarkSafe = { uiState = controller.markSafeAndStop() }
-                )
-            }
+            VictimSosSection(
+                state = uiState,
+                onSelectPeople = { uiState = controller.selectPeopleCount(it) },
+                onTriggerSos = { uiState = controller.triggerSos() },
+                onCall112 = { uiState = controller.open112Dialer() },
+                onCancelSos = { uiState = controller.cancelSosAndStop() },
+                onMarkSafe = { uiState = controller.markSafeAndStop() }
+            )
         }
 
         // (a) SOS butonuna bas -> fake BleAdvertiser başlatılır
@@ -162,8 +160,8 @@ class VictimSosComposeUiTest {
         assertNotNull(advertiser.lastMiniBytes)
         assertEquals(SosState.ACTIVE, controller.uiState.sosState)
 
-        // (b) 112 butonuna bas -> ACTION_DIAL intent oluşur, ACTION_CALL oluşmaz ve BLE yayını DURMAZ
-        composeRule.onNodeWithContentDescription("112 acil arama ekranını aç").performScrollTo().performClick()
+        // (b) 112 butonuna bas -> ACTION_DIAL intent oluşur, ACTION_CALL oluşmaz ve BLE yayını DURMAZ (sabit alt çubuk)
+        composeRule.onNodeWithContentDescription("112 acil arama ekranını aç").performClick()
         composeRule.waitForIdle()
 
         val startedIntent = shadowOf(app).nextStartedActivity
@@ -185,22 +183,20 @@ class VictimSosComposeUiTest {
 
         composeRule.setContent {
             var uiState by remember { mutableStateOf(controller.uiState) }
-            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                VictimSosSection(
-                    state = uiState,
-                    onSelectPeople = { uiState = controller.selectPeopleCount(it) },
-                    onTriggerSos = { uiState = controller.triggerSos() },
-                    onCall112 = { uiState = controller.open112Dialer() },
-                    onCancelSos = { uiState = controller.cancelSosAndStop() },
-                    onMarkSafe = { uiState = controller.markSafeAndStop() }
-                )
-            }
+            VictimSosSection(
+                state = uiState,
+                onSelectPeople = { uiState = controller.selectPeopleCount(it) },
+                onTriggerSos = { uiState = controller.triggerSos() },
+                onCall112 = { uiState = controller.open112Dialer() },
+                onCancelSos = { uiState = controller.cancelSosAndStop() },
+                onMarkSafe = { uiState = controller.markSafeAndStop() }
+            )
         }
 
         // 1) SOS başlat -> Çağrıyı Durdur -> Yardıma gerek kalmadı -> Evet, durdur -> imzalı tombstone + seq=1 + CANCELLED
         composeRule.onNodeWithContentDescription("Enkazdayım yardım çağrısı oluştur").performScrollTo().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithContentDescription("Çağrıyı durdur seçeneklerini aç").performScrollTo().performClick()
+        composeRule.onNodeWithContentDescription("Çağrıyı durdur seçeneklerini aç").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("Yardıma gerek kalmadı seçeneği").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForIdle()
@@ -218,7 +214,7 @@ class VictimSosComposeUiTest {
         // 2) Yeniden SOS başlat -> Çağrıyı Durdur -> Güvendeyim -> Evet, güvendeyim -> imzalı tombstone + seq=1 + CLOSED
         composeRule.onNodeWithContentDescription("Enkazdayım yardım çağrısı oluştur").performScrollTo().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithContentDescription("Çağrıyı durdur seçeneklerini aç").performScrollTo().performClick()
+        composeRule.onNodeWithContentDescription("Çağrıyı durdur seçeneklerini aç").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("Güvendeyim seçeneği").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForIdle()

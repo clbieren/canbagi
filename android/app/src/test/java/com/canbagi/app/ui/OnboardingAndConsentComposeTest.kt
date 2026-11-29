@@ -110,23 +110,21 @@ class OnboardingAndConsentComposeTest {
 
         composeRule.setContent {
             var state by remember { mutableStateOf(controller.uiState) }
-            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                VictimSosSection(
-                    state = state,
-                    onSelectPeople = { state = controller.selectPeopleCount(it) },
-                    onTriggerSos = { state = controller.triggerSos() },
-                    onCall112 = { state = controller.open112Dialer() },
-                    onCancelSos = { state = controller.cancelSosAndStop() },
-                    onMarkSafe = { state = controller.markSafeAndStop() }
-                )
-            }
+            VictimSosSection(
+                state = state,
+                onSelectPeople = { state = controller.selectPeopleCount(it) },
+                onTriggerSos = { state = controller.triggerSos() },
+                onCall112 = { state = controller.open112Dialer() },
+                onCancelSos = { state = controller.cancelSosAndStop() },
+                onMarkSafe = { state = controller.markSafeAndStop() }
+            )
         }
 
         composeRule.onNodeWithContentDescription("Enkazdayım yardım çağrısı oluştur").performScrollTo().performClick()
         assertFalse("Rıza olmadan BLE yayını başlamamalı", adv.active)
         assertEquals(0, adv.startCount)
 
-        composeRule.onNodeWithContentDescription("112 acil arama ekranını aç").performScrollTo().performClick()
+        composeRule.onNodeWithContentDescription("112 acil arama ekranını aç").performClick()
         assertEquals("Rıza olmasa da 112 düğmesi çalışmalı", 1, dialCount)
     }
 

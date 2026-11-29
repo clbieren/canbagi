@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,12 +28,14 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,6 +52,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -65,6 +69,12 @@ import com.canbagi.app.ui.theme.CanBagiTokens
 import com.canbagi.app.ui.theme.LocalCanBagiColors
 import com.canbagi.core.SosState
 import com.canbagi.core.StoredMessageRecord
+import kotlinx.coroutines.delay
+
+/**
+ * Faz 9.4 G5b — Gerçek nabız animasyonunun o anki alpha değerini testlerin okuyabilmesi için semantik anahtar.
+ */
+val PulseAlphaSemanticsKey = SemanticsPropertyKey<Float>("PulseAlpha")
 
 /**
  * Faz 9.3 — Durdurma onay alt sayfası adımları (G3).
@@ -187,12 +197,18 @@ fun ReadySosScreen(
 
     Column(
         modifier = Modifier
-            .fillMaxWidth()
+            .fillMaxSize()
             .background(colors.background)
-            .padding(CanBagiTokens.Spacing.screenPadding),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.itemGap)
     ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(CanBagiTokens.Spacing.screenPadding),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.itemGap)
+        ) {
         // Üst küçük satır: solda Pil, sağda yalnızca test derlemesinde TEST etiketi + dişli
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -412,37 +428,65 @@ fun ReadySosScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(CanBagiTokens.Spacing.sectionGap))
+        Spacer(modifier = Modifier.height(CanBagiTokens.Spacing.compactGap))
+        }
 
-        // En altta tam genişlik 64dp çerçeveli 112 düğmesi + 16sp alt bilgi
-        OutlinedButton(
-            onClick = onCall112,
-            shape = CanBagiTokens.Shapes.button,
-            border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.primaryAction),
+        // Faz 9.4 G1: "112'yi Ara" sabit alt eylem çubuğunda (uyarı bandı çıksa bile görünür)
+        Surface(
+            color = colors.background,
+            shadowElevation = CanBagiTokens.Spacing.elevationNone,
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = CanBagiTokens.Sizes.secondaryButtonHeight)
-                .semantics { contentDescription = "112 acil arama ekranını aç" }
+                .testTag("ready_pinned_bottom_bar")
         ) {
-            Icon(
-                imageVector = CanBagiIcons.Call,
-                contentDescription = null,
-                tint = colors.primaryAction,
-                modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard)
-            )
-            Spacer(modifier = Modifier.width(CanBagiTokens.Spacing.compactGap))
-            Text(
-                text = stringResource(R.string.btn_call_112_short),
-                style = CanBagiTokens.Type.buttonLabel,
-                color = colors.primaryAction
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+            ) {
+                HorizontalDivider(color = colors.outline)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            horizontal = CanBagiTokens.Spacing.screenPadding,
+                            vertical = CanBagiTokens.Spacing.itemGap
+                        ),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap)
+                ) {
+                    OutlinedButton(
+                        onClick = onCall112,
+                        shape = CanBagiTokens.Shapes.button,
+                        border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.primaryAction),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = CanBagiTokens.Sizes.secondaryButtonHeight)
+                            .testTag("btn_call_112")
+                            .semantics { contentDescription = "112 acil arama ekranını aç" }
+                    ) {
+                        Icon(
+                            imageVector = CanBagiIcons.Call,
+                            contentDescription = null,
+                            tint = colors.primaryAction,
+                            modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard)
+                        )
+                        Spacer(modifier = Modifier.width(CanBagiTokens.Spacing.compactGap))
+                        Text(
+                            text = stringResource(R.string.btn_call_112_short),
+                            style = CanBagiTokens.Type.buttonLabel,
+                            color = colors.primaryAction
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.helper_112_dialer),
+                        style = CanBagiTokens.Type.secondary,
+                        color = colors.textSecondary,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
         }
-        Text(
-            text = stringResource(R.string.helper_112_dialer),
-            style = CanBagiTokens.Type.secondary,
-            color = colors.textSecondary,
-            textAlign = TextAlign.Center
-        )
     }
 }
 
@@ -459,6 +503,7 @@ fun ActiveSosScreen(
     nowMonotonicMs: Long,
     reduceMotion: Boolean = false,
     initialStopSheetStep: StopSheetStep = StopSheetStep.HIDDEN,
+    initialTipVisible: Boolean = true,
     onCall112: () -> Unit,
     onCancelSos: () -> Unit,
     onMarkSafe: () -> Unit,
@@ -466,9 +511,23 @@ fun ActiveSosScreen(
 ) {
     val colors = LocalCanBagiColors.current
     val haptic = LocalHapticFeedback.current
+    val screenHeightDp = LocalConfiguration.current.screenHeightDp
+    val statusCircleDiameter = if (screenHeightDp < CanBagiTokens.Sizes.compactScreenHeightThreshold.value) {
+        CanBagiTokens.Sizes.activeStatusCircleDiameterCompact
+    } else {
+        CanBagiTokens.Sizes.activeStatusCircleDiameter
+    }
     var detailsExpanded by remember { mutableStateOf(false) }
-    var tipVisible by remember { mutableStateOf(true) }
+    var tipVisible by remember { mutableStateOf(initialTipVisible) }
     var sheetStep by remember { mutableStateOf(initialStopSheetStep) }
+
+    // Faz 9.4 G2: bilgi kartı ana ekranda yalnızca ilk açılışta 10 saniye görünür ve kendiliğinden kapanır
+    LaunchedEffect(Unit) {
+        if (tipVisible) {
+            delay(CanBagiTokens.Motion.activeTipAutoDismissMs)
+            tipVisible = false
+        }
+    }
 
     val pulseAlpha: Float = if (reduceMotion || liveness.isStalled) {
         CanBagiTokens.Motion.pulseMinAlpha
@@ -486,10 +545,16 @@ fun ActiveSosScreen(
         anim
     }
 
-    Box(modifier = Modifier.fillMaxWidth().background(colors.background)) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.background)
+    ) {
         Column(
             modifier = Modifier
+                .weight(1f)
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(CanBagiTokens.Spacing.screenPadding),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.itemGap)
@@ -542,11 +607,11 @@ fun ActiveSosScreen(
                 )
             } else {
 
-            // Ortada 160dp TIKLANAMAZ nabız halkalı durum dairesi (G5)
+            // Ortada 160dp (küçük ekranda <700dp -> 120dp) TIKLANAMAZ nabız halkalı durum dairesi (G5, Faz 9.4 G2)
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(CanBagiTokens.Sizes.activeStatusCircleDiameter)
+                    .size(statusCircleDiameter)
                     .testTag("active_status_circle")
                     .semantics {
                         contentDescription = if (reduceMotion) "Yayın aktif durum halkası sabit" else "Yayın aktif nabız halkası"
@@ -558,11 +623,13 @@ fun ActiveSosScreen(
                         .alpha(pulseAlpha)
                         .clip(CanBagiTokens.Shapes.button)
                         .background(if (liveness.isStalled) colors.error else colors.success)
+                        .testTag("active_pulse_ring")
+                        .semantics { this[PulseAlphaSemanticsKey] = pulseAlpha }
                 )
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(CanBagiTokens.Sizes.activeStatusCircleDiameter - CanBagiTokens.Spacing.sectionGap)
+                        .size(statusCircleDiameter - CanBagiTokens.Spacing.sectionGap)
                         .clip(CanBagiTokens.Shapes.button)
                         .background(colors.surface)
                         .border(
@@ -666,7 +733,7 @@ fun ActiveSosScreen(
                 }
             }
 
-            // "Ayrıntılar" (açılır, varsayılan KAPALI — teknik terim YOK)
+            // "Ayrıntılar" (açılır, varsayılan KAPALI — teknik terim YOK; bilgi metni varsayılan olarak burada)
             Card(
                 colors = CardDefaults.cardColors(containerColor = colors.surface),
                 shape = CanBagiTokens.Shapes.card,
@@ -706,6 +773,7 @@ fun ActiveSosScreen(
                             verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap),
                             modifier = Modifier.padding(top = CanBagiTokens.Spacing.compactGap)
                         ) {
+                            Text(stringResource(R.string.active_power_tip), style = CanBagiTokens.Type.secondary, color = colors.info)
                             Text(stringResource(R.string.label_sos_elapsed, elapsedMin), style = CanBagiTokens.Type.secondary, color = colors.textSecondary)
                             Text("Kişi sayısı: ${state.peopleCount}", style = CanBagiTokens.Type.secondary, color = colors.textSecondary)
                             Text(lastBroadcastText, style = CanBagiTokens.Type.secondary, color = colors.textSecondary)
@@ -716,13 +784,15 @@ fun ActiveSosScreen(
                 }
             }
 
-            // Güç önerisi kartı (bilgi renginde, kapatılabilir)
+            // Faz 9.4 G2: İlk açılışta 10 sn görünür bilgi kartı (kapatılabilir ve kendiliğinden kapanır)
             if (tipVisible) {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = colors.infoContainer),
                     shape = CanBagiTokens.Shapes.card,
                     elevation = CardDefaults.cardElevation(CanBagiTokens.Spacing.elevationNone),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("active_auto_dismiss_tip")
                 ) {
                     Row(
                         modifier = Modifier.padding(CanBagiTokens.Spacing.itemGap),
@@ -747,47 +817,71 @@ fun ActiveSosScreen(
                     }
                 }
             }
-
-            Spacer(modifier = Modifier.height(CanBagiTokens.Spacing.compactGap))
-
-            // Altta iki tam genişlik 64dp düğme: üstte 112, altta nötr "Çağrıyı Durdur"
-            OutlinedButton(
-                onClick = onCall112,
-                shape = CanBagiTokens.Shapes.button,
-                border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.primaryAction),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = CanBagiTokens.Sizes.secondaryButtonHeight)
-                    .semantics { contentDescription = "112 acil arama ekranını aç" }
-            ) {
-                Icon(CanBagiIcons.Call, contentDescription = null, tint = colors.primaryAction, modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard))
-                Spacer(modifier = Modifier.width(CanBagiTokens.Spacing.compactGap))
-                Text(
-                    text = stringResource(R.string.btn_call_112_short),
-                    style = CanBagiTokens.Type.buttonLabel,
-                    color = colors.primaryAction
-                )
-            }
-
-            Spacer(modifier = Modifier.height(CanBagiTokens.Spacing.compactGap))
-
-            OutlinedButton(
-                onClick = { sheetStep = StopSheetStep.WHY_STOP },
-                shape = CanBagiTokens.Shapes.button,
-                border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.outline),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = CanBagiTokens.Sizes.secondaryButtonHeight)
-                    .testTag("btn_stop_call")
-                    .semantics { contentDescription = "Çağrıyı durdur seçeneklerini aç" }
-            ) {
-                Text(
-                    text = stringResource(R.string.btn_stop_call),
-                    style = CanBagiTokens.Type.buttonLabel,
-                    color = colors.textPrimary
-                )
-            }
             } // end else (sheetStep == HIDDEN)
+        }
+
+        // Faz 9.4 G1: Alt eylem çubuğu — kaydırılan içeriğin DIŞINDA, alta sabitlenmiş, gölgesiz, üstte ince ayırıcı çizgi
+        if (sheetStep == StopSheetStep.HIDDEN) {
+            Surface(
+                color = colors.background,
+                shadowElevation = CanBagiTokens.Spacing.elevationNone,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("active_pinned_bottom_bar")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                ) {
+                    HorizontalDivider(color = colors.outline)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                horizontal = CanBagiTokens.Spacing.screenPadding,
+                                vertical = CanBagiTokens.Spacing.itemGap
+                            ),
+                        verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap)
+                    ) {
+                        OutlinedButton(
+                            onClick = onCall112,
+                            shape = CanBagiTokens.Shapes.button,
+                            border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.primaryAction),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = CanBagiTokens.Sizes.secondaryButtonHeight)
+                                .testTag("btn_call_112")
+                                .semantics { contentDescription = "112 acil arama ekranını aç" }
+                        ) {
+                            Icon(CanBagiIcons.Call, contentDescription = null, tint = colors.primaryAction, modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard))
+                            Spacer(modifier = Modifier.width(CanBagiTokens.Spacing.compactGap))
+                            Text(
+                                text = stringResource(R.string.btn_call_112_short),
+                                style = CanBagiTokens.Type.buttonLabel,
+                                color = colors.primaryAction
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = { sheetStep = StopSheetStep.WHY_STOP },
+                            shape = CanBagiTokens.Shapes.button,
+                            border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.outline),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = CanBagiTokens.Sizes.secondaryButtonHeight)
+                                .testTag("btn_stop_call")
+                                .semantics { contentDescription = "Çağrıyı durdur seçeneklerini aç" }
+                        ) {
+                            Text(
+                                text = stringResource(R.string.btn_stop_call),
+                                style = CanBagiTokens.Type.buttonLabel,
+                                color = colors.textPrimary
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -1215,5 +1309,77 @@ fun SessionReportSection(
                 ) { Text("Paylaş (.txt)", style = CanBagiTokens.Type.secondaryBold) }
             }
         }
+    }
+}
+
+/**
+ * Faz 9.4 G3 — Ana uygulama kabuğu 2 sekmeli alt gezinme çubuğu ("Yardım İste" / "Yakınımdakiler").
+ * Aktif çağrı sırasında gizlenir; çağrı bitince geri gelir.
+ */
+@Composable
+fun CanBagiBottomNavBar(
+    selectedTab: Int,
+    onSelectTab: (Int) -> Unit
+) {
+    val colors = LocalCanBagiColors.current
+    Surface(
+        color = colors.surface,
+        shadowElevation = CanBagiTokens.Spacing.elevationNone,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("canbagi_bottom_nav_bar")
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding()) {
+            HorizontalDivider(color = colors.outline)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(CanBagiTokens.Sizes.bottomBarHeight),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CanBagiBottomNavTab(
+                    label = stringResource(R.string.nav_ask_help),
+                    icon = CanBagiIcons.Call,
+                    selected = selectedTab == 0,
+                    onClick = { onSelectTab(0) },
+                    modifier = Modifier.weight(1f)
+                )
+                CanBagiBottomNavTab(
+                    label = stringResource(R.string.nav_nearby),
+                    icon = CanBagiIcons.LocationOn,
+                    selected = selectedTab == 1,
+                    onClick = { onSelectTab(1) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CanBagiBottomNavTab(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalCanBagiColors.current
+    val tint = if (selected) colors.primaryAction else colors.textSecondary
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = modifier
+            .height(CanBagiTokens.Sizes.bottomBarHeight)
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = "$label sekmesi" }
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard))
+        Text(
+            text = label,
+            style = if (selected) CanBagiTokens.Type.secondaryBold else CanBagiTokens.Type.secondary,
+            color = tint
+        )
     }
 }

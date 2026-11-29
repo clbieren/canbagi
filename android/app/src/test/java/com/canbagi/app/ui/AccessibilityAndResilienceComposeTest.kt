@@ -54,12 +54,10 @@ class AccessibilityAndResilienceComposeTest {
             val base = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale = 2.0f)) {
                 CanBagiTheme(darkTheme = false) {
-                    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                        ReadySosScreen(
-                            state = VictimSosUiState(sosState = SosState.IDLE, peopleCount = 2, batteryPercent = 64),
-                            onSelectPeople = {}, onTriggerSos = {}, onCall112 = {}
-                        )
-                    }
+                    ReadySosScreen(
+                        state = VictimSosUiState(sosState = SosState.IDLE, peopleCount = 2, batteryPercent = 64),
+                        onSelectPeople = {}, onTriggerSos = {}, onCall112 = {}
+                    )
                 }
             }
         }
@@ -89,22 +87,20 @@ class AccessibilityAndResilienceComposeTest {
     fun g7_talkBackContentDescriptionsAndFocusOrderInDarkTheme() {
         composeRule.setContent {
             CanBagiTheme(darkTheme = true) {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    VictimSosSection(
-                        state = VictimSosUiState(
-                            sosState = SosState.ACTIVE,
-                            peopleCount = 3,
-                            batteryPercent = 45,
-                            protectionModeActive = true,
-                            hasLocation = true,
-                            locationAgeSeconds = 60,
-                            sosStartedMonotonicMs = 0L,
-                            lastBroadcastMonotonicMs = 1_000L
-                        ),
-                        onSelectPeople = {}, onTriggerSos = {}, onCall112 = {}, onCancelSos = {}, onMarkSafe = {},
-                        reduceMotion = true
-                    )
-                }
+                VictimSosSection(
+                    state = VictimSosUiState(
+                        sosState = SosState.ACTIVE,
+                        peopleCount = 3,
+                        batteryPercent = 45,
+                        protectionModeActive = true,
+                        hasLocation = true,
+                        locationAgeSeconds = 60,
+                        sosStartedMonotonicMs = 0L,
+                        lastBroadcastMonotonicMs = 1_000L
+                    ),
+                    onSelectPeople = {}, onTriggerSos = {}, onCall112 = {}, onCancelSos = {}, onMarkSafe = {},
+                    reduceMotion = true
+                )
             }
         }
 

@@ -110,6 +110,7 @@ object CanBagiTokens {
         val sosButtonDiameterCompact: Dp = 200.dp
         val compactScreenHeightThreshold: Dp = 700.dp
         val activeStatusCircleDiameter: Dp = 160.dp
+        val activeStatusCircleDiameterCompact: Dp = 120.dp
         val secondaryButtonHeight: Dp = 64.dp
         val bottomSheetButtonHeight: Dp = 72.dp
         val peopleChipSize: Dp = 64.dp
@@ -131,6 +132,7 @@ object CanBagiTokens {
         const val pulseMinAlpha: Float = 0.15f
         const val pulseMaxAlpha: Float = 0.35f
         const val stoppedBannerDurationMs: Long = 3_000L
+        const val activeTipAutoDismissMs: Long = 10_000L
     }
 
     object Type {

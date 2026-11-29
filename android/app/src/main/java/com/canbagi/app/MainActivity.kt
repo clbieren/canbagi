@@ -17,23 +17,20 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -84,11 +81,11 @@ import com.canbagi.app.spike.BleCapabilityFormatter
 import com.canbagi.app.spike.BleCapabilityProbe
 import com.canbagi.app.spike.BlePermissions
 import com.canbagi.app.spike.SpikeConfig
+import com.canbagi.app.ui.CanBagiBottomNavBar
 import com.canbagi.app.ui.OnboardingWizardScreen
 import com.canbagi.app.ui.SessionReportSection
 import com.canbagi.app.ui.VictimSosSection
 import com.canbagi.app.ui.VolunteerNearbySection
-import com.canbagi.app.ui.theme.CanBagiIcons
 import com.canbagi.app.ui.theme.CanBagiTheme
 import com.canbagi.app.ui.theme.CanBagiTokens
 import com.canbagi.app.ui.theme.LocalCanBagiColors
@@ -393,46 +390,26 @@ private fun CanBagiAppRoot() {
             Scaffold(
                 containerColor = colors.background,
                 bottomBar = {
-                    // 2 sekmeli alt gezinme çubuğu (64dp) — 3. sekme YOK
-                    Surface(color = colors.surface, shadowElevation = CanBagiTokens.Spacing.elevationNone) {
-                        Column {
-                            HorizontalDivider(color = colors.outline)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(CanBagiTokens.Sizes.bottomBarHeight),
-                                horizontalArrangement = Arrangement.SpaceEvenly,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                BottomNavTab(
-                                    label = stringResource(R.string.nav_ask_help),
-                                    icon = CanBagiIcons.Call,
-                                    selected = selectedTab == 0,
-                                    onClick = { selectedTab = 0; showDevPanel = false },
-                                    modifier = Modifier.weight(1f)
-                                )
-                                BottomNavTab(
-                                    label = stringResource(R.string.nav_nearby),
-                                    icon = CanBagiIcons.LocationOn,
-                                    selected = selectedTab == 1,
-                                    onClick = { selectedTab = 1; showDevPanel = false },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
+                    // Faz 9.4 G3: Aktif çağrı sırasında alt gezinme çubuğu gizlenir (tam odak); çağrı bitince geri gelir
+                    if (!isSosActive) {
+                        CanBagiBottomNavBar(
+                            selectedTab = selectedTab,
+                            onSelectTab = { selectedTab = it; showDevPanel = false }
+                        )
                     }
                 }
             ) { innerPadding ->
-                Column(
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding)
-                        .verticalScroll(rememberScrollState())
+                        .consumeWindowInsets(innerPadding)
                 ) {
                     if (showDevPanel && BuildConfig.DEBUG) {
                         Column(
                             modifier = Modifier
-                                .fillMaxWidth()
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
                                 .padding(CanBagiTokens.Spacing.screenPadding),
                             verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.itemGap)
                         ) {
@@ -567,42 +544,21 @@ private fun CanBagiAppRoot() {
                             }
                         )
                     } else {
-                        VolunteerNearbySection(
-                            records = nearbyRecords,
-                            isInternetAvailable = isInternetAvailable,
-                            pendingCount = outboxPendingCount,
-                            nowMonotonicMs = nowMonotonicMs
-                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                        ) {
+                            VolunteerNearbySection(
+                                records = nearbyRecords,
+                                isInternetAvailable = isInternetAvailable,
+                                pendingCount = outboxPendingCount,
+                                nowMonotonicMs = nowMonotonicMs
+                            )
+                        }
                     }
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun BottomNavTab(
-    label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colors = LocalCanBagiColors.current
-    val tint = if (selected) colors.primaryAction else colors.textSecondary
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-        modifier = modifier
-            .height(CanBagiTokens.Sizes.bottomBarHeight)
-            .clickable(onClick = onClick)
-            .semantics { contentDescription = "$label sekmesi" }
-    ) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard))
-        Text(
-            text = label,
-            style = if (selected) CanBagiTokens.Type.secondaryBold else CanBagiTokens.Type.secondary,
-            color = tint
-        )
     }
 }
