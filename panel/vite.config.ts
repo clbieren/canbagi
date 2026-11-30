@@ -1,7 +1,8 @@
 import { defineConfig, type UserConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 
-const API_TARGET = process.env.VITE_API_TARGET || 'http://127.0.0.1:8080';
+const nodeEnv = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env;
+const API_TARGET = nodeEnv?.VITE_API_TARGET || 'http://127.0.0.1:8080';
 
 // Faz 4 B5: Sıkı güvenlik başlıkları (üretim/preview için inline script YOK, OSM karoları açıkça izinli)
 const SECURITY_HEADERS = {
