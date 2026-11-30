@@ -47,8 +47,8 @@ class SosLifecycle(
     private val isTestBuild: Boolean = true,
     private val privacyMode: LocationPrivacyMode = LocationPrivacyMode.PRECISE_PLAIN,
     private val locationSealer: LocationSealer? = null,
-    private val monotonicMsProvider: () -> Long = { System.nanoTime() / 1_000_000L },
-    private val epochSecHintProvider: () -> Long = { System.currentTimeMillis() / 1000L }
+    private val monotonicMsProvider: () -> Long,
+    private val epochSecHintProvider: () -> Long
 ) {
     var state: SosState = SosState.IDLE
         private set

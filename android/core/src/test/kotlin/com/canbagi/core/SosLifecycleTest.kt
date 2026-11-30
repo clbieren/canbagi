@@ -58,13 +58,13 @@ class SosLifecycleTest {
 
     @Test(expected = IllegalArgumentException::class)
     fun cancelWhenIdle_rejected() {
-        val lc = SosLifecycle(deviceKey, signer)
+        val lc = SosLifecycle(deviceKey, signer, monotonicMsProvider = { 1_000L }, epochSecHintProvider = { 1_760_000_000L })
         lc.cancelSos(50)
     }
 
     @Test(expected = IllegalArgumentException::class)
     fun startWhenAlreadyActive_rejected() {
-        val lc = SosLifecycle(deviceKey, signer)
+        val lc = SosLifecycle(deviceKey, signer, monotonicMsProvider = { 1_000L }, epochSecHintProvider = { 1_760_000_000L })
         lc.startSos(msgId, 1, 50, null)
         lc.startSos(msgId, 1, 50, null)
     }
