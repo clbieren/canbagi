@@ -12,7 +12,7 @@ const SECURITY_HEADERS = {
     "worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
-  'Referrer-Policy': 'no-referrer'
+  'Referrer-Policy': 'strict-origin-when-cross-origin'
 };
 
 // Yalnızca Vite dev sunucusu (5173): @vitejs/plugin-react HMR preamble inline script ve WebSocket izinli
