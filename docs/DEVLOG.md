@@ -333,3 +333,8 @@ Saat damgasız sıra numarasıyla her küçük adımın sonucu, karşılaşılan
 - **G8 (`9791fce`):** `tools/check_16kb.ps1` ve `docs/phase0/AUDIT_16KB.md` oluşturuldu (`zipalign -P 16 -c 4` OK, `8/8` `.so` `p_align=16384`).
 - **G9 (`2842740`):** `SessionRecorder.formatDiagnosticsBlock`, `MainActivity` tam kablolama, `docs/SESSION_GUIDE.md` (`S3b`, `S9`–`S12` + üretici hazırlık listeleri) ve `README.md` + sihirbaz 1. perde Android-yalnızca notu eklendi.
 - **Kapanış & 8/8 Mutasyon:** `F95_M1`–`F95_M8` mutasyonlarının tamamı yakalandı; temiz Gradle (`clean` + 84 görev, lint dahil), `/panel` (`8/8` Vitest, `axe=0`), yasak ifade/token taraması (`0`), PowerShell Parser (`0`), `tools/check_16kb.ps1` (16 KB uyumlu) ve `tools/test_inventory.py` (**259 toplam test**, `+22` vs `237`) geçti. `docs/FINAL_REPORT_12.md` yazıldı.
+
+### Faz 9.6 — Saat Enjeksiyonu & Release 16 KB Doğrulaması (`2026-11-30`)
+- **G1 (`36ac24d`):** `SosLifecycle` varsayılan `System.nanoTime()`/`currentTimeMillis()` parametreleri kaldırılıp zorunlu yapıldı; `docs/phase0/AUDIT_CLOCKS.md` sınıf sınıf tabloyla güncellendi; 6 sınıfı `SystemClockImpl` ile 3 saatlik Robolectric derin uykuda sınayan `DeepSleepClockResilienceTest` geçti; `F96_M1` (`nanoTime` mutasyonu) yakalandı.
+- **G2 (`a002bfc`):** `assembleStandardRelease` (R8, imzasız) APK'sı `tools/check_16kb.ps1` ile doğrulandı (`zipalign -P 16 -c 4` OK, 8/8 `.so` `p_align=16384`); `docs/phase0/AUDIT_16KB.md` Debug+Release satırlarıyla güncellendi.
+- **G3 (Kapanış):** Temiz Gradle (`clean` + 131 görev, debug+release APK + lint), `/panel` (`8/8` Vitest, `axe=0`), `nanoTime`/`uptimeMillis` (`0`), token (`0`) ve PowerShell Parser (`0`) geçti; toplam **259 test** (`0` hata). `docs/FINAL_REPORT_13.md` yazıldı.
