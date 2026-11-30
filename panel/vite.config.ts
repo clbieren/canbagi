@@ -25,6 +25,16 @@ const DEV_SECURITY_HEADERS = {
     "worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
 };
 
+const TILE_PROXY = {
+  target: 'https://tile.openstreetmap.org',
+  changeOrigin: true,
+  rewrite: (path: string) => path.replace(/^\/tiles/, ''),
+  headers: {
+    'User-Agent': 'CanBagi-Panel/0.4 (local-test)',
+    Referer: ''
+  }
+};
+
 export default defineConfig({
   plugins: [react()],
   server: {
@@ -34,7 +44,8 @@ export default defineConfig({
       '/v1': {
         target: API_TARGET,
         changeOrigin: true
-      }
+      },
+      '/tiles': TILE_PROXY
     }
   },
   preview: {
@@ -44,7 +55,8 @@ export default defineConfig({
       '/v1': {
         target: API_TARGET,
         changeOrigin: true
-      }
+      },
+      '/tiles': TILE_PROXY
     }
   },
   test: {

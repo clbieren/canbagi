@@ -6,7 +6,7 @@
 export const PANEL_CONFIG = {
   apiBase: import.meta.env.VITE_API_BASE || '',
   mapTileUrl:
-    import.meta.env.VITE_MAP_TILE_URL || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    import.meta.env.VITE_MAP_TILE_URL || '/tiles/{z}/{x}/{y}.png',
   mapAttribution: '© OpenStreetMap katılımcıları (üretimde yerel karo sunucusu önerilir)',
   // "başlangıç hipotezi" — sinyal bayatlama eşiği (dakika)
   staleThresholdMinutes: Number(import.meta.env.VITE_STALE_THRESHOLD_MIN || 30),
