@@ -1,4 +1,4 @@
-import { defineConfig } from 'vitest/config';
+import { defineConfig, type UserConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 
 const API_TARGET = process.env.VITE_API_TARGET || 'http://127.0.0.1:8080';
@@ -36,7 +36,7 @@ const TILE_PROXY = {
 };
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react()] as unknown as UserConfig['plugins'],
   server: {
     port: 5173,
     headers: DEV_SECURITY_HEADERS,
