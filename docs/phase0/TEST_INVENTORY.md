@@ -14,10 +14,10 @@
 | `:core` | 9 | **29** | 0 | 0 |
 | `:server` | 7 | **42** | 0 | 0 |
 | `:sim` | 2 | **10** | 0 | 0 |
-| `:app` | 35 | **142** | 0 | 0 |
-| **JVM/Robolectric Toplam** | 61 | **260** | 0 | 0 |
+| `:app` | 35 | **147** | 0 | 0 |
+| **JVM/Robolectric Toplam** | 61 | **265** | 0 | 0 |
 | `/panel` (Vitest) | 1 (`panel.test.tsx`) | **8** | 0 | 0 |
-| **GENEL TOPLAM** | — | **268** | 0 | 0 |
+| **GENEL TOPLAM** | — | **273** | 0 | 0 |
 
 ## Modül: `:protocol` (37 test)
 | Test Sınıfı | Test | Başarısız | Atlanan |
@@ -61,7 +61,7 @@
 | `SimulatorTest` | 2 | 0 | 0 |
 | `SimV2Test` | 8 | 0 | 0 |
 
-## Modül: `:app` (142 test)
+## Modül: `:app` (147 test)
 | Test Sınıfı | Test | Başarısız | Atlanan |
 |---|---:|---:|---:|
 | `AdvertiseFailureCodesTest` | 1 | 0 | 0 |
@@ -93,9 +93,9 @@
 | `AccessibilityAndResilienceComposeTest` | 4 | 0 | 0 |
 | `AndroidScreenshotsTest` | 19 | 0 | 0 |
 | `CompactScreenScreenshotsTest` | 3 | 0 | 0 |
-| `NearbyAndFollowUiTest` | 7 | 0 | 0 |
+| `NearbyAndFollowUiTest` | 9 | 0 | 0 |
 | `OnboardingAndConsentComposeTest` | 3 | 0 | 0 |
-| `PinnedActionBarLayoutTest` | 5 | 0 | 0 |
-| `DesignSystemContrastTest` | 2 | 0 | 0 |
+| `PinnedActionBarLayoutTest` | 7 | 0 | 0 |
+| `DesignSystemContrastTest` | 3 | 0 | 0 |
 | `VictimScreenPanicUiTest` | 8 | 0 | 0 |
 | `VictimSosComposeUiTest` | 2 | 0 | 0 |
