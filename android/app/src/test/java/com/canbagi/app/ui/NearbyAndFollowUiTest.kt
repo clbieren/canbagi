@@ -271,4 +271,65 @@ class NearbyAndFollowUiTest {
         assertTrue("Segmentli seçici >= 56dp yükseklikte olmalı", (segBounds.bottom - segBounds.top) >= 56.dp)
         composeRule.onNodeWithTag("btn_call_112").assertIsDisplayed()
     }
+
+    @Test
+    fun g2_followScreenShowsTargetSummaryMatchingListRowWithoutKisaIdOrDistance() {
+        val item = NearbyCallItem(
+            recordKey = "c1",
+            kisaIdHex = "a1b2c3d4",
+            ageMinutes = 4,
+            sightingCount = 7,
+            peopleCount = 2,
+            rssiDbm = -58
+        )
+        val expectedSummary = item.followSummaryLabel()
+        assertEquals("4 dk önce duyuldu · 2 kişi", expectedSummary)
+
+        composeRule.setContent {
+            CanBagiTheme(darkTheme = false) {
+                FollowSignalScreen(
+                    uiState = FollowSignalUiState(
+                        targetKisaIdShort = item.kisaIdHex.take(6),
+                        targetSummaryLabel = expectedSummary,
+                        indicator = FollowIndicatorState.WARMING,
+                        signalLevel = SignalStrengthLevel.STRONG,
+                        secondsSinceLastSeen = 2L
+                    ),
+                    onCall112 = {},
+                    onBack = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("follow_target_summary").assertIsDisplayed()
+        composeRule.onNodeWithText("4 dk önce duyuldu · 2 kişi").assertIsDisplayed()
+        val all = collectAllVisibleText()
+        for (forbidden in listOf("a1b2c3d4", "a1b2c3", "metre", "mesafe")) {
+            assertFalse("Ara ekranında yasak ifade ('$forbidden') bulunmamalı:\n$all", all.contains(forbidden, ignoreCase = true))
+        }
+    }
+
+    @Test
+    fun g4_noResValuesFilesContainLegacyRescuerText() {
+        val userDir = java.io.File(System.getProperty("user.dir") ?: ".")
+        val resDir = listOf(
+            java.io.File(userDir, "src/main/res"),
+            java.io.File(userDir, "android/app/src/main/res")
+        ).firstOrNull { it.exists() }
+        assertTrue("res dizini bulunmalı", resDir != null)
+        val valuesDirs = resDir!!.listFiles { f -> f.isDirectory && f.name.startsWith("values") } ?: emptyArray()
+        assertTrue("En az bir values dizini olmalı", valuesDirs.isNotEmpty())
+        val forbiddenPhrases = listOf("kurtarıcı değilsiniz", "enkaza girmeyin", "name=\"safety_notice\"", "name=\"volunteer_warning\"", "name=\"wizard_step1_body\"")
+        for (dir in valuesDirs) {
+            dir.listFiles { f -> f.isFile }?.forEach { file ->
+                val content = file.readText().lowercase()
+                for (phrase in forbiddenPhrases) {
+                    assertFalse(
+                        "${file.name} içinde eski ifade/anahtar ('$phrase') bulunmamalı",
+                        content.contains(phrase)
+                    )
+                }
+            }
+        }
+    }
 }

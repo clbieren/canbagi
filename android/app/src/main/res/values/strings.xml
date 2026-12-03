@@ -1,36 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">CanBağı Spike</string>
-    <string name="spike_subtitle">Faz 0 + Faz 2 — BLE Çekirdek ve Fizibilite</string>
-    <string name="safety_notice">TEST uygulamasıdır. Gerçek 112/AFAD sistemine veri göndermez. Kurtarıcı değilsiniz, enkaza girmeyin.</string>
-    <string name="section_permissions">İzin Durumu</string>
-    <string name="btn_request_permissions">Gerekli İzinleri İste</string>
-    <string name="btn_refresh_probe">Yetenekleri Yeniden Tara</string>
-    <string name="btn_copy_csv">CSV Satırını Kopyala</string>
-    <string name="btn_copy_json">JSON Kopyala</string>
-    <string name="btn_logcat_dump">Logcat\'e Yaz</string>
-    <string name="section_module1">Modül 1 — Donanım ve BLE Yetenekleri</string>
-    <string name="status_all_permissions_granted">Tüm gerekli izinler verildi.</string>
-    <string name="status_permissions_missing">Bazı izinler eksik. BLE sorgulaması ve sonraki testler için izin verin.</string>
-    <string name="status_bt_disabled">Bluetooth kapalı görünüyor. Doğru ölçüm için Bluetooth\'u açın ve yeniden tarayın.</string>
-    <string name="status_bt_missing">Bu cihazda Bluetooth adaptörü bulunamadı.</string>
-    <string name="msg_copied_csv">CSV satırı panoya kopyalandı.</string>
-    <string name="msg_copied_json">JSON çıktısı panoya kopyalandı.</string>
-    <string name="msg_logged">Yetenek raporu Logcat\'e yazıldı (Tag: CANBAGI).</string>
 
     <!-- Faz 2 B4: Afetzede ve Gönüllü Arayüz Metinleri -->
-    <string name="tab_victim">Afetzede</string>
-    <string name="tab_volunteer">Gönüllü</string>
-    <string name="tab_spike">Faz 0 Spike</string>
-    <string name="btn_create_sos">Enkazdayım / Yardım Çağrısı Oluştur</string>
-    <string name="btn_cancel_sos">İptal Et</string>
-    <string name="btn_mark_safe">Güvendeyim</string>
-    <string name="btn_call_112">112\'yi Ara (Telefon Ekranını Aç)</string>
-    <string name="label_people_count">Kişi Sayısı (Hızlı Seçim)</string>
     <string name="label_battery_level">Pil: %%%1$d</string>
-    <string name="badge_protection_active">Yardım çağrınız yayınlanıyor</string>
-    <string name="badge_protection_active_sub">Yakındaki CanBağı kullanıcıları duyabilir.</string>
-    <string name="badge_protection_inactive">Yardım çağrısı kapalı</string>
     <string name="badge_test_mode_small">TEST</string>
     <string name="sos_state_idle">Çağrı hazır</string>
     <string name="sos_state_active">Çağrı aktif</string>
@@ -39,44 +12,11 @@
     <string name="sos_state_closed">Kapatıldı</string>
     <string name="label_sos_elapsed">Çağrı başlayalı: %1$d dk</string>
     <string name="label_last_broadcast">Son yayın: %1$d sn önce</string>
-    <string name="confirm_stop_title">Yardım çağrısı durdurulsun mu?</string>
-    <string name="confirm_stop_body">Yayın duracak.</string>
-    <string name="btn_confirm_stop">Onayla</string>
-    <string name="btn_dismiss_stop">Vazgeç</string>
-    <string name="power_saving_tip">Şebeke varsa önce 112\'yi arayın (uçak modu 112\'yi engeller). Şebeke yoksa: ekranı kapatın, uçak modu açıp Bluetooth\'u açık bırakın, parlaklığı kısın.</string>
-    <string name="volunteer_warning">Kurtarıcı değilsiniz, enkaza girmeyin. Sinyaller yalnızca cihazda saklanır ve internet bulunduğunda iletilir.</string>
-    <string name="volunteer_nearby_title">Yakındaki Yardım Çağrıları</string>
-    <string name="volunteer_empty">Henüz yakında sinyal yakalanmadı.</string>
-    <string name="badge_stored_offline">Cihazda Saklandı (İnternet Bekleniyor)</string>
-    <string name="badge_uploaded_server">Sunucuya İletildi</string>
     <string name="notification_protection_active">CanBağı BLE Koruma Modu Aktif (TEST)</string>
 
     <!-- Faz 9 B: İlk Kurulum Sihirbazı (7 Adım) ve KVKK Taslak Rıza -->
-    <string name="btn_open_wizard">Kurulum Sihirbazı / KVKK Rıza</string>
-    <string name="wizard_title">CanBağı İlk Kurulum (%1$d / 7)</string>
-    <string name="wizard_step1_title">1. CanBağı Nedir / Ne Değildir?</string>
-    <string name="wizard_step1_body">CanBağı, afet sonrası şebeke kesildiğinde Bluetooth (BLE) ile yakındaki telefonlara yardım sinyali ulaştırmaya yardımcı olan bir tamamlayıcı araçtır.\n\n• 112 ve AFAD yerine GEÇMEZ.\n• Sizi kurtarıcı yapmaz; kesinlikle enkaza girmeyin.\n• Her zaman önce 112\'yi aramayı deneyin.</string>
-    <string name="wizard_step2_title">2. KVKK Aydınlatma ve Açık Rıza (TASLAK)</string>
     <string name="wizard_step2_banner">TASLAK: hukuki görüş bekliyor</string>
-    <string name="wizard_step2_body">Toplanan veriler: rastgele cihaz kimliği, acil durum sinyali (kişi sayısı, pil düzeyi, yaklaşık/açık konum varsa), sinyal gücü (RSSI).\nToplanmayan veriler: ad, soyad, telefon numarası, T.C. kimlik numarası, rehber veya mesajlar ASLA toplanmaz.\nAmaç: afet yardım sinyallerinin yetkili koordinasyon paneline ulaştırılması.\nAlıcı: yetkili afet koordinasyon sunucusu.\nSaklama süresi: [ADR-016 yer tutucu — yasal görüş sonrası kesinleştirilecektir].\nGeri çekme: rızanızı istediğiniz an bu ekrandan geri çekebilirsiniz; geri çekince yayın ve yükleme durur.</string>
-    <string name="wizard_consent_checkbox">Yukarıdaki TASLAK aydınlatma metnini okudum, açık rıza veriyorum.</string>
-    <string name="wizard_consent_required_warning">Açık rıza olmadan SOS yayını ve sunucuya yükleme başlatılamaz. Yalnızca 112\'yi Ara düğmesi çalışır.</string>
-    <string name="wizard_btn_revoke_consent">Rızayı Geri Çek</string>
-    <string name="wizard_step3_title">3. İzinler ve Reddedilirse Ne Olur?</string>
-    <string name="wizard_step3_body">• Bluetooth (Tarama/Yayın/Bağlantı): Reddedilirse telefon SOS yayını yapamaz ve yakındaki sinyalleri yakalayamaz.\n• Konum (BLE keşfi): Reddedilirse bu Android sürümünde BLE taraması engellenir.\n• Bildirimler: Reddedilirse Koruma Modu ön plan bildirimi görünmeyebilir.\n• Arka plan konumu yalnızca gönüllü gözlemci konumu için ayrıca sorulur.</string>
-    <string name="wizard_btn_open_settings">Uygulama Ayarlarını Aç</string>
-    <string name="wizard_step4_title">4. Pil Optimizasyonu ve Üretici Ayarları</string>
-    <string name="wizard_step4_body">Android ve telefon üreticileri ekran kapalıyken arka plan taramasını durdurabilir. İlk seansın kesintisiz sürmesi için pil kısıtlamasını kapatın.</string>
-    <string name="wizard_btn_battery_opt">Pil Optimizasyonundan Muaf Tut</string>
-    <string name="wizard_step5_title">5. Herkes Hem Afetzede Hem Gönüllüdür</string>
-    <string name="wizard_step5_body">Aynı uygulama acil durumda yardım sinyali (SOS) yayınlar, normal durumda ise yakındaki yardım sinyallerini sessizce saklayıp internet bulduğunda yetkili sunucuya iletir.</string>
-    <string name="wizard_step6_title">6. Cihaz Kayıt Durumu</string>
-    <string name="wizard_step6_body">Uygulama ilk açılışta sunucu adresi ayarlıysa cihaz anahtarını kaydeder. Sunucu yoksa cihaz kayıtsız yerel modda çalışmaya devam eder.</string>
-    <string name="wizard_step7_title">7. Kısa İki Telefon Test Rehberi</string>
-    <string name="wizard_step7_body">1) İki telefonda da Bluetooth açık ve izinler verilmiş olsun.\n2) A telefonunda Afetzede sekmesinden SOS başlatın.\n3) B telefonunda Gönüllü sekmesinden taramayı açın ve yakalamayı doğrulayın.\n4) B telefonu internete bağlanınca Şimdi Yükle\'ye basın ve panelde görünmesini kontrol edin.</string>
     <string name="wizard_btn_prev">Geri</string>
-    <string name="wizard_btn_next">İleri</string>
-    <string name="wizard_btn_finish">Kurulumu Tamamla</string>
     <!-- Faz 9.3: Kullanıcı Tarafı Tasarım Metinleri (jargonsuz, ≤120 karakter, ana başlıklar ≤8 kelime) -->
     <string name="nav_ask_help">Yardım İste</string>
     <string name="nav_nearby">Çevremde</string>
@@ -176,14 +116,5 @@
     <string name="wiz4_btn_start">Başla</string>
     <string name="wiz4_btn_skip">Atla</string>
     <!-- Faz 9.5 G4 / G5 / G9c (≤120 karakter, jargonsuz) -->
-    <string name="banner_battery_opt_disabled">Pil kısıtlaması açık. Çağrı arka planda durabilir.</string>
-    <string name="banner_battery_opt_action">Pil Ayarları</string>
-    <string name="banner_notif_perm_missing">Bildirim izni kapalı. Çağrı durumu ekranda görünmeyebilir.</string>
-    <string name="banner_notif_perm_action">Bildirim İzni</string>
-    <string name="banner_ota_recheck_battery">Telefon güncellendi. Pil ayarlarını yeniden kontrol edin.</string>
-    <string name="active_critical_bt_off">Bluetooth kapalı. Çağrı duyulamaz.</string>
-    <string name="active_critical_bg_restricted">Arka plan kısıtlı. Pil ayarından izin verin.</string>
     <string name="wiz4_step1_android_only">Şu an yalnızca Android telefonlarda çalışır.</string>
-    <string name="error_records_unavailable">Kayıtlar açılamadı. Yardım çağrınız yine de yayınlanabilir.</string>
-    <string name="error_keystore_fallback">Cihaz anahtarı yedek modda çalışıyor.</string>
 </resources>

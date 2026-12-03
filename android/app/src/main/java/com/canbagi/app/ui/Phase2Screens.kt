@@ -207,7 +207,8 @@ fun ReadySosScreen(
                 .weight(1f)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(CanBagiTokens.Spacing.screenPadding),
+                .padding(CanBagiTokens.Spacing.screenPadding)
+                .testTag("ready_scrollable_content"),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.itemGap)
         ) {
@@ -585,7 +586,8 @@ fun ActiveSosScreen(
                 .weight(1f)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(CanBagiTokens.Spacing.screenPadding),
+                .padding(CanBagiTokens.Spacing.screenPadding)
+                .testTag("active_scrollable_content"),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.itemGap)
         ) {

@@ -43,6 +43,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import com.canbagi.app.R
 import com.canbagi.app.domain.FollowIndicatorState
 import com.canbagi.app.domain.FollowSignalUiState
@@ -78,9 +79,11 @@ fun NearbyAroundMeScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background)
-            .verticalScroll(rememberScrollState())
-            .padding(CanBagiTokens.Spacing.screenPadding),
-        verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.itemGap)
+            .padding(
+                horizontal = CanBagiTokens.Spacing.screenPadding,
+                vertical = CanBagiTokens.Spacing.compactGap
+            ),
+        verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap)
     ) {
         // Büyük Başlık "Çevremde" (34sp kalın)
         Text(
@@ -129,7 +132,7 @@ fun NearbyAroundMeScreen(
                 }
             }
         } else {
-            // Özet kartı: büyük rakam + metin ("2 çağrı duyuluyor" / "Şu an yakınınızda çağrı yok.")
+            // Özet kartı (sabit üst): büyük rakam birincil metin renginde (Faz 10.1 G3 — kırmızı yalnızca SOS/hata için)
             Card(
                 colors = CardDefaults.cardColors(containerColor = colors.surface),
                 shape = CanBagiTokens.Shapes.card,
@@ -139,7 +142,10 @@ fun NearbyAroundMeScreen(
                     .testTag("nearby_summary_card")
             ) {
                 Column(
-                    modifier = Modifier.padding(CanBagiTokens.Spacing.itemGap),
+                    modifier = Modifier.padding(
+                        horizontal = CanBagiTokens.Spacing.itemGap,
+                        vertical = CanBagiTokens.Spacing.compactGap
+                    ),
                     verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap)
                 ) {
                     if (sorted.isEmpty()) {
@@ -161,7 +167,8 @@ fun NearbyAroundMeScreen(
                             Text(
                                 text = sorted.size.toString(),
                                 style = CanBagiTokens.Type.largeTitle,
-                                color = colors.primaryAction
+                                color = colors.textPrimary,
+                                modifier = Modifier.testTag("nearby_summary_count_number")
                             )
                             Text(
                                 text = stringResource(R.string.nearby_summary_count, sorted.size),
@@ -251,87 +258,101 @@ fun NearbyAroundMeScreen(
                 }
             }
 
-            // Gruplanmış liste ("inset grouped": 20dp kart içinde ince 1dp ayırıcılı satırlar)
-            if (sorted.isNotEmpty()) {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = colors.surface),
-                    shape = CanBagiTokens.Shapes.card,
-                    elevation = CardDefaults.cardElevation(CanBagiTokens.Spacing.elevationNone),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("nearby_calls_list_card")
+            // Faz 10.1 G1: Güvenlik kartı özet kartının HEMEN ALTINDA, sabit (liste kaydırılır, kart sabit kalır; kompakt turuncu, maks 2 satır)
+            Card(
+                colors = CardDefaults.cardColors(containerColor = colors.warningContainer),
+                shape = CanBagiTokens.Shapes.card,
+                elevation = CardDefaults.cardElevation(CanBagiTokens.Spacing.elevationNone),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("nearby_safety_info_card")
+            ) {
+                Row(
+                    modifier = Modifier.padding(
+                        horizontal = CanBagiTokens.Spacing.itemGap,
+                        vertical = CanBagiTokens.Spacing.compactGap
+                    ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap)
                 ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        sorted.forEachIndexed { idx, item ->
-                            NearbyCallRow(
-                                item = item,
-                                onClick = { onSelectCall(item) }
-                            )
-                            if (idx < sorted.lastIndex) {
-                                HorizontalDivider(
-                                    thickness = CanBagiTokens.Spacing.borderWidth,
-                                    color = colors.outline,
-                                    modifier = Modifier.padding(horizontal = CanBagiTokens.Spacing.itemGap)
+                    Icon(
+                        imageVector = CanBagiIcons.Warning,
+                        contentDescription = null,
+                        tint = colors.warning,
+                        modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard)
+                    )
+                    Text(
+                        text = stringResource(R.string.volunteer_calm_info),
+                        style = CanBagiTokens.Type.secondary,
+                        color = colors.warning,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            // Kaydırılabilir liste alanı (Faz 10.1 G5: 360x640dp'de en az 200dp)
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .testTag("nearby_scrollable_content"),
+                verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.itemGap)
+            ) {
+                if (sorted.isNotEmpty()) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = colors.surface),
+                        shape = CanBagiTokens.Shapes.card,
+                        elevation = CardDefaults.cardElevation(CanBagiTokens.Spacing.elevationNone),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("nearby_calls_list_card")
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            sorted.forEachIndexed { idx, item ->
+                                NearbyCallRow(
+                                    item = item,
+                                    onClick = { onSelectCall(item) }
                                 )
+                                if (idx < sorted.lastIndex) {
+                                    HorizontalDivider(
+                                        thickness = CanBagiTokens.Spacing.borderWidth,
+                                        color = colors.outline,
+                                        modifier = Modifier.padding(horizontal = CanBagiTokens.Spacing.itemGap)
+                                    )
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            // İnternet durumu satırı (listenin altında küçük)
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = CanBagiTokens.Spacing.tinyGap)
-                    .testTag("nearby_internet_row")
-            ) {
-                Icon(
-                    imageVector = if (isInternetAvailable) CanBagiIcons.Wifi else CanBagiIcons.WifiOff,
-                    contentDescription = null,
-                    tint = if (isInternetAvailable) colors.success else colors.warning,
-                    modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard)
-                )
-                val netText = if (isInternetAvailable) {
-                    stringResource(R.string.volunteer_online_status)
-                } else {
-                    stringResource(R.string.volunteer_offline_status)
+                // İnternet durumu satırı (listenin altında küçük)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = CanBagiTokens.Spacing.tinyGap)
+                        .testTag("nearby_internet_row")
+                ) {
+                    Icon(
+                        imageVector = if (isInternetAvailable) CanBagiIcons.Wifi else CanBagiIcons.WifiOff,
+                        contentDescription = null,
+                        tint = if (isInternetAvailable) colors.success else colors.warning,
+                        modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard)
+                    )
+                    val netText = if (isInternetAvailable) {
+                        stringResource(R.string.volunteer_online_status)
+                    } else {
+                        stringResource(R.string.volunteer_offline_status)
+                    }
+                    Text(
+                        text = "$netText · ${stringResource(R.string.volunteer_pending_count, pendingCount)}",
+                        style = CanBagiTokens.Type.secondary,
+                        color = colors.textSecondary
+                    )
                 }
-                Text(
-                    text = "$netText · ${stringResource(R.string.volunteer_pending_count, pendingCount)}",
-                    style = CanBagiTokens.Type.secondary,
-                    color = colors.textSecondary
-                )
-            }
-        }
-
-        // Altta kalıcı güvenlik bilgi kartı (METİN: güvenlik/hukuki görüş bekliyor)
-        Card(
-            colors = CardDefaults.cardColors(containerColor = colors.infoContainer),
-            shape = CanBagiTokens.Shapes.card,
-            elevation = CardDefaults.cardElevation(CanBagiTokens.Spacing.elevationNone),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("nearby_safety_info_card")
-        ) {
-            Row(
-                modifier = Modifier.padding(CanBagiTokens.Spacing.itemGap),
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap)
-            ) {
-                Icon(
-                    imageVector = CanBagiIcons.Info,
-                    contentDescription = null,
-                    tint = colors.info,
-                    modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard)
-                )
-                Text(
-                    text = stringResource(R.string.volunteer_calm_info),
-                    style = CanBagiTokens.Type.secondary,
-                    color = colors.info
-                )
             }
         }
     }
@@ -549,20 +570,32 @@ fun FollowSignalScreen(
                     tint = colors.textPrimary
                 )
             }
-            Text(
-                text = stringResource(R.string.follow_title),
-                style = CanBagiTokens.Type.statusTitle,
-                color = colors.textPrimary
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.follow_title),
+                    style = CanBagiTokens.Type.statusTitle,
+                    color = colors.textPrimary
+                )
+                // Faz 10.1 G2: Takip edilen çağrının kimlik satırı (kısa kimlik YOK, mesafe YOK)
+                if (uiState.targetSummaryLabel.isNotBlank()) {
+                    Text(
+                        text = uiState.targetSummaryLabel,
+                        style = CanBagiTokens.Type.secondaryBold,
+                        color = colors.textSecondary,
+                        modifier = Modifier.testTag("follow_target_summary")
+                    )
+                }
+            }
         }
 
-        // Kaydırılabilir orta alan
+        // Kaydırılabilir orta alan (Faz 10.1 G5: 360x640dp'de >= 200dp)
         Column(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = CanBagiTokens.Spacing.screenPadding, vertical = CanBagiTokens.Spacing.compactGap),
+                .padding(horizontal = CanBagiTokens.Spacing.screenPadding, vertical = CanBagiTokens.Spacing.compactGap)
+                .testTag("follow_scrollable_content"),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.itemGap)
         ) {

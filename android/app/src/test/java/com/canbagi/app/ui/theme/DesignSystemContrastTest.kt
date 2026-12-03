@@ -58,4 +58,26 @@ class DesignSystemContrastTest {
         assertWcagAa("Dark info/background", c.info, c.background)
         assertWcagAa("Dark info/surface", c.info, c.surface)
     }
+
+    @Test
+    fun g3_nearbySummaryCountUsesPrimaryTextNotRed() {
+        // Kırmızı yalnızca SOS/hata içindir; Çevremde özet sayısı birincil metin rengi kullanmalı.
+        assertTrue(CanBagiTokens.LightColors.textPrimary != CanBagiTokens.LightColors.primaryAction)
+        assertTrue(CanBagiTokens.DarkColors.textPrimary != CanBagiTokens.DarkColors.primaryAction)
+        assertWcagAa("Light summary count textPrimary/surface", CanBagiTokens.LightColors.textPrimary, CanBagiTokens.LightColors.surface)
+        assertWcagAa("Dark summary count textPrimary/surface", CanBagiTokens.DarkColors.textPrimary, CanBagiTokens.DarkColors.surface)
+
+        val userDir = java.io.File(System.getProperty("user.dir") ?: ".")
+        val srcFile = listOf(
+            java.io.File(userDir, "src/main/java/com/canbagi/app/ui/NearbyAndFollowScreens.kt"),
+            java.io.File(userDir, "android/app/src/main/java/com/canbagi/app/ui/NearbyAndFollowScreens.kt")
+        ).firstOrNull { it.exists() }
+        assertTrue("NearbyAndFollowScreens.kt bulunmalı", srcFile != null)
+        val text = srcFile!!.readText()
+        val idx = text.indexOf("nearby_summary_count_number")
+        assertTrue("nearby_summary_count_number testTag bulunmalı", idx >= 0)
+        val snippet = text.substring(maxOf(0, idx - 260), minOf(text.length, idx + 120))
+        assertTrue("Özet sayısı colors.textPrimary kullanmalı:\n$snippet", snippet.contains("colors.textPrimary"))
+        assertTrue("Özet sayısı kırmızı (primaryAction/error) kullanmamalı:\n$snippet", !snippet.contains("colors.primaryAction") && !snippet.contains("colors.error"))
+    }
 }

@@ -38,6 +38,11 @@ data class NearbyCallItem(
     val isStale: Boolean get() = ageMinutes >= STALE_THRESHOLD_MINUTES
     val signalLevel: SignalStrengthLevel get() = SignalStrengthLevel.fromRssiDbm(rssiDbm)
 
+    /** Faz 10.1 G2: Ara ekranı başlık altı kimlik satırı (kısa kimlik YOK, mesafe YOK). */
+    fun followSummaryLabel(): String =
+        if (peopleCount != null && peopleCount > 0) "$ageMinutes dk önce duyuldu · $peopleCount kişi"
+        else "$ageMinutes dk önce duyuldu"
+
     companion object {
         const val STALE_THRESHOLD_MINUTES: Int = 30
     }
@@ -102,6 +107,7 @@ enum class FollowIndicatorState {
 
 data class FollowSignalUiState(
     val targetKisaIdShort: String,
+    val targetSummaryLabel: String = "",
     val indicator: FollowIndicatorState = FollowIndicatorState.NO_SIGNAL,
     val signalLevel: SignalStrengthLevel = SignalStrengthLevel.WEAK,
     val secondsSinceLastSeen: Long? = null,
@@ -120,6 +126,7 @@ data class FollowSignalUiState(
 class FollowSignalController(
     targetKisaIdHex: String,
     private val clock: Clock,
+    private val targetSummaryLabel: String = "",
     private val searchEngine: SearchEngine = SearchEngine(medianWindowSize = 5, emaAlpha = 0.35, hysteresisDb = 2.0),
     val signalTimeoutMs: Long = DEFAULT_SIGNAL_TIMEOUT_MS,
     val maxHapticPulsesPerSecond: Int = MAX_HAPTIC_PULSES_PER_SECOND
@@ -141,7 +148,10 @@ class FollowSignalController(
     // Kayan 1 saniyelik titreşim darbe penceresi (üst sınır: saniyede 3 darbe)
     private val recentHapticMs = ArrayDeque<Long>()
 
-    var uiState: FollowSignalUiState = FollowSignalUiState(targetKisaIdShort = targetKisaIdShort)
+    var uiState: FollowSignalUiState = FollowSignalUiState(
+        targetKisaIdShort = targetKisaIdShort,
+        targetSummaryLabel = targetSummaryLabel
+    )
         private set
 
     fun onSignalSample(
@@ -227,6 +237,7 @@ class FollowSignalController(
 
     private fun buildUiState(nowMs: Long): FollowSignalUiState = FollowSignalUiState(
         targetKisaIdShort = targetKisaIdShort,
+        targetSummaryLabel = targetSummaryLabel,
         indicator = currentIndicator,
         signalLevel = currentLevel,
         secondsSinceLastSeen = lastSeenMs?.let { ((nowMs - it).coerceAtLeast(0L)) / 1_000L },

@@ -503,7 +503,11 @@ private fun CanBagiAppRoot() {
             val followTarget = selectedFollowCall
             if (followTarget != null) {
                 val followCtrl = remember(followTarget.recordKey) {
-                    FollowSignalController(targetKisaIdHex = followTarget.kisaIdHex, clock = SystemClockImpl())
+                    FollowSignalController(
+                        targetKisaIdHex = followTarget.kisaIdHex,
+                        clock = SystemClockImpl(),
+                        targetSummaryLabel = followTarget.followSummaryLabel()
+                    )
                 }
                 var followUi by remember(followTarget.recordKey) { mutableStateOf(followCtrl.uiState) }
 

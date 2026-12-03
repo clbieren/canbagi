@@ -123,7 +123,7 @@ object CanBagiTokens {
         val bottomSheetButtonHeight: Dp = 64.dp
         val segmentedHeight: Dp = 56.dp
         val peopleChipSize: Dp = 56.dp
-        val bottomBarHeight: Dp = 64.dp
+        val bottomBarHeight: Dp = 56.dp
         val grabberWidth: Dp = 36.dp
         val grabberHeight: Dp = 5.dp
         val iconStandard: Dp = 24.dp

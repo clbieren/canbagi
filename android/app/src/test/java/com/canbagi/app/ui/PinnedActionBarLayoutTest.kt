@@ -249,4 +249,117 @@ class PinnedActionBarLayoutTest {
         assertTrue("Ara ekranı 112 düğmesi 360x640/%200 sınırları içinde olmalı", callBounds.bottom <= rootBounds.bottom + 1.dp)
         assertTrue("Ara ekranı Geri düğmesi 360x640/%200 sınırları içinde olmalı", backBounds.bottom <= rootBounds.bottom + 1.dp)
     }
+
+    @Test
+    fun g1_nearby360x640Font200_safetyCardVisibleImmediatelyBelowSummaryWithoutScrolling() {
+        val items = (1..5).map { idx ->
+            com.canbagi.app.domain.NearbyCallItem(
+                recordKey = "c$idx",
+                kisaIdHex = "a1b2c30$idx",
+                ageMinutes = idx * 2,
+                sightingCount = 4,
+                peopleCount = 1,
+                rssiDbm = -55 - idx * 5
+            )
+        }
+        composeRule.setContent {
+            val base = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale = 2.0f)) {
+                CanBagiTheme(darkTheme = false) {
+                    Scaffold(
+                        containerColor = LocalCanBagiColors.current.background,
+                        bottomBar = { CanBagiBottomNavBar(selectedTab = 1, onSelectTab = {}) }
+                    ) { inner ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(inner)
+                                .consumeWindowInsets(inner)
+                        ) {
+                            NearbyAroundMeScreen(
+                                items = items,
+                                isInternetAvailable = true,
+                                pendingCount = 0
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        val rootBounds = composeRule.onRoot().getBoundsInRoot()
+        val summaryBounds = composeRule.onNodeWithTag("nearby_summary_card").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val safetyNode = composeRule.onNodeWithTag("nearby_safety_info_card")
+        safetyNode.assertIsDisplayed()
+        val safetyBounds = safetyNode.getUnclippedBoundsInRoot()
+        val scrollBounds = composeRule.onNodeWithTag("nearby_scrollable_content").getUnclippedBoundsInRoot()
+
+        assertTrue(
+            "Güvenlik kartı 360x640/%200 ekranda kaydırmadan görünür olmalı (top=${safetyBounds.top}, bottom=${safetyBounds.bottom}, viewport=${rootBounds.bottom})",
+            safetyBounds.top >= rootBounds.top && safetyBounds.bottom <= rootBounds.bottom + 1.dp
+        )
+        assertTrue(
+            "Güvenlik kartı özet kartının hemen altında ve kaydırılan listenin üstünde olmalı (summaryBottom=${summaryBounds.bottom}, safetyTop=${safetyBounds.top}, safetyBottom=${safetyBounds.bottom}, scrollTop=${scrollBounds.top})",
+            safetyBounds.top >= summaryBounds.bottom - 2.dp && safetyBounds.bottom <= scrollBounds.top + 2.dp
+        )
+    }
+
+    @Test
+    fun g5_compact360x640_scrollableContentAtLeast200dpOnReadyNearbyAndFollow() {
+        var screenMode by mutableStateOf(0) // 0=Hazır, 1=Çevremde, 2=Ara
+        val items = listOf(
+            com.canbagi.app.domain.NearbyCallItem("c1", "a1b2c3d4", ageMinutes = 4, sightingCount = 7, peopleCount = 2, rssiDbm = -58)
+        )
+        composeRule.setContent {
+            CanBagiTheme(darkTheme = false) {
+                when (screenMode) {
+                    0 -> Scaffold(
+                        containerColor = LocalCanBagiColors.current.background,
+                        bottomBar = { CanBagiBottomNavBar(selectedTab = 0, onSelectTab = {}) }
+                    ) { inner ->
+                        Box(Modifier.fillMaxSize().padding(inner).consumeWindowInsets(inner)) {
+                            ReadySosScreen(
+                                state = VictimSosUiState(sosState = SosState.IDLE, batteryPercent = 80),
+                                onSelectPeople = {}, onTriggerSos = {}, onCall112 = {}
+                            )
+                        }
+                    }
+                    1 -> Scaffold(
+                        containerColor = LocalCanBagiColors.current.background,
+                        bottomBar = { CanBagiBottomNavBar(selectedTab = 1, onSelectTab = {}) }
+                    ) { inner ->
+                        Box(Modifier.fillMaxSize().padding(inner).consumeWindowInsets(inner)) {
+                            NearbyAroundMeScreen(items = items, isInternetAvailable = true, pendingCount = 0)
+                        }
+                    }
+                    else -> FollowSignalScreen(
+                        uiState = com.canbagi.app.domain.FollowSignalUiState(
+                            targetKisaIdShort = "a1b2c3",
+                            targetSummaryLabel = "4 dk önce duyuldu · 2 kişi",
+                            indicator = com.canbagi.app.domain.FollowIndicatorState.WARMING,
+                            signalLevel = com.canbagi.app.domain.SignalStrengthLevel.STRONG,
+                            secondsSinceLastSeen = 2L
+                        ),
+                        onCall112 = {}, onBack = {}
+                    )
+                }
+            }
+        }
+
+        val readyBounds = composeRule.onNodeWithTag("ready_scrollable_content").getBoundsInRoot()
+        val readyHeight = readyBounds.bottom - readyBounds.top
+        assertTrue("Hazır ekranı kaydırılan içerik alanı >= 200dp olmalı (mevcut=$readyHeight)", readyHeight >= 200.dp)
+
+        screenMode = 1
+        composeRule.waitForIdle()
+        val nearbyBounds = composeRule.onNodeWithTag("nearby_scrollable_content").getBoundsInRoot()
+        val nearbyHeight = nearbyBounds.bottom - nearbyBounds.top
+        assertTrue("Çevremde ekranı kaydırılan içerik alanı >= 200dp olmalı (mevcut=$nearbyHeight)", nearbyHeight >= 200.dp)
+
+        screenMode = 2
+        composeRule.waitForIdle()
+        val followBounds = composeRule.onNodeWithTag("follow_scrollable_content").getBoundsInRoot()
+        val followHeight = followBounds.bottom - followBounds.top
+        assertTrue("Ara ekranı kaydırılan içerik alanı >= 200dp olmalı (mevcut=$followHeight)", followHeight >= 200.dp)
+    }
 }

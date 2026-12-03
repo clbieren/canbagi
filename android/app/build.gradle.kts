@@ -66,6 +66,7 @@ android {
     lint {
         abortOnError = true
         warningsAsErrors = false
+        error += "UnusedResources"
     }
 
     testOptions {

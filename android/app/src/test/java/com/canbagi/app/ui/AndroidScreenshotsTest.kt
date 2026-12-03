@@ -309,7 +309,7 @@ class AndroidScreenshotsTest {
         composeRule.setContent {
             Frame(darkTheme = false) {
                 FollowSignalScreen(
-                    uiState = FollowSignalUiState("a1b2c3", FollowIndicatorState.WARMING, SignalStrengthLevel.STRONG, secondsSinceLastSeen = 2L),
+                    uiState = FollowSignalUiState("a1b2c3", "4 dk önce duyuldu · 2 kişi", FollowIndicatorState.WARMING, SignalStrengthLevel.STRONG, secondsSinceLastSeen = 2L),
                     onCall112 = {}, onBack = {}
                 )
             }
@@ -324,7 +324,7 @@ class AndroidScreenshotsTest {
         composeRule.setContent {
             Frame(darkTheme = false) {
                 FollowSignalScreen(
-                    uiState = FollowSignalUiState("a1b2c3", FollowIndicatorState.COOLING, SignalStrengthLevel.MEDIUM, secondsSinceLastSeen = 3L),
+                    uiState = FollowSignalUiState("a1b2c3", "4 dk önce duyuldu · 2 kişi", FollowIndicatorState.COOLING, SignalStrengthLevel.MEDIUM, secondsSinceLastSeen = 3L),
                     onCall112 = {}, onBack = {}
                 )
             }
@@ -339,7 +339,7 @@ class AndroidScreenshotsTest {
         composeRule.setContent {
             Frame(darkTheme = false) {
                 FollowSignalScreen(
-                    uiState = FollowSignalUiState("a1b2c3", FollowIndicatorState.NO_SIGNAL, SignalStrengthLevel.WEAK, secondsSinceLastSeen = 9L),
+                    uiState = FollowSignalUiState("a1b2c3", "4 dk önce duyuldu · 2 kişi", FollowIndicatorState.NO_SIGNAL, SignalStrengthLevel.WEAK, secondsSinceLastSeen = 9L),
                     onCall112 = {}, onBack = {}
                 )
             }
@@ -354,7 +354,7 @@ class AndroidScreenshotsTest {
         composeRule.setContent {
             Frame(darkTheme = false, fontScale = 2.0f) {
                 FollowSignalScreen(
-                    uiState = FollowSignalUiState("a1b2c3", FollowIndicatorState.WARMING, SignalStrengthLevel.STRONG, secondsSinceLastSeen = 2L),
+                    uiState = FollowSignalUiState("a1b2c3", "4 dk önce duyuldu · 2 kişi", FollowIndicatorState.WARMING, SignalStrengthLevel.STRONG, secondsSinceLastSeen = 2L),
                     onCall112 = {}, onBack = {}
                 )
             }
@@ -498,7 +498,7 @@ class CompactScreenScreenshotsTest {
         composeRule.setContent {
             CanBagiTheme(darkTheme = false) {
                 FollowSignalScreen(
-                    uiState = FollowSignalUiState("a1b2c3", FollowIndicatorState.WARMING, SignalStrengthLevel.STRONG, secondsSinceLastSeen = 2L),
+                    uiState = FollowSignalUiState("a1b2c3", "4 dk önce duyuldu · 2 kişi", FollowIndicatorState.WARMING, SignalStrengthLevel.STRONG, secondsSinceLastSeen = 2L),
                     onCall112 = {}, onBack = {}
                 )
             }
