@@ -1,48 +1,40 @@
-# CanBağı — Kullanıcı Arayüzü Tasarım Sistemi (`DESIGN_SYSTEM`)
+# CanBağı — Tasarım Sistemi (Faz 10: Apple Tarzı Tasarım Dili)
 
-**Tarih:** 2026-11-29 · **Faz:** 9.3 · **Dil:** Yalnızca Türkçe (`strings.xml`, i18n altyapısı korunur) · **Kaynak Token Dosyası:** `android/app/src/main/java/com/canbagi/app/ui/theme/CanBagiDesignSystem.kt`
+**Tek Kaynak:** `android/app/src/main/java/com/canbagi/app/ui/theme/CanBagiDesignSystem.kt` (`CanBagiTokens`). Ekran dosyalarında sabit renk (`Color(0x...)`) veya sabit boyut (`.dp` / `.sp`) kullanımı yasaktır.
 
-> Tüm ekranlar **yalnızca** `CanBagiTokens` sabitlerinden beslenir; ekran dosyalarında sabit renk (`Color(0x...)`) veya keyfi boyut/köşe değeri yasaktır.
-
-## 1. Tasarım İlkeleri
-1. Panik anında ekranda **TEK ana şey** bulunur.
-2. Ana işlem asla gizli veya küçük değildir.
-3. Teknik bilgi varsayılan olarak **GİZLİDİR** (*"Ayrıntılar"* açılır bölüm).
-4. Renk tek başına anlam taşımaz: her durumda **simge + kısa metin** vardır.
-5. Güvenli eylem varsayılan ve görsel olarak baskındır (yanlışlıkla durdurma engellenir).
-6. Ana ekran başlık/durum cümleleri **en çok 8 kelime**, tüm metinler **≤ 120 karakter**.
-7. Süsleme yoktur; yalnızca işe yarayan hareket (**SOS aktifken 2 sn nabız halkası**).
-8. Eller titrerken kullanılabilir: tüm tıklanabilirler **≥ 56dp**.
-9. Pil dostu: **SOS aktifken koyu tema (`#000000`)**.
-
-## 2. Renk Token'ları (WCAG AA ≥ 4.5:1; Büyük Metin ≥ 3.0:1)
-| Token | Açık Tema (Hazır / Gönüllü / Sihirbaz) | Koyu Tema (SOS Aktif / Sistem Koyu) |
-|---|---|---|
-| `background` | `#FFFFFF` | `#000000` |
-| `surface` | `#F5F5F5` | `#121212` |
-| `textPrimary` | `#111111` | `#FFFFFF` |
-| `textSecondary` | `#4A4A4A` | `#C7C7C7` |
-| `primaryAction` / `onPrimaryAction` | `#C62828` / `#FFFFFF` | `#EF5350` / `#000000` |
-| `success` / `successContainer` | `#1B5E20` / `#E8F5E9` | `#81C784` / `#121212` |
-| `warning` / `warningContainer` | `#8A4B00` / `#FFF3E0` | `#FFB74D` / `#121212` |
-| `error` / `errorContainer` | `#B71C1C` / `#FDECEA` | `#EF9A9A` / `#121212` |
-| `info` / `infoContainer` | `#0D47A1` / `#E3F2FD` | `#90CAF9` / `#121212` |
-
-## 3. Tipografi (Sistem Sans / Roboto, Satır Aralığı 1.35)
-| Stil | Boyut | Ağırlık | Kullanım |
+## 1. Renk Token'ları ve WCAG AA Doğrulaması
+| Token | Açık Tema | Koyu Tema | Not |
 |---|---|---|---|
-| `mainTitle` | `32sp` | Kalın (`Bold`) | Ana SOS başlığı (`YARDIM İSTE`) |
-| `statusTitle` | `28sp` | Kalın (`Bold`) | Durum / sihirbaz başlıkları (`Çağrınız yayında`) |
-| `buttonLabel` | `22sp` | Kalın (`Bold`) | Ana/ikincil düğme etiketleri |
-| `body` | `20sp` (asla `< 18sp`) | Normal / Orta | Ana ekran metinleri |
-| `secondary` | `16sp` | Normal | Yalnızca *Ayrıntılar* ve 112 alt bilgisi |
+| `background` | `#F2F2F7` | `#000000` | Aktif SOS pil dostu `#000000` |
+| `surface` (kart) | `#FFFFFF` | `#1C1C1E` | Gölgesiz, 20dp köşe |
+| `textPrimary` | `#000000` | `#FFFFFF` | Kontrast ≥ 18.8:1 |
+| `textSecondary` | `#6C6C70` | `#AEAEB2` | Kontrast ≥ 4.69:1 |
+| `outline` (ayırıcı) | `#C6C6C8` | `#38383A` | İnce `1dp` ayırıcı/kenarlık |
+| `primaryAction` / `onPrimaryAction` | `#D70015` / `#FFFFFF` | `#FF453A` / `#000000` | Kontrast ≥ 5.38:1 |
+| `info` / `infoContainer` | `#0040DD` / `#E8F0FE` | `#0A84FF` / `#1C1C1E` | Seçili sekme, odak, bilgi (≥ 4.66:1) |
+| `success` / `successContainer` | `#1B7230`\* / `#E8F5E9` | `#30D158` / `#1C1C1E` | \*AA düzeltmesi: bkz. aşağıda |
+| `warning` / `warningContainer` | `#C93400` / `#FFF1E6` | `#FF9F0A` / `#1C1C1E` | Kontrast ≥ 4.73:1 |
+| `error` / `errorContainer` | `#D70015` / `#FDECEA` | `#FF453A` / `#1C1C1E` | Kontrast ≥ 4.71:1 |
 
-Sistem yazı boyutu **%200**'e kadar büyür; hiçbir metin kırpılmaz, sığmayan ekranlar dikey kayar.
+> **WCAG AA Otomatik Test Düzeltmesi (`DesignSystemContrastTest`):** Başlangıçta önerilen açık tema yeşil `#248A3D`, `#E8F5E9` üzerinde `3.91:1` ve `#F2F2F7` üzerinde `3.94:1` vererek WCAG AA (`≥ 4.5:1`) sınırının altında kaldı. Test belirleyici olduğu için aynı tondaki en yakın AA karşılığı **`#1B7230`** (`#E8F5E9` üzerinde `5.21:1`, `#F2F2F7` üzerinde `5.25:1`, `#FFFFFF` üzerinde `5.86:1`) seçildi.
 
-## 4. Boşluk, Şekil, Dokunma Alanı, Simge ve Hareket
-- **Izgara:** `8dp` · **Ekran kenar boşluğu:** `20dp` · **Bileşen arası:** `16dp` · **Ana işlemler arası:** `24dp`
-- **Köşe yarıçapı:** Kartlar `24dp`, düğmeler tam yuvarlak (`CircleShape` / `50%`). **Gölge YOK (`0dp`, düz tasarım).**
-- **Dokunma alanları:** Tüm tıklanabilirler `≥ 56dp`; ana SOS dairesi `240dp` (kısa ekranda `< 700dp` → `200dp`); aktif durum dairesi `160dp` (tıklanamaz); ikincil düğmeler tam genişlik `64dp`; onay sayfası düğmeleri `72dp`; kişi seçici daireleri `64dp`; alt gezinme çubuğu `64dp`.
-- **Simgeler:** Yalnızca 10 Material vektör simgesi (`CheckCircle`, `Warning`, `Error`, `LocationOn`, `LocationOff`, `Battery`, `Bluetooth`, `Call`, `Wifi`/`WifiOff`, `Info`, `Close`, `Settings`). Resim/illüstrasyon dosyası YOKTUR.
-- **Hareket & Haptik:** Yalnızca SOS aktifken 2 sn döngülü nabız halkası (`0.15–0.35` opaklık); sistem *"animasyonları kaldır"* (`reduceMotion`) açıksa hareket yoktur. Haptik: SOS başlangıcında ve durdurma onayında tek kısa titreşim.
-- **Erişilebilirlik:** Her öğede `contentDescription`, durum değişimlerinde `liveRegion = LiveRegionMode.Polite`, görsel sırayla eşleşen odak sırası, sıfır dokunma alanı çakışması.
+## 2. Tipografi (Sistem Sans / Roboto — SF Pro KULLANILMAZ)
+- `largeTitle`: `34sp` Bold (`Çevremde`, sihirbaz başlıkları)
+- `statusTitle`: `28sp` Bold (`Çağrınız yayında`, `Çağrıyı takip et`)
+- `subtitle`: `20sp` SemiBold
+- `body`: `20sp` Normal (panik ekranlarında en az `20sp`)
+- `secondary`: `17sp` Normal (yardımcı satırlar, uyarı kartları)
+- `note`: `14sp` Normal (**yalnızca** `Ayrıntılar` açılır bölümü içinde)
+- `%200` yazı boyutuna kadar kırpmasız ölçeklenir.
+
+## 3. Şekil, Boyut, Simge ve Hareket
+- **Kartlar:** `20dp` köşe, gölgesiz, gruplanmış liste (`inset grouped`: kart içinde `1dp` `outline` ayırıcı).
+- **Düğmeler:** Kapsül (`CircleShape`), dokunma alanı `≥ 56dp`, ana düğmeler `64dp`.
+- **Segmentli seçici:** `1 / 2 / 3 / 4+`, tam genişlik, `56dp` yükseklik.
+- **Bottom sheet:** Üstte `36×5dp` tutamaç çubuğu (`grabber`).
+- **Simgeler:** Material Symbols Rounded (`24dp` vektör; resim/illüstrasyon yok).
+- **Hareket & Haptik:** Basış ölçeği `%96` (`100 ms`), `reduceMotion=true` iken tüm hareket ve nabız kapalı; yumuşak titreşim (`TextHandleMove`), Ara ekranında saniyede en fazla 3 darbe.
+- **Alt gezinme:** 2 sekme (`Yardım İste`, `Çevremde`), seçili mavi (`info`), zemin `surface` `%94` opak (BLUR YOK), yeni çağrıda kırmızı rozet (`1–9` / `9+`, sekme açılınca sıfırlanır); aktif çağrıda gizlenir.
+
+## 4. Hukuki / Güvenlik Metni Notu
+- `"Çevremde"` sekmesindeki kalıcı bilgi kartı (`"Yapı tehlikeli olabilir. Önce 112'yi arayın ve yerinizi bildirin."`) **METİN: güvenlik/hukuki görüş bekliyor** olarak işaretlenmiştir.

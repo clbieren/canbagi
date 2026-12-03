@@ -3,16 +3,18 @@ package com.canbagi.app.ui.theme
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -33,7 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * Faz 9.3 — Tek kaynaklı CanBağı tasarım sistemi token'ları (docs/DESIGN_SYSTEM.md).
+ * Faz 10 G1 — Tek kaynaklı CanBağı Apple-tarzı tasarım sistemi token'ları (docs/DESIGN_SYSTEM.md).
  * Ekran dosyalarında sabit renk/boyut kullanımı yasaktır; tüm bileşenler buradan beslenir.
  */
 data class CanBagiColorPalette(
@@ -58,40 +60,41 @@ data class CanBagiColorPalette(
 object CanBagiTokens {
     val LightColors = CanBagiColorPalette(
         isDark = false,
-        background = Color(0xFFFFFFFF),
-        surface = Color(0xFFF5F5F5),
-        textPrimary = Color(0xFF111111),
-        textSecondary = Color(0xFF4A4A4A),
-        primaryAction = Color(0xFFC62828),
+        background = Color(0xFFF2F2F7),
+        surface = Color(0xFFFFFFFF),
+        textPrimary = Color(0xFF000000),
+        textSecondary = Color(0xFF6C6C70),
+        primaryAction = Color(0xFFD70015),
         onPrimaryAction = Color(0xFFFFFFFF),
-        success = Color(0xFF1B5E20),
+        // WCAG AA düzeltmesi: #248A3D -> #1B7230 (#E8F5E9 üzerinde 3.91 -> 5.21 >= 4.5; bkz. docs/DESIGN_SYSTEM.md)
+        success = Color(0xFF1B7230),
         successContainer = Color(0xFFE8F5E9),
-        warning = Color(0xFF8A4B00),
-        warningContainer = Color(0xFFFFF3E0),
-        error = Color(0xFFB71C1C),
+        warning = Color(0xFFC93400),
+        warningContainer = Color(0xFFFFF1E6),
+        error = Color(0xFFD70015),
         errorContainer = Color(0xFFFDECEA),
-        info = Color(0xFF0D47A1),
-        infoContainer = Color(0xFFE3F2FD),
-        outline = Color(0xFF616161)
+        info = Color(0xFF0040DD),
+        infoContainer = Color(0xFFE8F0FE),
+        outline = Color(0xFFC6C6C8)
     )
 
     val DarkColors = CanBagiColorPalette(
         isDark = true,
         background = Color(0xFF000000),
-        surface = Color(0xFF121212),
+        surface = Color(0xFF1C1C1E),
         textPrimary = Color(0xFFFFFFFF),
-        textSecondary = Color(0xFFC7C7C7),
-        primaryAction = Color(0xFFEF5350),
+        textSecondary = Color(0xFFAEAEB2),
+        primaryAction = Color(0xFFFF453A),
         onPrimaryAction = Color(0xFF000000),
-        success = Color(0xFF81C784),
-        successContainer = Color(0xFF121212),
-        warning = Color(0xFFFFB74D),
-        warningContainer = Color(0xFF121212),
-        error = Color(0xFFEF9A9A),
-        errorContainer = Color(0xFF121212),
-        info = Color(0xFF90CAF9),
-        infoContainer = Color(0xFF121212),
-        outline = Color(0xFF9E9E9E)
+        success = Color(0xFF30D158),
+        successContainer = Color(0xFF1C1C1E),
+        warning = Color(0xFFFF9F0A),
+        warningContainer = Color(0xFF1C1C1E),
+        error = Color(0xFFFF453A),
+        errorContainer = Color(0xFF1C1C1E),
+        info = Color(0xFF0A84FF),
+        infoContainer = Color(0xFF1C1C1E),
+        outline = Color(0xFF38383A)
     )
 
     object Spacing {
@@ -100,7 +103,10 @@ object CanBagiTokens {
         val itemGap: Dp = 16.dp
         val sectionGap: Dp = 24.dp
         val compactGap: Dp = 8.dp
-        val borderWidth: Dp = 2.dp
+        val tinyGap: Dp = 4.dp
+        val borderWidth: Dp = 1.dp
+        val ringStrokeWidth: Dp = 12.dp
+        val ringStrokeThin: Dp = 4.dp
         val elevationNone: Dp = 0.dp
     }
 
@@ -108,23 +114,37 @@ object CanBagiTokens {
         val minTouchTarget: Dp = 56.dp
         val sosButtonDiameter: Dp = 240.dp
         val sosButtonDiameterCompact: Dp = 200.dp
+        val followCircleDiameter: Dp = 240.dp
+        val followCircleDiameterCompact: Dp = 200.dp
         val compactScreenHeightThreshold: Dp = 700.dp
         val activeStatusCircleDiameter: Dp = 160.dp
         val activeStatusCircleDiameterCompact: Dp = 120.dp
         val secondaryButtonHeight: Dp = 64.dp
-        val bottomSheetButtonHeight: Dp = 72.dp
-        val peopleChipSize: Dp = 64.dp
+        val bottomSheetButtonHeight: Dp = 64.dp
+        val segmentedHeight: Dp = 56.dp
+        val peopleChipSize: Dp = 56.dp
         val bottomBarHeight: Dp = 64.dp
+        val grabberWidth: Dp = 36.dp
+        val grabberHeight: Dp = 5.dp
         val iconStandard: Dp = 24.dp
         val iconLarge: Dp = 48.dp
         val progressDot: Dp = 10.dp
+        val badgeMinSize: Dp = 20.dp
+        val signalBarWidth: Dp = 6.dp
+        val signalBarLowHeight: Dp = 8.dp
+        val signalBarMidHeight: Dp = 14.dp
+        val signalBarHighHeight: Dp = 20.dp
     }
 
     object Shapes {
-        val card = RoundedCornerShape(24.dp)
+        val card = RoundedCornerShape(20.dp)
         val button = CircleShape
         val pill = CircleShape
-        val bottomSheet = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        val segmented = RoundedCornerShape(14.dp)
+        val segmentedItem = RoundedCornerShape(11.dp)
+        val bottomSheet = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+        val grabber = CircleShape
+        val signalBar = RoundedCornerShape(2.dp)
     }
 
     object Motion {
@@ -133,41 +153,65 @@ object CanBagiTokens {
         const val pulseMaxAlpha: Float = 0.35f
         const val stoppedBannerDurationMs: Long = 3_000L
         const val activeTipAutoDismissMs: Long = 10_000L
+        const val pressScale: Float = 0.96f
+        const val pressDurationMs: Int = 100
+        const val bottomBarSurfaceAlpha: Float = 0.94f
+        const val staleRowAlpha: Float = 0.55f
+        const val mutedRingAlpha: Float = 0.35f
     }
 
     object Type {
+        val largeTitle = TextStyle(
+            fontFamily = FontFamily.SansSerif,
+            fontWeight = FontWeight.Bold,
+            fontSize = 34.sp,
+            lineHeight = 41.sp
+        )
         val mainTitle = TextStyle(
             fontFamily = FontFamily.SansSerif,
             fontWeight = FontWeight.Bold,
             fontSize = 32.sp,
-            lineHeight = 43.2.sp
+            lineHeight = 38.sp
         )
         val statusTitle = TextStyle(
             fontFamily = FontFamily.SansSerif,
             fontWeight = FontWeight.Bold,
             fontSize = 28.sp,
-            lineHeight = 37.8.sp
+            lineHeight = 34.sp
+        )
+        val subtitle = TextStyle(
+            fontFamily = FontFamily.SansSerif,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 20.sp,
+            lineHeight = 26.sp
         )
         val buttonLabel = TextStyle(
             fontFamily = FontFamily.SansSerif,
             fontWeight = FontWeight.Bold,
-            fontSize = 22.sp,
-            lineHeight = 29.7.sp
+            fontSize = 20.sp,
+            lineHeight = 26.sp
         )
         val body = TextStyle(
             fontFamily = FontFamily.SansSerif,
             fontWeight = FontWeight.Normal,
             fontSize = 20.sp,
-            lineHeight = 27.sp
+            lineHeight = 26.sp
         )
         val bodyBold = body.copy(fontWeight = FontWeight.Bold)
         val secondary = TextStyle(
             fontFamily = FontFamily.SansSerif,
             fontWeight = FontWeight.Normal,
-            fontSize = 16.sp,
-            lineHeight = 21.6.sp
+            fontSize = 17.sp,
+            lineHeight = 22.sp
         )
-        val secondaryBold = secondary.copy(fontWeight = FontWeight.Bold)
+        val secondaryBold = secondary.copy(fontWeight = FontWeight.SemiBold)
+        /** Yalnızca "Ayrıntılar" içinde kullanılır. */
+        val note = TextStyle(
+            fontFamily = FontFamily.SansSerif,
+            fontWeight = FontWeight.Normal,
+            fontSize = 14.sp,
+            lineHeight = 19.sp
+        )
     }
 }
 
@@ -207,9 +251,10 @@ fun CanBagiTheme(
         )
     }
     val typography = Typography(
+        displaySmall = CanBagiTokens.Type.largeTitle,
         headlineLarge = CanBagiTokens.Type.mainTitle,
         headlineMedium = CanBagiTokens.Type.statusTitle,
-        titleMedium = CanBagiTokens.Type.buttonLabel,
+        titleMedium = CanBagiTokens.Type.subtitle,
         bodyLarge = CanBagiTokens.Type.body,
         bodyMedium = CanBagiTokens.Type.body,
         bodySmall = CanBagiTokens.Type.secondary,
@@ -225,19 +270,21 @@ fun CanBagiTheme(
 }
 
 /**
- * Faz 9.3 — Yalnızca gerekli Material vektör simgeleri (resim/illüstrasyon dosyası YOK).
+ * Faz 10 G1 — Material Symbols Rounded vektör simgeleri (24dp, resim/illüstrasyon dosyası YOK).
  */
 object CanBagiIcons {
-    val CheckCircle: ImageVector = Icons.Filled.CheckCircle
-    val Check: ImageVector = Icons.Filled.Check
-    val Warning: ImageVector = Icons.Filled.Warning
-    val LocationOn: ImageVector = Icons.Filled.LocationOn
-    val Call: ImageVector = Icons.Filled.Call
-    val Info: ImageVector = Icons.Filled.Info
-    val Close: ImageVector = Icons.Filled.Close
-    val Settings: ImageVector = Icons.Filled.Settings
-    val ExpandMore: ImageVector = Icons.Filled.KeyboardArrowDown
-    val ExpandLess: ImageVector = Icons.Filled.KeyboardArrowUp
+    val CheckCircle: ImageVector = Icons.Rounded.CheckCircle
+    val Check: ImageVector = Icons.Rounded.Check
+    val Warning: ImageVector = Icons.Rounded.Warning
+    val LocationOn: ImageVector = Icons.Rounded.LocationOn
+    val Call: ImageVector = Icons.Rounded.Call
+    val Info: ImageVector = Icons.Rounded.Info
+    val Close: ImageVector = Icons.Rounded.Close
+    val Settings: ImageVector = Icons.Rounded.Settings
+    val ExpandMore: ImageVector = Icons.Rounded.KeyboardArrowDown
+    val ExpandLess: ImageVector = Icons.Rounded.KeyboardArrowUp
+    val ChevronRight: ImageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight
+    val ArrowBack: ImageVector = Icons.AutoMirrored.Rounded.ArrowBack
 
     val Error: ImageVector by lazy {
         ImageVector.Builder("Error", 24.dp, 24.dp, 24f, 24f).apply {
@@ -322,6 +369,16 @@ object CanBagiIcons {
                 lineToRelative(-4.3f, -4.29f)
                 lineToRelative(4.3f, -4.29f)
                 close()
+                moveTo(13f, 5.83f)
+                lineToRelative(1.88f, 1.88f)
+                lineTo(13f, 9.59f)
+                verticalLineTo(5.83f)
+                close()
+                moveTo(14.88f, 16.29f)
+                lineTo(13f, 18.17f)
+                verticalLineToRelative(-3.76f)
+                lineToRelative(1.88f, 1.88f)
+                close()
             }
         }.build()
     }
@@ -359,16 +416,15 @@ object CanBagiIcons {
                 curveToRelative(3.47f, -0.17f, 6.99f, 1.05f, 9.63f, 3.7f)
                 lineToRelative(2f, -2f)
                 close()
-                moveTo(2f, 4.27f)
-                lineToRelative(2.04f, 2.04f)
-                lineTo(1f, 9f)
-                lineToRelative(2f, 2f)
-                lineToRelative(3.15f, -3.15f)
-                lineTo(12f, 13.7f)
-                lineToRelative(6.73f, 6.73f)
-                lineTo(20f, 19.16f)
-                lineTo(3.27f, 2.44f)
-                lineTo(2f, 4.27f)
+                moveTo(3f, 3f)
+                lineTo(21f, 21f)
+                lineTo(19.5f, 22.5f)
+                lineTo(1.5f, 4.5f)
+                close()
+                moveTo(9f, 17f)
+                lineToRelative(3f, 3f)
+                lineToRelative(3f, -3f)
+                curveToRelative(-1.65f, -1.66f, -4.34f, -1.66f, -6f, 0f)
                 close()
             }
         }.build()

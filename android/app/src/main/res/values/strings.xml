@@ -79,7 +79,7 @@
     <string name="wizard_btn_finish">Kurulumu Tamamla</string>
     <!-- Faz 9.3: Kullanıcı Tarafı Tasarım Metinleri (jargonsuz, ≤120 karakter, ana başlıklar ≤8 kelime) -->
     <string name="nav_ask_help">Yardım İste</string>
-    <string name="nav_nearby">Yakınımdakiler</string>
+    <string name="nav_nearby">Çevremde</string>
     <string name="btn_sos_main_title">YARDIM İSTE</string>
     <string name="btn_sos_main_sub">Enkazdayım</string>
     <string name="label_how_many_people">Kaç kişisiniz?</string>
@@ -109,8 +109,31 @@
     <string name="sheet_safe_dismiss">Vazgeç</string>
     <string name="sheet_safe_confirm">Evet, güvendeyim</string>
 
-    <!-- Gönüllü (Yakınımdakiler) Ekranı -->
-    <string name="volunteer_calm_info">Siz kurtarıcı değilsiniz. Enkaza girmeyin; yetkililere haber verin.</string>
+    <!-- Çevremde Ekranı (Faz 10 G3) — METİN: güvenlik/hukuki görüş bekliyor -->
+    <string name="volunteer_calm_info">Yapı tehlikeli olabilir. Önce 112\'yi arayın ve yerinizi bildirin.</string>
+    <string name="nearby_title">Çevremde</string>
+    <string name="nearby_summary_count">%1$d çağrı duyuluyor</string>
+    <string name="nearby_status_listening">Dinleniyor</string>
+    <string name="nearby_status_bt_off">Bluetooth kapalı</string>
+    <string name="nearby_status_perm_needed">İzin gerekli</string>
+    <string name="nearby_action_open">Aç</string>
+    <string name="nearby_action_settings">Ayarlar</string>
+    <string name="nearby_no_consent">Çevremdekileri görmek için önce izin vermelisiniz.</string>
+    <string name="nearby_action_grant_consent">İzin Ver</string>
+    <string name="nearby_badge_stale">Eski</string>
+    <string name="nearby_heard_with_people">%1$d kez duyuldu · %2$d kişi</string>
+
+    <!-- Ara (Çağrıyı Takip Et) Ekranı (Faz 10 G4) -->
+    <string name="follow_title">Çağrıyı takip et</string>
+    <string name="follow_state_warming">Isınıyor</string>
+    <string name="follow_state_cooling">Soğuyor</string>
+    <string name="follow_state_steady">Aynı</string>
+    <string name="follow_state_no_signal">Sinyal yok</string>
+    <string name="follow_walk_hint">Yürüyün; sinyal değişince burada görürsünüz.</string>
+    <string name="follow_last_heard">Son duyulma: %1$d sn önce</string>
+    <string name="follow_last_heard_none">Son duyulma: henüz yok</string>
+    <string name="follow_caveat">Sinyal duvar ve enkazdan etkilenir. Bu bir yön değil, eğilim göstergesidir.</string>
+    <string name="follow_btn_back">Geri</string>
     <string name="volunteer_online_status">İnternet var — kayıtlar gönderiliyor</string>
     <string name="volunteer_offline_status">İnternet yok — kayıtlar telefonda saklanıyor</string>
     <string name="volunteer_pending_count">Bekleyen: %1$d</string>
@@ -125,7 +148,7 @@
     <string name="wiz4_step1_title">CanBağı nedir?</string>
     <string name="wiz4_step1_item1">İnternet yokken yardım çağrınızı yakındaki telefonlara iletir.</string>
     <string name="wiz4_step1_item2">112\'nin yerine geçmez.</string>
-    <string name="wiz4_step1_item3">Kurtarıcı değilsiniz; enkaza girmeyin.</string>
+    <string name="wiz4_step1_item3">Yapı tehlikeli olabilir. Önce 112\'yi arayın ve yerinizi bildirin.</string>
     <string name="wiz4_btn_understood">Anladım</string>
 
     <string name="wiz4_step2_title">İznimiz</string>
