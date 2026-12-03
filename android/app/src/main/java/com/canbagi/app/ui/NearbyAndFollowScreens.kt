@@ -1,0 +1,719 @@
+package com.canbagi.app.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import com.canbagi.app.R
+import com.canbagi.app.domain.FollowIndicatorState
+import com.canbagi.app.domain.FollowSignalUiState
+import com.canbagi.app.domain.NearbyCallItem
+import com.canbagi.app.domain.NearbyCallSorter
+import com.canbagi.app.domain.SignalStrengthLevel
+import com.canbagi.app.ui.theme.CanBagiIcons
+import com.canbagi.app.ui.theme.CanBagiTokens
+import com.canbagi.app.ui.theme.LocalCanBagiColors
+
+/**
+ * Faz 10 G3 — "Çevremde" sekmesi (Ekran 3'ün yeni tasarımı; "Yakınımdakiler" adı kaldırıldı).
+ * - İnternetsiz ve sunucusuz olarak yakındaki yardım çağrılarını en güçlü güncel sinyal üstte olacak şekilde listeler.
+ * - Mesafe, metre veya koordinat ASLA gösterilmez.
+ */
+@Composable
+fun NearbyAroundMeScreen(
+    items: List<NearbyCallItem>,
+    isInternetAvailable: Boolean,
+    pendingCount: Int,
+    consentAccepted: Boolean = true,
+    bluetoothEnabled: Boolean = true,
+    hasRequiredPermissions: Boolean = true,
+    onSelectCall: (NearbyCallItem) -> Unit = {},
+    onOpenBluetooth: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
+    onRequestConsent: () -> Unit = {}
+) {
+    val colors = LocalCanBagiColors.current
+    val sorted = NearbyCallSorter.sort(items)
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.background)
+            .verticalScroll(rememberScrollState())
+            .padding(CanBagiTokens.Spacing.screenPadding),
+        verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.itemGap)
+    ) {
+        // Büyük Başlık "Çevremde" (34sp kalın)
+        Text(
+            text = stringResource(R.string.nearby_title),
+            style = CanBagiTokens.Type.largeTitle,
+            color = colors.textPrimary,
+            modifier = Modifier.testTag("nearby_large_title")
+        )
+
+        // Rıza yoksa net kart + İzin Ver düğmesi
+        if (!consentAccepted) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = colors.warningContainer),
+                shape = CanBagiTokens.Shapes.card,
+                elevation = CardDefaults.cardElevation(CanBagiTokens.Spacing.elevationNone),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("nearby_no_consent_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(CanBagiTokens.Spacing.itemGap),
+                    verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.itemGap)
+                ) {
+                    Text(
+                        text = stringResource(R.string.nearby_no_consent),
+                        style = CanBagiTokens.Type.bodyBold,
+                        color = colors.warning
+                    )
+                    Button(
+                        onClick = onRequestConsent,
+                        shape = CanBagiTokens.Shapes.button,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.info,
+                            contentColor = colors.onPrimaryAction
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
+                            .semantics { contentDescription = "Çevremde için izin ver" }
+                    ) {
+                        Text(
+                            text = stringResource(R.string.nearby_action_grant_consent),
+                            style = CanBagiTokens.Type.buttonLabel
+                        )
+                    }
+                }
+            }
+        } else {
+            // Özet kartı: büyük rakam + metin ("2 çağrı duyuluyor" / "Şu an yakınınızda çağrı yok.")
+            Card(
+                colors = CardDefaults.cardColors(containerColor = colors.surface),
+                shape = CanBagiTokens.Shapes.card,
+                elevation = CardDefaults.cardElevation(CanBagiTokens.Spacing.elevationNone),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("nearby_summary_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(CanBagiTokens.Spacing.itemGap),
+                    verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap)
+                ) {
+                    if (sorted.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.volunteer_empty_title),
+                            style = CanBagiTokens.Type.subtitle,
+                            color = colors.textPrimary
+                        )
+                        Text(
+                            text = stringResource(R.string.volunteer_empty_sub),
+                            style = CanBagiTokens.Type.secondary,
+                            color = colors.textSecondary
+                        )
+                    } else {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.itemGap)
+                        ) {
+                            Text(
+                                text = sorted.size.toString(),
+                                style = CanBagiTokens.Type.largeTitle,
+                                color = colors.primaryAction
+                            )
+                            Text(
+                                text = stringResource(R.string.nearby_summary_count, sorted.size),
+                                style = CanBagiTokens.Type.subtitle,
+                                color = colors.textPrimary
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(
+                        thickness = CanBagiTokens.Spacing.borderWidth,
+                        color = colors.outline
+                    )
+
+                    // Tek satır dinleme durumu: Dinleniyor / Bluetooth kapalı / İzin gerekli
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
+                            .testTag("nearby_listen_status_row"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            val statusIcon = when {
+                                !bluetoothEnabled -> CanBagiIcons.Bluetooth
+                                !hasRequiredPermissions -> CanBagiIcons.Warning
+                                else -> CanBagiIcons.Bluetooth
+                            }
+                            val statusColor = when {
+                                !bluetoothEnabled || !hasRequiredPermissions -> colors.warning
+                                else -> colors.success
+                            }
+                            val statusText = when {
+                                !bluetoothEnabled -> stringResource(R.string.nearby_status_bt_off)
+                                !hasRequiredPermissions -> stringResource(R.string.nearby_status_perm_needed)
+                                else -> stringResource(R.string.nearby_status_listening)
+                            }
+                            Icon(
+                                imageVector = statusIcon,
+                                contentDescription = null,
+                                tint = statusColor,
+                                modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard)
+                            )
+                            Text(
+                                text = statusText,
+                                style = CanBagiTokens.Type.secondaryBold,
+                                color = statusColor
+                            )
+                        }
+                        if (!bluetoothEnabled) {
+                            OutlinedButton(
+                                onClick = onOpenBluetooth,
+                                shape = CanBagiTokens.Shapes.button,
+                                border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.warning),
+                                modifier = Modifier
+                                    .heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
+                                    .testTag("nearby_btn_open_bt")
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.nearby_action_open),
+                                    style = CanBagiTokens.Type.secondaryBold,
+                                    color = colors.warning
+                                )
+                            }
+                        } else if (!hasRequiredPermissions) {
+                            OutlinedButton(
+                                onClick = onOpenSettings,
+                                shape = CanBagiTokens.Shapes.button,
+                                border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.warning),
+                                modifier = Modifier
+                                    .heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
+                                    .testTag("nearby_btn_open_settings")
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.nearby_action_settings),
+                                    style = CanBagiTokens.Type.secondaryBold,
+                                    color = colors.warning
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Gruplanmış liste ("inset grouped": 20dp kart içinde ince 1dp ayırıcılı satırlar)
+            if (sorted.isNotEmpty()) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = colors.surface),
+                    shape = CanBagiTokens.Shapes.card,
+                    elevation = CardDefaults.cardElevation(CanBagiTokens.Spacing.elevationNone),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("nearby_calls_list_card")
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        sorted.forEachIndexed { idx, item ->
+                            NearbyCallRow(
+                                item = item,
+                                onClick = { onSelectCall(item) }
+                            )
+                            if (idx < sorted.lastIndex) {
+                                HorizontalDivider(
+                                    thickness = CanBagiTokens.Spacing.borderWidth,
+                                    color = colors.outline,
+                                    modifier = Modifier.padding(horizontal = CanBagiTokens.Spacing.itemGap)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // İnternet durumu satırı (listenin altında küçük)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = CanBagiTokens.Spacing.tinyGap)
+                    .testTag("nearby_internet_row")
+            ) {
+                Icon(
+                    imageVector = if (isInternetAvailable) CanBagiIcons.Wifi else CanBagiIcons.WifiOff,
+                    contentDescription = null,
+                    tint = if (isInternetAvailable) colors.success else colors.warning,
+                    modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard)
+                )
+                val netText = if (isInternetAvailable) {
+                    stringResource(R.string.volunteer_online_status)
+                } else {
+                    stringResource(R.string.volunteer_offline_status)
+                }
+                Text(
+                    text = "$netText · ${stringResource(R.string.volunteer_pending_count, pendingCount)}",
+                    style = CanBagiTokens.Type.secondary,
+                    color = colors.textSecondary
+                )
+            }
+        }
+
+        // Altta kalıcı güvenlik bilgi kartı (METİN: güvenlik/hukuki görüş bekliyor)
+        Card(
+            colors = CardDefaults.cardColors(containerColor = colors.infoContainer),
+            shape = CanBagiTokens.Shapes.card,
+            elevation = CardDefaults.cardElevation(CanBagiTokens.Spacing.elevationNone),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("nearby_safety_info_card")
+        ) {
+            Row(
+                modifier = Modifier.padding(CanBagiTokens.Spacing.itemGap),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap)
+            ) {
+                Icon(
+                    imageVector = CanBagiIcons.Info,
+                    contentDescription = null,
+                    tint = colors.info,
+                    modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard)
+                )
+                Text(
+                    text = stringResource(R.string.volunteer_calm_info),
+                    style = CanBagiTokens.Type.secondary,
+                    color = colors.info
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NearbyCallRow(
+    item: NearbyCallItem,
+    onClick: () -> Unit
+) {
+    val colors = LocalCanBagiColors.current
+    val rowAlpha = if (item.isStale) CanBagiTokens.Motion.staleRowAlpha else 1f
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.itemGap),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
+            .alpha(rowAlpha)
+            .clickable(onClick = onClick)
+            .padding(CanBagiTokens.Spacing.itemGap)
+            .testTag("nearby_call_row_${item.recordKey}")
+            .semantics {
+                contentDescription = "${item.ageMinutes} dk önce duyuldu, ${item.signalLevel.label}, takip etmek için dokunun"
+            }
+    ) {
+        SignalStrengthBars(level = item.signalLevel)
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.tinyGap)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap)
+            ) {
+                Text(
+                    text = stringResource(R.string.volunteer_heard_ago, item.ageMinutes),
+                    style = CanBagiTokens.Type.bodyBold,
+                    color = colors.textPrimary,
+                    modifier = Modifier.weight(1f)
+                )
+                if (item.isStale) {
+                    Surface(
+                        color = colors.warningContainer,
+                        shape = CanBagiTokens.Shapes.pill
+                    ) {
+                        Text(
+                            text = stringResource(R.string.nearby_badge_stale),
+                            style = CanBagiTokens.Type.secondaryBold,
+                            color = colors.warning,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(
+                                horizontal = CanBagiTokens.Spacing.compactGap,
+                                vertical = CanBagiTokens.Spacing.tinyGap
+                            )
+                        )
+                    }
+                }
+            }
+            val subLine = if (item.peopleCount != null && item.peopleCount > 0) {
+                stringResource(R.string.nearby_heard_with_people, item.sightingCount, item.peopleCount)
+            } else {
+                stringResource(R.string.volunteer_heard_times, item.sightingCount)
+            }
+            Text(
+                text = subLine,
+                style = CanBagiTokens.Type.secondary,
+                color = colors.textSecondary
+            )
+            Text(
+                text = item.signalLevel.label,
+                style = CanBagiTokens.Type.secondaryBold,
+                color = when (item.signalLevel) {
+                    SignalStrengthLevel.STRONG -> colors.success
+                    SignalStrengthLevel.MEDIUM -> colors.info
+                    SignalStrengthLevel.WEAK -> colors.textSecondary
+                }
+            )
+            Text(
+                text = if (item.uploadedToServer) {
+                    stringResource(R.string.volunteer_badge_sent)
+                } else {
+                    stringResource(R.string.volunteer_badge_saved)
+                },
+                style = CanBagiTokens.Type.secondary,
+                color = if (item.uploadedToServer) colors.success else colors.warning
+            )
+        }
+
+        Icon(
+            imageVector = CanBagiIcons.ChevronRight,
+            contentDescription = null,
+            tint = colors.textSecondary,
+            modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard)
+        )
+    }
+}
+
+@Composable
+fun SignalStrengthBars(level: SignalStrengthLevel) {
+    val colors = LocalCanBagiColors.current
+    val activeColor = when (level) {
+        SignalStrengthLevel.STRONG -> colors.success
+        SignalStrengthLevel.MEDIUM -> colors.info
+        SignalStrengthLevel.WEAK -> colors.warning
+    }
+    Row(
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.tinyGap),
+        modifier = Modifier.semantics { contentDescription = level.label }
+    ) {
+        Box(
+            modifier = Modifier
+                .width(CanBagiTokens.Sizes.signalBarWidth)
+                .height(CanBagiTokens.Sizes.signalBarLowHeight)
+                .clip(CanBagiTokens.Shapes.signalBar)
+                .background(activeColor)
+        )
+        Box(
+            modifier = Modifier
+                .width(CanBagiTokens.Sizes.signalBarWidth)
+                .height(CanBagiTokens.Sizes.signalBarMidHeight)
+                .clip(CanBagiTokens.Shapes.signalBar)
+                .background(if (level.bars >= 2) activeColor else colors.outline)
+        )
+        Box(
+            modifier = Modifier
+                .width(CanBagiTokens.Sizes.signalBarWidth)
+                .height(CanBagiTokens.Sizes.signalBarHighHeight)
+                .clip(CanBagiTokens.Shapes.signalBar)
+                .background(if (level.bars >= 3) activeColor else colors.outline)
+        )
+    }
+}
+
+/**
+ * Faz 10 G4 — "Ara" (Çağrıyı takip et) tam ekran görünümü.
+ * - YALNIZCA bu ekranda FLAG_KEEP_SCREEN_ON etkinleştirilir ve çıkınca temizlenir.
+ * - Mesafe, metre, yön oku, koordinat veya harita ASLA gösterilmez.
+ */
+@Composable
+fun FollowSignalScreen(
+    uiState: FollowSignalUiState,
+    onCall112: () -> Unit,
+    onBack: () -> Unit,
+    onKeepScreenOnChanged: (Boolean) -> Unit = {}
+) {
+    val colors = LocalCanBagiColors.current
+    val screenHeightDp = LocalConfiguration.current.screenHeightDp
+    val circleDiameter = if (screenHeightDp < CanBagiTokens.Sizes.compactScreenHeightThreshold.value) {
+        CanBagiTokens.Sizes.followCircleDiameterCompact
+    } else {
+        CanBagiTokens.Sizes.followCircleDiameter
+    }
+
+    // G4: FLAG_KEEP_SCREEN_ON yalnızca Ara ekranında açık, çıkınca mutlaka temizlenir
+    DisposableEffect(Unit) {
+        onKeepScreenOnChanged(true)
+        onDispose { onKeepScreenOnChanged(false) }
+    }
+
+    val indicatorColor = when (uiState.indicator) {
+        FollowIndicatorState.WARMING -> colors.success
+        FollowIndicatorState.COOLING -> colors.warning
+        FollowIndicatorState.STEADY -> colors.textSecondary
+        FollowIndicatorState.NO_SIGNAL -> colors.outline
+    }
+    val indicatorLabel = when (uiState.indicator) {
+        FollowIndicatorState.WARMING -> stringResource(R.string.follow_state_warming)
+        FollowIndicatorState.COOLING -> stringResource(R.string.follow_state_cooling)
+        FollowIndicatorState.STEADY -> stringResource(R.string.follow_state_steady)
+        FollowIndicatorState.NO_SIGNAL -> stringResource(R.string.follow_state_no_signal)
+    }
+    val ringWidth = when {
+        uiState.indicator == FollowIndicatorState.NO_SIGNAL -> CanBagiTokens.Spacing.ringStrokeThin
+        uiState.signalLevel == SignalStrengthLevel.STRONG -> CanBagiTokens.Spacing.ringStrokeWidth
+        uiState.signalLevel == SignalStrengthLevel.MEDIUM -> CanBagiTokens.Spacing.compactGap
+        else -> CanBagiTokens.Spacing.ringStrokeThin
+    }
+    val ringAlpha = if (uiState.indicator == FollowIndicatorState.NO_SIGNAL) {
+        CanBagiTokens.Motion.mutedRingAlpha
+    } else {
+        1f
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.background)
+            .testTag("follow_signal_screen")
+    ) {
+        // Üst başlık: geri oku + "Çağrıyı takip et"
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    horizontal = CanBagiTokens.Spacing.itemGap,
+                    vertical = CanBagiTokens.Spacing.compactGap
+                )
+        ) {
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier
+                    .size(CanBagiTokens.Sizes.minTouchTarget)
+                    .testTag("follow_top_back_btn")
+                    .semantics { contentDescription = "Çevremde listesine geri dön" }
+            ) {
+                Icon(
+                    imageVector = CanBagiIcons.ArrowBack,
+                    contentDescription = "Geri",
+                    tint = colors.textPrimary
+                )
+            }
+            Text(
+                text = stringResource(R.string.follow_title),
+                style = CanBagiTokens.Type.statusTitle,
+                color = colors.textPrimary
+            )
+        }
+
+        // Kaydırılabilir orta alan
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = CanBagiTokens.Spacing.screenPadding, vertical = CanBagiTokens.Spacing.compactGap),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.itemGap)
+        ) {
+            // Ortada büyük daire gösterge (240dp / kısa ekranda 200dp)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(circleDiameter)
+                    .alpha(ringAlpha)
+                    .clip(CanBagiTokens.Shapes.button)
+                    .background(colors.surface)
+                    .border(ringWidth, indicatorColor, CanBagiTokens.Shapes.button)
+                    .testTag("follow_indicator_circle")
+                    .semantics {
+                        liveRegion = LiveRegionMode.Polite
+                        contentDescription = "$indicatorLabel, ${uiState.signalLevel.label}"
+                    }
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap)
+                ) {
+                    Text(
+                        text = indicatorLabel,
+                        style = CanBagiTokens.Type.largeTitle,
+                        color = indicatorColor,
+                        textAlign = TextAlign.Center
+                    )
+                    if (uiState.indicator != FollowIndicatorState.NO_SIGNAL) {
+                        SignalStrengthBars(level = uiState.signalLevel)
+                    }
+                }
+            }
+
+            Text(
+                text = stringResource(R.string.follow_walk_hint),
+                style = CanBagiTokens.Type.body,
+                color = colors.textPrimary,
+                textAlign = TextAlign.Center
+            )
+
+            // Gerçek "Son duyulma" sayacı
+            val lastHeardText = if (uiState.secondsSinceLastSeen != null) {
+                stringResource(R.string.follow_last_heard, uiState.secondsSinceLastSeen.toInt())
+            } else {
+                stringResource(R.string.follow_last_heard_none)
+            }
+            Text(
+                text = lastHeardText,
+                style = CanBagiTokens.Type.secondaryBold,
+                color = colors.textSecondary,
+                modifier = Modifier.testTag("follow_last_heard")
+            )
+
+            // Sabit uyarı kartı (17sp — 14sp DEĞİL)
+            Card(
+                colors = CardDefaults.cardColors(containerColor = colors.warningContainer),
+                shape = CanBagiTokens.Shapes.card,
+                elevation = CardDefaults.cardElevation(CanBagiTokens.Spacing.elevationNone),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("follow_caveat_card")
+            ) {
+                Row(
+                    modifier = Modifier.padding(CanBagiTokens.Spacing.itemGap),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap)
+                ) {
+                    Icon(
+                        imageVector = CanBagiIcons.Warning,
+                        contentDescription = null,
+                        tint = colors.warning,
+                        modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard)
+                    )
+                    Text(
+                        text = stringResource(R.string.follow_caveat),
+                        style = CanBagiTokens.Type.secondary,
+                        color = colors.warning
+                    )
+                }
+            }
+        }
+
+        // Altta sabit çubuk: kapsül "112'yi Ara" + ikincil "Geri"
+        Surface(
+            color = colors.background,
+            shadowElevation = CanBagiTokens.Spacing.elevationNone,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("follow_pinned_bottom_bar")
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+            ) {
+                HorizontalDivider(
+                    thickness = CanBagiTokens.Spacing.borderWidth,
+                    color = colors.outline
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            horizontal = CanBagiTokens.Spacing.screenPadding,
+                            vertical = CanBagiTokens.Spacing.itemGap
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap)
+                ) {
+                    OutlinedButton(
+                        onClick = onCall112,
+                        shape = CanBagiTokens.Shapes.button,
+                        border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.primaryAction),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = CanBagiTokens.Sizes.secondaryButtonHeight)
+                            .testTag("btn_call_112")
+                            .semantics { contentDescription = "112 acil arama ekranını aç" }
+                    ) {
+                        Icon(
+                            imageVector = CanBagiIcons.Call,
+                            contentDescription = null,
+                            tint = colors.primaryAction,
+                            modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard)
+                        )
+                        Spacer(modifier = Modifier.width(CanBagiTokens.Spacing.compactGap))
+                        Text(
+                            text = stringResource(R.string.btn_call_112_short),
+                            style = CanBagiTokens.Type.buttonLabel,
+                            color = colors.primaryAction
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = onBack,
+                        shape = CanBagiTokens.Shapes.button,
+                        border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.outline),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
+                            .testTag("btn_follow_back")
+                            .semantics { contentDescription = "Takibi kapat ve geri dön" }
+                    ) {
+                        Text(
+                            text = stringResource(R.string.follow_btn_back),
+                            style = CanBagiTokens.Type.buttonLabel,
+                            color = colors.textPrimary
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

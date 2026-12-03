@@ -22,7 +22,8 @@ enum class SessionEventType {
     BATTERY_PCT,
     SCREEN_STATE,
     FGS_LIFECYCLE,
-    PREREQ_CHANGE
+    PREREQ_CHANGE,
+    FOLLOW_SESSION
 }
 
 data class SessionEvent(

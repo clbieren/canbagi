@@ -408,36 +408,51 @@ fun ReadySosScreen(
 
         Spacer(modifier = Modifier.height(CanBagiTokens.Spacing.compactGap))
 
-        // Kaç kişisiniz? 4 büyük daire seçici (1, 2, 3, 4+)
+        // Faz 10 G2: Kaç kişisiniz? iOS segmentli seçici (1 / 2 / 3 / 4+, tam genişlik, 56dp yükseklik)
         Text(
             text = stringResource(R.string.label_how_many_people),
-            style = CanBagiTokens.Type.bodyBold,
+            style = CanBagiTokens.Type.subtitle,
             color = colors.textPrimary
         )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.itemGap, Alignment.CenterHorizontally)
+        Surface(
+            color = colors.surface,
+            shape = CanBagiTokens.Shapes.segmented,
+            border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.outline),
+            shadowElevation = CanBagiTokens.Spacing.elevationNone,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = CanBagiTokens.Sizes.segmentedHeight)
+                .testTag("people_segmented_selector")
         ) {
-            listOf(1 to "1", 2 to "2", 3 to "3", 4 to "4+").forEach { (count, label) ->
-                val selected = (count < 4 && state.peopleCount == count) || (count == 4 && state.peopleCount >= 4)
-                val bg = if (selected) colors.primaryAction else colors.background
-                val fg = if (selected) colors.onPrimaryAction else colors.textPrimary
-                val border = if (selected) colors.primaryAction else colors.outline
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(CanBagiTokens.Sizes.peopleChipSize)
-                        .clip(CanBagiTokens.Shapes.button)
-                        .background(bg)
-                        .border(CanBagiTokens.Spacing.borderWidth, border, CanBagiTokens.Shapes.button)
-                        .clickable { onSelectPeople(count) }
-                        .semantics { contentDescription = "$label kişi seç" }
-                ) {
-                    Text(
-                        text = label,
-                        style = CanBagiTokens.Type.buttonLabel,
-                        color = fg
-                    )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(CanBagiTokens.Spacing.tinyGap),
+                horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.tinyGap)
+            ) {
+                listOf(1 to "1", 2 to "2", 3 to "3", 4 to "4+").forEach { (count, label) ->
+                    val selected = (count < 4 && state.peopleCount == count) || (count == 4 && state.peopleCount >= 4)
+                    val bg = if (selected) colors.primaryAction else colors.surface
+                    val fg = if (selected) colors.onPrimaryAction else colors.textPrimary
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = CanBagiTokens.Sizes.segmentedHeight)
+                            .clip(CanBagiTokens.Shapes.segmentedItem)
+                            .background(bg)
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSelectPeople(count)
+                            }
+                            .semantics { contentDescription = "$label kişi seç" }
+                    ) {
+                        Text(
+                            text = label,
+                            style = CanBagiTokens.Type.buttonLabel,
+                            color = fg
+                        )
+                    }
                 }
             }
         }
@@ -966,6 +981,22 @@ fun StopSosBottomSheetOverlay(
             .semantics { contentDescription = "Çağrıyı durdurma onay sayfası" },
         verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.itemGap)
     ) {
+            // Faz 10 G1/G2: Bottom sheet üst tutamaç çubuğu (grabber 36x5dp)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = CanBagiTokens.Spacing.tinyGap),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(CanBagiTokens.Sizes.grabberWidth)
+                        .height(CanBagiTokens.Sizes.grabberHeight)
+                        .clip(CanBagiTokens.Shapes.grabber)
+                        .background(colors.outline)
+                        .testTag("sheet_grabber")
+                )
+            }
             when (step) {
                 StopSheetStep.WHY_STOP -> {
                     Text(
@@ -1340,24 +1371,26 @@ fun SessionReportSection(
 }
 
 /**
- * Faz 9.4 G3 — Ana uygulama kabuğu 2 sekmeli alt gezinme çubuğu ("Yardım İste" / "Yakınımdakiler").
+ * Faz 10 G1/G3 — Ana uygulama kabuğu 2 sekmeli alt gezinme çubuğu ("Yardım İste" / "Çevremde").
+ * Seçili mavi (colors.info), zemin kart rengi %94 opak (BLUR YOK), yeni çağrıda kırmızı rozet (1–9 / "9+").
  * Aktif çağrı sırasında gizlenir; çağrı bitince geri gelir.
  */
 @Composable
 fun CanBagiBottomNavBar(
     selectedTab: Int,
-    onSelectTab: (Int) -> Unit
+    onSelectTab: (Int) -> Unit,
+    nearbyBadgeCount: Int = 0
 ) {
     val colors = LocalCanBagiColors.current
     Surface(
-        color = colors.surface,
+        color = colors.surface.copy(alpha = CanBagiTokens.Motion.bottomBarSurfaceAlpha),
         shadowElevation = CanBagiTokens.Spacing.elevationNone,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("canbagi_bottom_nav_bar")
     ) {
         Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding()) {
-            HorizontalDivider(color = colors.outline)
+            HorizontalDivider(thickness = CanBagiTokens.Spacing.borderWidth, color = colors.outline)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1369,6 +1402,7 @@ fun CanBagiBottomNavBar(
                     label = stringResource(R.string.nav_ask_help),
                     icon = CanBagiIcons.Call,
                     selected = selectedTab == 0,
+                    badgeText = null,
                     onClick = { onSelectTab(0) },
                     modifier = Modifier.weight(1f)
                 )
@@ -1376,6 +1410,7 @@ fun CanBagiBottomNavBar(
                     label = stringResource(R.string.nav_nearby),
                     icon = CanBagiIcons.LocationOn,
                     selected = selectedTab == 1,
+                    badgeText = com.canbagi.app.domain.NearbyBadgeTracker.formatBadge(nearbyBadgeCount),
                     onClick = { onSelectTab(1) },
                     modifier = Modifier.weight(1f)
                 )
@@ -1389,11 +1424,12 @@ private fun CanBagiBottomNavTab(
     label: String,
     icon: ImageVector,
     selected: Boolean,
+    badgeText: String?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalCanBagiColors.current
-    val tint = if (selected) colors.primaryAction else colors.textSecondary
+    val tint = if (selected) colors.info else colors.textSecondary
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -1402,7 +1438,29 @@ private fun CanBagiBottomNavTab(
             .clickable(onClick = onClick)
             .semantics { contentDescription = "$label sekmesi" }
     ) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.tinyGap)
+        ) {
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard))
+            if (badgeText != null) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .heightIn(min = CanBagiTokens.Sizes.badgeMinSize)
+                        .clip(CanBagiTokens.Shapes.pill)
+                        .background(colors.primaryAction)
+                        .padding(horizontal = CanBagiTokens.Spacing.compactGap)
+                        .testTag("nearby_tab_badge")
+                ) {
+                    Text(
+                        text = badgeText,
+                        style = CanBagiTokens.Type.note,
+                        color = colors.onPrimaryAction
+                    )
+                }
+            }
+        }
         Text(
             text = label,
             style = if (selected) CanBagiTokens.Type.secondaryBold else CanBagiTokens.Type.secondary,

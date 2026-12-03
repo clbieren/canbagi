@@ -207,10 +207,10 @@ class PinnedActionBarLayoutTest {
             }
         }
 
-        // Hazır ekranda alt gezinme çubuğu görünür
+        // Hazır ekranda alt gezinme çubuğu görünür ("Yardım İste" / "Çevremde")
         composeRule.onNodeWithTag("canbagi_bottom_nav_bar").assertIsDisplayed()
         composeRule.onNodeWithText("Yardım İste").assertIsDisplayed()
-        composeRule.onNodeWithText("Yakınımdakiler").assertIsDisplayed()
+        composeRule.onNodeWithText("Çevremde").assertIsDisplayed()
 
         // Aktif çağrıda gizlenir
         sosActive = true
@@ -221,5 +221,32 @@ class PinnedActionBarLayoutTest {
         sosActive = false
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("canbagi_bottom_nav_bar").assertIsDisplayed()
+    }
+
+    @Test
+    fun g4_followScreen360x640Font200_pinnedCall112AndBackButtonsVisibleWithoutScrolling() {
+        composeRule.setContent {
+            val base = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale = 2.0f)) {
+                CanBagiTheme(darkTheme = false) {
+                    FollowSignalScreen(
+                        uiState = com.canbagi.app.domain.FollowSignalUiState(
+                            targetKisaIdShort = "a1b2c3",
+                            indicator = com.canbagi.app.domain.FollowIndicatorState.WARMING,
+                            signalLevel = com.canbagi.app.domain.SignalStrengthLevel.STRONG,
+                            secondsSinceLastSeen = 3L
+                        ),
+                        onCall112 = {},
+                        onBack = {}
+                    )
+                }
+            }
+        }
+        val rootBounds = composeRule.onRoot().getBoundsInRoot()
+        composeRule.onNodeWithTag("follow_pinned_bottom_bar").assertIsDisplayed()
+        val callBounds = composeRule.onNodeWithTag("btn_call_112").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val backBounds = composeRule.onNodeWithTag("btn_follow_back").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue("Ara ekranı 112 düğmesi 360x640/%200 sınırları içinde olmalı", callBounds.bottom <= rootBounds.bottom + 1.dp)
+        assertTrue("Ara ekranı Geri düğmesi 360x640/%200 sınırları içinde olmalı", backBounds.bottom <= rootBounds.bottom + 1.dp)
     }
 }

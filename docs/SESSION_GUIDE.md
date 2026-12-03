@@ -112,3 +112,10 @@ Beklenen (doğrulanmadı): rozet **"Sunucuya İletildi"**, olay panelde görün�
   - Uygulama pil ayarı: **Kısıtlanmamış**.
 - **Huawei / Honor (EMUI / MagicOS):**
   - Pil → Uygulama başlatma → CanBağı için **"Otomatik yönet"i KAPATIN**, **"Elle yönet"** altında Otomatik başlatma, İkincil başlatma ve Arka planda çalışmayı açın.
+
+---
+
+## Faz 10 — "Çevremde" ve "Ara" Saha Senaryoları (`CİHAZ TESTİ BEKLİYOR`)
+- **S13 — Çevremde Listesi:** A telefonunda SOS başlatın. B telefonunda (internetsiz, Bluetooth açık) **"Çevremde"** sekmesini açın. Çağrının listede kaç saniyede göründüğünü, 3 çubuk sinyal etiketini, yeni çağrı rozetinin sekme açılınca sıfırlandığını ve altta *"Yapı tehlikeli olabilir. Önce 112'yi arayın ve yerinizi bildirin."* kartını doğrulayın.
+- **S14 — Isınıyor / Soğuyor (Ara Ekranı):** B telefonunda listedeki satıra dokunup **"Çağrıyı takip et"** ekranını açın. Önce açık alanda, sonra bir duvar arkasından A'ya doğru yürüyüp uzaklaşın. Göstergenin *Isınıyor / Soğuyor / Aynı* eğilimini, titreşim sıklığını (Soğuyor'da titreşim olmadığını) ve A'yı kapatınca **8 sn** sonra *"Sinyal yok"* durumuna geçtiğini doğrulayın.
+- **S15 — İki Çağrı Sıralaması:** İki A telefonu (biri yakın, biri daha uzak) aynı anda SOS yayınlarken B'deki **"Çevremde"** listesinde daha güçlü sinyale sahip çağrının üstte sıralandığını doğrulayın. *(Seans Raporu'nda `FOLLOW_SESSION` satırı hedef `kisa_id` (6 hex), Isınıyor/Soğuyor geçiş sayısı, zaman aşımı sayısı ve ortalama örnek aralığını içerir.)*

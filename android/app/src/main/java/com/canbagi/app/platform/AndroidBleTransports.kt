@@ -248,6 +248,21 @@ class AndroidBleScanner(
         }
     }
 
+    /**
+     * Faz 10 G4: Hedef çağrının kısa_id'sine filtreli, yüksek görev döngülü ön plan taraması (Ara ekranı).
+     * Donanım maske filtresi desteklenmezse yazılım katmanında kısa_id süzülerek geri düşer.
+     */
+    @SuppressLint("MissingPermission")
+    fun startTargetedScan(targetKisaIdHex: String, onFrame: (ScannedBleFrame) -> Unit): Boolean {
+        val normTarget = targetKisaIdHex.trim().lowercase()
+        return startScanning(dutyCyclePercent = 80) { frame ->
+            val rawHex = frame.manufacturerData.joinToString("") { "%02x".format(it) }
+            if (normTarget.isBlank() || rawHex.contains(normTarget)) {
+                onFrame(frame)
+            }
+        }
+    }
+
     override fun isScanning(): Boolean = scanning
 
     private fun sha256ShortHex(raw: String): String {

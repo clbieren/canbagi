@@ -89,7 +89,7 @@ fun OnboardingWizardScreen(
 
         when (step) {
             1 -> {
-                Text(stringResource(R.string.wiz4_step1_title), style = CanBagiTokens.Type.statusTitle, color = colors.textPrimary)
+                Text(stringResource(R.string.wiz4_step1_title), style = CanBagiTokens.Type.largeTitle, color = colors.textPrimary)
                 WizardItemRow(CanBagiIcons.Info, colors.info, stringResource(R.string.wiz4_step1_item1))
                 WizardItemRow(CanBagiIcons.Warning, colors.warning, stringResource(R.string.wiz4_step1_item2))
                 WizardItemRow(CanBagiIcons.Warning, colors.warning, stringResource(R.string.wiz4_step1_item3))

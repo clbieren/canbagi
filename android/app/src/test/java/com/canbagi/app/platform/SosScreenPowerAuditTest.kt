@@ -53,7 +53,16 @@ class SosScreenPowerAuditTest {
                     .replace(Regex("//.*"), "")
                 for (tok in forbidden) {
                     if (codeOnly.contains(tok)) {
-                        violations.add("${f.path}: '$tok'")
+                        // Faz 10 G4: FLAG_KEEP_SCREEN_ON yalnızca MainActivity içinde Ara (FollowSignalScreen)
+                        // ekranına özel olup çıkışta clearFlags ile temizlenir; diğer hiçbir dosyada olamaz.
+                        val isAllowedFollowScreenOnly =
+                            tok == "FLAG_KEEP_SCREEN_ON" &&
+                                f.name == "MainActivity.kt" &&
+                                codeOnly.contains("onKeepScreenOnChanged") &&
+                                codeOnly.contains("clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)")
+                        if (!isAllowedFollowScreenOnly) {
+                            violations.add("${f.path}: '$tok'")
+                        }
                     }
                 }
             }

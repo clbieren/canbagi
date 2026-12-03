@@ -1,5 +1,6 @@
 package com.canbagi.app
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.location.LocationManager
@@ -10,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -42,7 +44,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
@@ -50,6 +54,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.canbagi.app.domain.BleErrorTracker
 import com.canbagi.app.domain.BleHardwareProfile
 import com.canbagi.app.domain.BluetoothStateRecoveryManager
+import com.canbagi.app.domain.FollowSignalController
+import com.canbagi.app.domain.NearbyBadgeTracker
+import com.canbagi.app.domain.NearbyCallItem
 import com.canbagi.app.domain.PriorityBannerKind
 import com.canbagi.app.domain.SessionEventType
 import com.canbagi.app.domain.SessionRecorder
@@ -88,10 +95,11 @@ import com.canbagi.app.spike.BleCapabilityProbe
 import com.canbagi.app.spike.BlePermissions
 import com.canbagi.app.spike.SpikeConfig
 import com.canbagi.app.ui.CanBagiBottomNavBar
+import com.canbagi.app.ui.FollowSignalScreen
+import com.canbagi.app.ui.NearbyAroundMeScreen
 import com.canbagi.app.ui.OnboardingWizardScreen
 import com.canbagi.app.ui.SessionReportSection
 import com.canbagi.app.ui.VictimSosSection
-import com.canbagi.app.ui.VolunteerNearbySection
 import com.canbagi.app.ui.theme.CanBagiTheme
 import com.canbagi.app.ui.theme.CanBagiTokens
 import com.canbagi.app.ui.theme.LocalCanBagiColors
@@ -118,7 +126,12 @@ private fun CanBagiAppRoot() {
     val appCtx = context.applicationContext
     val scope = rememberCoroutineScope()
 
-    var selectedTab by remember { mutableStateOf(0) } // 0=Yardım İste, 1=Yakınımdakiler
+    val haptic = LocalHapticFeedback.current
+    var selectedTab by remember { mutableStateOf(0) } // 0=Yardım İste, 1=Çevremde
+    var selectedFollowCall by remember { mutableStateOf<NearbyCallItem?>(null) }
+    val nearbyBadgeTracker = remember { NearbyBadgeTracker() }
+    var nearbyBadgeCount by remember { mutableStateOf(0) }
+    var latestRssiByKisaId by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     var showDevPanel by remember { mutableStateOf(false) }
     var missingPermissions by remember { mutableStateOf(BlePermissions.missingPermissions(context)) }
     var capabilities by remember { mutableStateOf(BleCapabilityProbe.probe(context)) }
@@ -463,14 +476,91 @@ private fun CanBagiAppRoot() {
                 protectionServiceRunning = protectionState.isActive || !ProtectionDesiredStore.isDesired(context)
             )
 
+            // Faz 10 G3: Çevremde sekmesindeyken ön plan taramasını yüksek görev döngüsüyle aç, çıkınca normale döndür
+            LaunchedEffect(selectedTab, selectedFollowCall, consentRecord.accepted) {
+                if (selectedTab == 1 && selectedFollowCall == null && consentRecord.accepted) {
+                    nearbyBadgeTracker.onNearbyTabOpened(nearbyRecords.map { it.key }.toSet())
+                    nearbyBadgeCount = nearbyBadgeTracker.unreadCount
+                    bleScanner.startScanning(dutyCyclePercent = 50) { frame ->
+                        sessionRecorder.record(SystemClock.elapsedRealtime(), SessionEventType.BEACON_CAPTURED, "rssi" to frame.rssiDbm)
+                        volunteerPipeline.onBleFrame(frame)
+                        val recKey = localStore.allRecords().lastOrNull()?.kisaIdHex
+                        if (recKey != null) {
+                            latestRssiByKisaId = latestRssiByKisaId + (recKey to frame.rssiDbm)
+                        }
+                    }
+                } else if (selectedFollowCall == null && !volunteerScanActive) {
+                    bleScanner.stopScanning()
+                }
+            }
+
+            // Yeni çağrılarda rozet güncelle (Çevremde kapalıysa)
+            LaunchedEffect(nearbyRecords, selectedTab) {
+                nearbyBadgeTracker.onCallsUpdated(nearbyRecords.map { it.key }.toSet(), isNearbyTabOpen = (selectedTab == 1))
+                nearbyBadgeCount = nearbyBadgeTracker.unreadCount
+            }
+
+            val followTarget = selectedFollowCall
+            if (followTarget != null) {
+                val followCtrl = remember(followTarget.recordKey) {
+                    FollowSignalController(targetKisaIdHex = followTarget.kisaIdHex, clock = SystemClockImpl())
+                }
+                var followUi by remember(followTarget.recordKey) { mutableStateOf(followCtrl.uiState) }
+
+                LaunchedEffect(followTarget.recordKey) {
+                    bleScanner.startTargetedScan(followTarget.kisaIdHex) { frame ->
+                        val (nextUi, doHaptic) = followCtrl.onSignalSample(frame.rssiDbm, reduceMotion = reduceMotion)
+                        followUi = nextUi
+                        if (doHaptic) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
+                    while (true) {
+                        delay(1_000L)
+                        followUi = followCtrl.tick()
+                    }
+                }
+                DisposableEffect(followTarget.recordKey) {
+                    onDispose {
+                        bleScanner.stopScanning()
+                        val st = followCtrl.uiState
+                        sessionRecorder.record(
+                            SystemClock.elapsedRealtime(),
+                            SessionEventType.FOLLOW_SESSION,
+                            "kisa_id" to st.targetKisaIdShort,
+                            "warming" to st.warmingTransitions,
+                            "cooling" to st.coolingTransitions,
+                            "timeouts" to st.timeoutCount,
+                            "avg_interval_ms" to (st.avgSampleIntervalMs ?: -1L)
+                        )
+                    }
+                }
+
+                FollowSignalScreen(
+                    uiState = followUi,
+                    onCall112 = { victimUiState = victimController.open112Dialer() },
+                    onBack = { selectedFollowCall = null },
+                    onKeepScreenOnChanged = { keepOn ->
+                        val win = (context as? Activity)?.window
+                        if (keepOn) win?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        else win?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    }
+                )
+            } else {
             Scaffold(
                 containerColor = colors.background,
                 bottomBar = {
-                    // Faz 9.4 G3: Aktif çağrı sırasında alt gezinme çubuğu gizlenir (tam odak); çağrı bitince geri gelir
+                    // Faz 9.4 G3 + Faz 10 G1: Aktif çağrı sırasında alt gezinme çubuğu gizlenir
                     if (!isSosActive) {
                         CanBagiBottomNavBar(
                             selectedTab = selectedTab,
-                            onSelectTab = { selectedTab = it; showDevPanel = false }
+                            nearbyBadgeCount = nearbyBadgeCount,
+                            onSelectTab = { tab ->
+                                selectedTab = tab
+                                showDevPanel = false
+                                if (tab == 1) {
+                                    nearbyBadgeTracker.onNearbyTabOpened(nearbyRecords.map { it.key }.toSet())
+                                    nearbyBadgeCount = nearbyBadgeTracker.unreadCount
+                                }
+                            }
                         )
                     }
                 }
@@ -650,20 +740,37 @@ private fun CanBagiAppRoot() {
                             }
                         )
                     } else {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .verticalScroll(rememberScrollState())
-                        ) {
-                            VolunteerNearbySection(
-                                records = nearbyRecords,
-                                isInternetAvailable = isInternetAvailable,
-                                pendingCount = outboxPendingCount,
-                                nowMonotonicMs = nowMonotonicMs
+                        val callItems = nearbyRecords.map { rec ->
+                            NearbyCallItem(
+                                recordKey = rec.key,
+                                kisaIdHex = rec.kisaIdHex,
+                                ageMinutes = rec.ageMinutes,
+                                sightingCount = rec.sightingCount,
+                                rssiDbm = latestRssiByKisaId[rec.kisaIdHex],
+                                uploadedToServer = rec.uploadedToServer
                             )
                         }
+                        NearbyAroundMeScreen(
+                            items = callItems,
+                            isInternetAvailable = isInternetAvailable,
+                            pendingCount = outboxPendingCount,
+                            consentAccepted = consentRecord.accepted,
+                            bluetoothEnabled = deviceHealth.bluetoothEnabled && capabilities.bluetoothEnabled,
+                            hasRequiredPermissions = missingPermissions.isEmpty(),
+                            onSelectCall = { item -> selectedFollowCall = item },
+                            onOpenBluetooth = { runCatching { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) } },
+                            onOpenSettings = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+                                    )
+                                }
+                            },
+                            onRequestConsent = { showWizard = true }
+                        )
                     }
                 }
+            }
             }
         }
     }
