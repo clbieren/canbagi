@@ -14,10 +14,10 @@
 | `:core` | 9 | **29** | 0 | 0 |
 | `:server` | 7 | **38** | 1 | 0 |
 | `:sim` | 2 | **10** | 0 | 0 |
-| `:app` | 44 | **183** | 0 | 0 |
-| **JVM/Robolectric Toplam** | 70 | **297** | 1 | 0 |
+| `:app` | 54 | **201** | 0 | 0 |
+| **JVM/Robolectric Toplam** | 80 | **315** | 1 | 0 |
 | `/panel` (Vitest) | 1 (`panel.test.tsx`) | **8** | 0 | 0 |
-| **GENEL TOPLAM** | — | **305** | 1 | 0 |
+| **GENEL TOPLAM** | — | **323** | 1 | 0 |
 
 ## Modül: `:protocol` (37 test)
 | Test Sınıfı | Test | Başarısız | Atlanan |
@@ -61,28 +61,38 @@
 | `SimulatorTest` | 2 | 0 | 0 |
 | `SimV2Test` | 8 | 0 | 0 |
 
-## Modül: `:app` (183 test)
+## Modül: `:app` (201 test)
 | Test Sınıfı | Test | Başarısız | Atlanan |
 |---|---:|---:|---:|
 | `AdvertiseFailureCodesTest` | 1 | 0 | 0 |
 | `AdvertiseModePolicyTest` | 3 | 0 | 0 |
 | `BatteryAndPowerIntegrationTest` | 2 | 0 | 0 |
+| `BatteryManifestAndUploadReportTest` | 2 | 0 | 0 |
 | `BluetoothStateRecoveryTest` | 4 | 0 | 0 |
+| `CallDeduplicationAndFollowRenewalTest` | 3 | 0 | 0 |
 | `DeepSleepClockResilienceTest` | 2 | 0 | 0 |
 | `DeviceHealthAndOtaTest` | 5 | 0 | 0 |
 | `ErrorPathsAndMessagesTest` | 3 | 0 | 0 |
+| `FollowSignalBandAndDetailsTest` | 2 | 0 | 0 |
 | `FollowSignalResilienceTest` | 5 | 0 | 0 |
 | `ForegroundScanCoordinatorTest` | 4 | 0 | 0 |
+| `GattDisciplineTest` | 2 | 0 | 0 |
 | `KeystoreAndStoreFallbacksTest` | 2 | 0 | 0 |
 | `MiniBeaconAndGattPolicyTest` | 2 | 0 | 0 |
 | `NearbyCallsRepositoryTest` | 2 | 0 | 0 |
 | `NetworkStateTrackerTest` | 2 | 0 | 0 |
 | `Phase2DomainControllerTest` | 3 | 0 | 0 |
+| `PowerRuntimeControllerTest` | 2 | 0 | 0 |
+| `RawRadioMetricsTest` | 2 | 0 | 0 |
 | `RealPathScenariosTest` | 6 | 0 | 0 |
 | `ScanAndGattResilienceTest` | 5 | 0 | 0 |
+| `ScanExperimentRunnerTest` | 1 | 0 | 0 |
+| `ScanOrchestratorTest` | 2 | 0 | 0 |
+| `ScanProfileHysteresisTest` | 1 | 0 | 0 |
 | `ServerAndBatteryPolicyTest` | 4 | 0 | 0 |
 | `SessionRecorderTest` | 5 | 0 | 0 |
 | `SosLocationAuditTest` | 4 | 0 | 0 |
+| `SosMessageReuseTest` | 1 | 0 | 0 |
 | `StaleLocationRadiusTest` | 5 | 0 | 0 |
 | `UploadTriggerTest` | 4 | 0 | 0 |
 | `AndroidLocationSourceTest` | 7 | 0 | 0 |

@@ -227,6 +227,7 @@ class VictimSosComposeUiTest {
         assertNotNull("Güvendeyim butonu imzalı tombstone üretmeli", safeBytes)
         val safePacket = FullPacketCodec.decode(safeBytes!!, deviceKey, JvmEcdsaP256Verifier, pubKey)
         assertTrue("Güvendeyim tombstone notu TOMBSTONE:SAFE içermeli", safePacket.note.contains("TOMBSTONE:SAFE"))
-        assertEquals(1, safePacket.seq)
+        // Faz 12 G8: İptal sonrası 30 dk içinde yeniden SOS başlatılınca aynı message_id ile seq artar (0 -> iptal 1 -> restart 2 -> güvendeyim 3)
+        assertEquals(3, safePacket.seq)
     }
 }
