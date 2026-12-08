@@ -29,7 +29,8 @@ enum class GattHintReason {
 data class MiniBeaconMetadata(
     val peopleCount: Int? = null,
     val batteryPercent: Int? = null,
-    val accuracyMeters: Int? = null
+    val accuracyMeters: Int? = null,
+    val senderDeviceIdHex: String? = null
 )
 
 /**
@@ -52,7 +53,8 @@ object MiniBeaconMetadataExtractor {
             return MiniBeaconMetadata(
                 peopleCount = full.peopleCount,
                 batteryPercent = full.batteryPercent,
-                accuracyMeters = full.accuracyMeters
+                accuracyMeters = full.accuracyMeters,
+                senderDeviceIdHex = full.deviceId.joinToString("") { "%02x".format(it) }
             )
         }
         return MiniBeaconMetadata()

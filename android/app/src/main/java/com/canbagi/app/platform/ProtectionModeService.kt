@@ -51,23 +51,28 @@ class ProtectionModeService : Service() {
     private val uptimeTracker = FgsUptimeTracker(HEARTBEAT_INTERVAL_SEC)
     private val uploadExecutor = Executors.newSingleThreadExecutor()
     private var unobserveConnectivity: (() -> Unit)? = null
+    private var unobserveBattery: (() -> Unit)? = null
     private var uploadTrigger: UploadTrigger? = null
 
     private val heartbeatRunnable = object : Runnable {
         override fun run() {
-            val elapsedSec = uptimeTracker.recordHeartbeat(SystemClock.elapsedRealtime())
-            val tier = powerMachine.currentTier
+            val nowMs = SystemClock.elapsedRealtime()
+            val elapsedSec = uptimeTracker.recordHeartbeat(nowMs)
+            val snap = AndroidBatterySource(applicationContext).current()
+            val pct = (snap.percent ?: 100).coerceIn(0, 100)
+            val profile = powerMachine.updateBattery(pct, isCharging = snap.isCharging)
+            onServiceTickCallback?.invoke(snap.percent, snap.isCharging, nowMs)
             Log.i(
                 SpikeConfig.LOG_TAG,
-                "PHASE2_PROTECTION_HB count=${uptimeTracker.heartbeatCount} elapsedSec=$elapsedSec tier=${tier.name}"
+                "PHASE2_PROTECTION_HB count=${uptimeTracker.heartbeatCount} elapsedSec=$elapsedSec tier=${profile.tier.name}"
             )
             _state.value = ProtectionModeState(
                 isActive = true,
-                powerTier = tier,
+                powerTier = profile.tier,
                 heartbeatCount = uptimeTracker.heartbeatCount,
-                lastSummary = "Koruma aktif (${tier.name}, nabız #${uptimeTracker.heartbeatCount})"
+                lastSummary = "Koruma aktif (${profile.tier.name}, nabız #${uptimeTracker.heartbeatCount})"
             )
-            handler.postDelayed(this, HEARTBEAT_INTERVAL_SEC * 1000L)
+            handler.postDelayed(this, SERVICE_TICK_INTERVAL_SEC * 1000L)
         }
     }
 
@@ -88,12 +93,21 @@ class ProtectionModeService : Service() {
                 startCount.incrementAndGet()
                 startForegroundSafe()
                 uptimeTracker.start(SystemClock.elapsedRealtime())
+                unobserveBattery?.invoke()
+                val batSrc = AndroidBatterySource(applicationContext)
+                val initialSnap = batSrc.current()
+                val initProfile = powerMachine.updateBattery((initialSnap.percent ?: 100).coerceIn(0, 100), initialSnap.isCharging)
+                unobserveBattery = batSrc.observe { snap ->
+                    val p = powerMachine.updateBattery((snap.percent ?: 100).coerceIn(0, 100), snap.isCharging)
+                    _state.value = _state.value.copy(powerTier = p.tier)
+                    onServiceTickCallback?.invoke(snap.percent, snap.isCharging, SystemClock.elapsedRealtime())
+                }
                 handler.removeCallbacks(heartbeatRunnable)
-                handler.postDelayed(heartbeatRunnable, HEARTBEAT_INTERVAL_SEC * 1000L)
+                handler.postDelayed(heartbeatRunnable, SERVICE_TICK_INTERVAL_SEC * 1000L)
                 setupConnectivityUploadObserver()
                 _state.value = ProtectionModeState(
                     isActive = true,
-                    powerTier = powerMachine.currentTier,
+                    powerTier = initProfile.tier,
                     heartbeatCount = 0,
                     lastSummary = "Koruma modu başlatıldı (TEST)"
                 )
@@ -159,6 +173,8 @@ class ProtectionModeService : Service() {
         destroyCount.incrementAndGet()
         unobserveConnectivity?.invoke()
         unobserveConnectivity = null
+        unobserveBattery?.invoke()
+        unobserveBattery = null
         handler.removeCallbacks(heartbeatRunnable)
         uploadExecutor.shutdownNow()
         _state.value = _state.value.copy(isActive = false, lastSummary = "Koruma modu durduruldu")
@@ -173,6 +189,10 @@ class ProtectionModeService : Service() {
         const val ACTION_UPDATE_BATTERY = "com.canbagi.app.platform.PROTECTION_BATTERY"
         const val EXTRA_BATTERY_PCT = "battery_pct"
         private const val HEARTBEAT_INTERVAL_SEC = 60L
+        private const val SERVICE_TICK_INTERVAL_SEC = 10L
+
+        @Volatile
+        var onServiceTickCallback: ((batteryPct: Int?, isCharging: Boolean, monotonicMs: Long) -> Unit)? = null
 
         val startCount = AtomicInteger(0)
         val destroyCount = AtomicInteger(0)

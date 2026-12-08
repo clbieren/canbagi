@@ -173,18 +173,19 @@ fun NearbyAroundMeScreen(
                             color = colors.textSecondary
                         )
                     } else {
+                        val activeCount = sorted.count { !it.isNotHeard }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.itemGap)
                         ) {
                             Text(
-                                text = sorted.size.toString(),
+                                text = activeCount.toString(),
                                 style = CanBagiTokens.Type.largeTitle,
                                 color = colors.textPrimary,
                                 modifier = Modifier.testTag("nearby_summary_count_number")
                             )
                             Text(
-                                text = stringResource(R.string.nearby_summary_count, sorted.size),
+                                text = stringResource(R.string.nearby_summary_count, activeCount),
                                 style = CanBagiTokens.Type.subtitle,
                                 color = colors.textPrimary
                             )
@@ -421,7 +422,7 @@ private fun NearbyCallRow(
     onClick: () -> Unit
 ) {
     val colors = LocalCanBagiColors.current
-    val rowAlpha = if (item.isStale) CanBagiTokens.Motion.staleRowAlpha else 1f
+    val rowAlpha = if (item.isStale || item.isNotHeard) CanBagiTokens.Motion.staleRowAlpha else 1f
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.itemGap),
@@ -452,7 +453,24 @@ private fun NearbyCallRow(
                     color = colors.textPrimary,
                     modifier = Modifier.weight(1f)
                 )
-                if (item.isStale) {
+                if (item.isNotHeard) {
+                    Surface(
+                        color = colors.surface,
+                        shape = CanBagiTokens.Shapes.pill
+                    ) {
+                        Text(
+                            text = stringResource(R.string.nearby_badge_not_heard),
+                            style = CanBagiTokens.Type.secondaryBold,
+                            color = colors.textSecondary,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(
+                                horizontal = CanBagiTokens.Spacing.compactGap,
+                                vertical = CanBagiTokens.Spacing.tinyGap
+                            )
+                        )
+                    }
+                } else if (item.isStale) {
                     Surface(
                         color = colors.warningContainer,
                         shape = CanBagiTokens.Shapes.pill
@@ -481,6 +499,13 @@ private fun NearbyCallRow(
                 style = CanBagiTokens.Type.secondary,
                 color = colors.textSecondary
             )
+            if (item.isRenewed) {
+                Text(
+                    text = stringResource(R.string.nearby_badge_renewed),
+                    style = CanBagiTokens.Type.secondaryBold,
+                    color = colors.info
+                )
+            }
             Text(
                 text = item.signalLevel.label,
                 style = CanBagiTokens.Type.secondaryBold,
@@ -672,6 +697,23 @@ fun FollowSignalScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.itemGap)
         ) {
+            if (uiState.autoRenewedNotice) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = colors.surface),
+                    shape = CanBagiTokens.Shapes.card,
+                    elevation = CardDefaults.cardElevation(CanBagiTokens.Spacing.elevationNone),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("follow_auto_renewed_banner")
+                ) {
+                    Text(
+                        text = stringResource(R.string.follow_auto_renewed_banner),
+                        style = CanBagiTokens.Type.secondaryBold,
+                        color = colors.success,
+                        modifier = Modifier.padding(CanBagiTokens.Spacing.itemGap)
+                    )
+                }
+            }
             if (uiState.possibleRenewedCallBanner) {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = colors.warningContainer),

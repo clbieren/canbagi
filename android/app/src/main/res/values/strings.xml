@@ -64,6 +64,8 @@
     <string name="nearby_action_grant_consent">İzin Ver</string>
     <string name="nearby_scan_rate_limited">Tarama kısa süre bekletiliyor</string>
     <string name="nearby_badge_stale">Eski</string>
+    <string name="nearby_badge_not_heard">Duyulmuyor</string>
+    <string name="nearby_badge_renewed">Bu çağrı yenilenmiş olabilir</string>
     <string name="nearby_heard_with_people">%1$d kez duyuldu · %2$d kişi</string>
 
     <!-- Ara (Çağrıyı Takip Et) Ekranı (Faz 10 G4) -->
@@ -74,6 +76,7 @@
     <string name="follow_state_measuring">Ölçülüyor</string>
     <string name="follow_state_no_signal">Sinyal yok</string>
     <string name="follow_renewed_call_banner">Bu çağrı yenilenmiş olabilir. Listeye dönün.</string>
+    <string name="follow_auto_renewed_banner">Çağrı yenilendi</string>
     <string name="follow_walk_hint">Yürüyün; sinyal değişince burada görürsünüz.</string>
     <string name="follow_last_heard">Son duyulma: %1$d sn önce</string>
     <string name="follow_last_heard_none">Son duyulma: henüz yok</string>

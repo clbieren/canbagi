@@ -35,7 +35,10 @@ data class NearbyCallItem(
     val batteryPercent: Int? = null,
     val accuracyMeters: Int? = null,
     val rssiDbm: Int? = null,
-    val uploadedToServer: Boolean = false
+    val uploadedToServer: Boolean = false,
+    val senderDeviceIdHex: String? = null,
+    val isNotHeard: Boolean = false,
+    val isRenewed: Boolean = false
 ) {
     val isStale: Boolean get() = ageMinutes >= STALE_THRESHOLD_MINUTES
     val signalLevel: SignalStrengthLevel get() = SignalStrengthLevel.fromRssiDbm(rssiDbm)
@@ -121,7 +124,8 @@ data class FollowSignalUiState(
     val avgSampleIntervalMs: Long? = null,
     val possibleRenewedCallBanner: Boolean = false,
     val effectiveTimeoutSec: Int = 8,
-    val measuringDurationMs: Long = 0L
+    val measuringDurationMs: Long = 0L,
+    val autoRenewedNotice: Boolean = false
 )
 
 /**
@@ -144,10 +148,12 @@ class FollowSignalController(
     val maxSignalTimeoutMs: Long = DEFAULT_MAX_SIGNAL_TIMEOUT_MS,
     val renewedCallSilenceMs: Long = DEFAULT_RENEWED_CALL_SILENCE_MS,
     val maxHapticPulsesPerSecond: Int = MAX_HAPTIC_PULSES_PER_SECOND,
-    initialActiveKisaIds: Set<String> = emptySet()
+    initialActiveKisaIds: Set<String> = emptySet(),
+    val targetSenderDeviceIdHex: String? = null,
+    val onAutoTargetSwitched: (newKisaIdHex: String) -> Unit = {}
 ) {
-    private val normalizedTarget = targetKisaIdHex.trim().lowercase()
-    val targetKisaIdShort: String = normalizedTarget.take(6)
+    private var normalizedTarget = targetKisaIdHex.trim().lowercase()
+    val targetKisaIdShort: String get() = normalizedTarget.take(6)
 
     private val createdMs: Long = clock.monotonicMs()
     private val knownKisaIdsAtStart: MutableSet<String> = initialActiveKisaIds
@@ -168,6 +174,7 @@ class FollowSignalController(
     private var currentIndicator: FollowIndicatorState = FollowIndicatorState.NO_SIGNAL
     private var currentLevel: SignalStrengthLevel = SignalStrengthLevel.WEAK
     private var possibleRenewedCallBanner: Boolean = false
+    private var autoRenewedNotice: Boolean = false
     private var measuringEnteredMs: Long? = null
     private var accumulatedMeasuringMs: Long = 0L
 
@@ -229,6 +236,30 @@ class FollowSignalController(
         val mid = sorted.size / 2
         val median = if (sorted.size % 2 == 1) sorted[mid] else (sorted[mid - 1] + sorted[mid]) / 2L
         return (3L * median).coerceIn(minSignalTimeoutMs, maxSignalTimeoutMs)
+    }
+
+    fun onNearbyCallsSnapshot(calls: List<NearbyCallItem>): FollowSignalUiState {
+        val nowMs = clock.monotonicMs()
+        val devId = targetSenderDeviceIdHex?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        if (devId != null) {
+            val newerSamePhone = calls.firstOrNull { item ->
+                item.senderDeviceIdHex?.trim()?.lowercase() == devId &&
+                    item.kisaIdHex.trim().lowercase().let { it.isNotEmpty() && it != normalizedTarget }
+            }
+            if (newerSamePhone != null) {
+                val nextHex = newerSamePhone.kisaIdHex.trim().lowercase()
+                normalizedTarget = nextHex
+                knownKisaIdsAtStart.add(nextHex)
+                autoRenewedNotice = true
+                possibleRenewedCallBanner = false
+                lastSeenMs = nowMs
+                timedOutCurrently = false
+                onAutoTargetSwitched(nextHex)
+                uiState = buildUiState(nowMs)
+                return uiState
+            }
+        }
+        return onNearbyCallsSnapshot(calls.map { it.kisaIdHex }.toSet())
     }
 
     fun onNearbyCallsSnapshot(activeKisaIds: Set<String>): FollowSignalUiState {
@@ -322,7 +353,8 @@ class FollowSignalController(
             avgSampleIntervalMs = if (intervalCount > 0) totalIntervalMs / intervalCount else null,
             possibleRenewedCallBanner = possibleRenewedCallBanner,
             effectiveTimeoutSec = (effectiveTimeoutMs() / 1_000L).toInt(),
-            measuringDurationMs = accumulatedMeasuringMs + currentMeasuring
+            measuringDurationMs = accumulatedMeasuringMs + currentMeasuring,
+            autoRenewedNotice = autoRenewedNotice
         )
     }
 

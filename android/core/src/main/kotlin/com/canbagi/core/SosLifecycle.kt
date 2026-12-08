@@ -64,13 +64,14 @@ class SosLifecycle(
         batteryPercent: Int?,
         location: GeoPoint?,
         accuracyMeters: Int? = null,
-        note: String = ""
+        note: String = "",
+        initialSeq: Int = 0
     ): SignedSosEmission {
         require(state == SosState.IDLE || state == SosState.CANCELLED || state == SosState.CLOSED) {
             "Aktif SOS varken yeni SOS başlatılamaz (mevcut=$state)"
         }
         activeMessageId = messageId.copyOf()
-        currentSeq = 0
+        currentSeq = initialSeq.coerceIn(0, 255)
         startedMonotonicMs = monotonicMsProvider()
         state = SosState.ACTIVE
         return emitPacket(

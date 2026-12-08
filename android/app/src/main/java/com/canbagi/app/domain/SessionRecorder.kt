@@ -79,10 +79,19 @@ data class SessionSummary(
     val gattMinDurationMs: Long? = null,
     val gattMedDurationMs: Long? = null,
     val gattMaxDurationMs: Long? = null,
-    val gattFailureReasons: Map<String, Int> = emptyMap()
+    val gattFailureReasons: Map<String, Int> = emptyMap(),
+    // Faz 12 G6 guc kademesi sure dagilimi (ms)
+    val powerTierDurationsMs: Map<String, Long> = emptyMap()
 ) {
     fun formatText(): String {
-        val tiers = if (powerTierCounts.isEmpty()) "yok" else powerTierCounts.entries.joinToString(", ") { "${it.key}=${it.value}" }
+        val tiers = when {
+            powerTierDurationsMs.isNotEmpty() -> powerTierDurationsMs.entries.joinToString(", ") { (k, ms) ->
+                val cnt = powerTierCounts[k] ?: 1
+                "$k=$cnt (${ms}ms)"
+            }
+            powerTierCounts.isEmpty() -> "yok"
+            else -> powerTierCounts.entries.joinToString(", ") { "${it.key}=${it.value}" }
+        }
         val advModes = if (advModesObserved.isEmpty()) "yok" else advModesObserved.joinToString(" -> ")
         val scanModes = if (scanModesObserved.isEmpty()) "yok" else scanModesObserved.joinToString(" -> ")
         val gattHints = if (gattHintCounts.isEmpty()) "yok" else gattHintCounts.entries.joinToString(", ") { "${it.key}=${it.value}" }
@@ -182,7 +191,8 @@ class SessionRecorder(
     }
 
     fun computeSummary(
-        externalIntervalStats: List<KisaIdIntervalStats> = emptyList()
+        externalIntervalStats: List<KisaIdIntervalStats> = emptyList(),
+        externalTierDurationsMs: Map<com.canbagi.core.PowerTier, Long> = emptyMap()
     ): SessionSummary {
         val lines = readRawLines()
         var advStartMs: Long? = null
@@ -352,7 +362,8 @@ class SessionRecorder(
             gattMinDurationMs = gattMinDur,
             gattMedDurationMs = gattMedDur,
             gattMaxDurationMs = gattMaxDur,
-            gattFailureReasons = gattFailureReasons
+            gattFailureReasons = gattFailureReasons,
+            powerTierDurationsMs = externalTierDurationsMs.entries.associate { it.key.name to it.value }
         )
     }
 
@@ -365,9 +376,10 @@ class SessionRecorder(
         diagnosticsBlock: String = "",
         externalIntervalStats: List<KisaIdIntervalStats> = emptyList(),
         rawRadioLines: List<String> = emptyList(),
-        experimentTableText: String = ""
+        experimentTableText: String = "",
+        externalTierDurationsMs: Map<com.canbagi.core.PowerTier, Long> = emptyMap()
     ): File {
-        val summary = computeSummary(externalIntervalStats)
+        val summary = computeSummary(externalIntervalStats, externalTierDurationsMs)
         val lines = readRawLines()
         targetFile.parentFile?.mkdirs()
         val content = buildString {

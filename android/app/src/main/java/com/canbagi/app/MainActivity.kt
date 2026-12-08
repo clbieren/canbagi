@@ -53,16 +53,20 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.canbagi.app.domain.BatteryLogThrottle
 import com.canbagi.app.domain.BleErrorTracker
 import com.canbagi.app.domain.BleHardwareProfile
 import com.canbagi.app.domain.BluetoothStateRecoveryManager
 import com.canbagi.app.domain.ExperimentRunState
+import com.canbagi.app.domain.FollowIndicatorState
 import com.canbagi.app.domain.FollowSignalController
+import com.canbagi.app.domain.FollowSignalUiState
 import com.canbagi.app.domain.ForegroundScanCoordinator
 import com.canbagi.app.domain.NearbyCallItem
 import com.canbagi.app.domain.NearbyCallsRepository
-import com.canbagi.app.domain.PriorityBannerKind
 import com.canbagi.app.domain.PermissionSnapshotBuilder
+import com.canbagi.app.domain.PowerRuntimeController
+import com.canbagi.app.domain.PriorityBannerKind
 import com.canbagi.app.domain.RawRadioMetricsTracker
 import com.canbagi.app.domain.ScanBlockReason
 import com.canbagi.app.domain.ScanExperimentRunner
@@ -157,6 +161,21 @@ private fun CanBagiAppRoot() {
     var showWizard by remember { mutableStateOf(!consentRecord.onboardingCompleted) }
 
     val batterySource = remember { AndroidBatterySource(appCtx) }
+    val batteryLogThrottle = remember { BatteryLogThrottle(minIntervalMs = 30_000L) }
+    val sessionRecorder = remember {
+        SessionRecorder(
+            logFile = File(appCtx.cacheDir, "session_reports/session_events.jsonl"),
+            enabled = BuildConfig.DEBUG
+        ).also {
+            val nowMs = SystemClock.elapsedRealtime()
+            it.record(nowMs, SessionEventType.APP_PROCESS_START)
+            val snap = batterySource.current()
+            if (batteryLogThrottle.shouldLog(snap.percent, snap.isCharging, nowMs)) {
+                it.record(nowMs, SessionEventType.BATTERY_PCT, "pct" to snap.percent, "charging" to snap.isCharging)
+            }
+        }
+    }
+    val powerRuntimeController = remember { PowerRuntimeController(SystemClockImpl(), sessionRecorder) }
     val sosUiStateStore = remember { SharedPrefsSosUiStateStore(appCtx) }
     val victimController = remember {
         VictimSosController(
@@ -174,7 +193,8 @@ private fun CanBagiAppRoot() {
                 maxAdvDataLen = capabilities.leMaximumAdvertisingDataLength ?: 31
             ),
             isTestBuild = AppCryptoProvider.isTestBuild,
-            consentProvider = { consentStore.load().accepted }
+            consentProvider = { consentStore.load().accepted },
+            sessionRecorder = sessionRecorder
         ).also { ctrl ->
             val snap = batterySource.current()
             ctrl.updateBattery(snap.percent, snap.isCharging)
@@ -194,31 +214,34 @@ private fun CanBagiAppRoot() {
     }
     LaunchedEffect(victimUiState) { sosUiStateStore.save(victimUiState) }
 
-    val sessionRecorder = remember {
-        SessionRecorder(
-            logFile = File(appCtx.cacheDir, "session_reports/session_events.jsonl"),
-            enabled = BuildConfig.DEBUG
-        ).also {
-            it.record(SystemClock.elapsedRealtime(), SessionEventType.APP_PROCESS_START)
-            val snap = batterySource.current()
-            if (snap.percent != null) {
-                it.record(SystemClock.elapsedRealtime(), SessionEventType.BATTERY_PCT, "pct" to snap.percent, "charging" to snap.isCharging)
-            }
-        }
-    }
     var sessionSummary by remember { mutableStateOf(sessionRecorder.computeSummary()) }
 
     DisposableEffect(Unit) {
         val unobserveBat = batterySource.observe { snap ->
             victimUiState = victimController.updateBattery(snap.percent, snap.isCharging)
-            sessionRecorder.record(
-                SystemClock.elapsedRealtime(),
-                SessionEventType.BATTERY_PCT,
-                "pct" to snap.percent,
-                "charging" to snap.isCharging
-            )
+            val nowMs = SystemClock.elapsedRealtime()
+            val sosOn = victimUiState.sosState == SosState.ACTIVE || victimUiState.sosState == SosState.PENDING_SEND
+            powerRuntimeController.evaluateStep(snap.percent, snap.isCharging, sosOn, nowMs)
+            if (batteryLogThrottle.shouldLog(snap.percent, snap.isCharging, nowMs)) {
+                sessionRecorder.record(
+                    nowMs,
+                    SessionEventType.BATTERY_PCT,
+                    "pct" to snap.percent,
+                    "charging" to snap.isCharging
+                )
+            }
         }
-        onDispose { unobserveBat() }
+        ProtectionModeService.onServiceTickCallback = { pct, charging, tickMs ->
+            val sosOn = victimUiState.sosState == SosState.ACTIVE || victimUiState.sosState == SosState.PENDING_SEND
+            if (sosOn) {
+                powerRuntimeController.evaluateStep(pct, charging, sosActive = true, nowMs = tickMs)
+                victimController.evaluateAdvertiseModeTransition(tickMs)
+            }
+        }
+        onDispose {
+            ProtectionModeService.onServiceTickCallback = null
+            unobserveBat()
+        }
     }
 
     var nowMonotonicMs by remember { mutableStateOf(SystemClock.elapsedRealtime()) }
@@ -228,6 +251,7 @@ private fun CanBagiAppRoot() {
     LaunchedEffect(isSosActive) {
         while (isSosActive) {
             nowMonotonicMs = SystemClock.elapsedRealtime()
+            powerRuntimeController.evaluateStep(victimUiState.batteryPercent, victimUiState.isCharging, sosActive = true, nowMs = nowMonotonicMs)
             val advChanged = victimController.evaluateAdvertiseModeTransition(nowMonotonicMs)
             if (advChanged != null) {
                 sessionRecorder.record(
@@ -296,7 +320,8 @@ private fun CanBagiAppRoot() {
                 if (Looper.myLooper() == Looper.getMainLooper()) block() else mainHandler.post(block)
             },
             rssiProvider = { kisaHex -> scanCoordinatorRef.latestRssiSnapshot()[kisaHex] },
-            rawMetricsTracker = rawMetricsTracker
+            rawMetricsTracker = rawMetricsTracker,
+            clock = SystemClockImpl()
         )
     }
     val nearbyCalls by nearbyRepo.calls.collectAsState()
@@ -695,25 +720,12 @@ private fun CanBagiAppRoot() {
                 val initialIds = remember(followTarget.recordKey) {
                     nearbyCalls.map { it.kisaIdHex }.toSet()
                 }
-                val followCtrl = remember(followTarget.recordKey) {
-                    FollowSignalController(
-                        targetKisaIdHex = followTarget.kisaIdHex,
-                        clock = SystemClockImpl(),
-                        targetSummaryLabel = followTarget.followSummaryLabel(),
-                        initialActiveKisaIds = initialIds
-                    )
-                }
-                var followUi by remember(followTarget.recordKey) { mutableStateOf(followCtrl.uiState) }
-                var lastLoggedIndicator by remember(followTarget.recordKey) { mutableStateOf(followCtrl.uiState.indicator) }
-
-                LaunchedEffect(nearbyCalls, followTarget.recordKey) {
-                    followUi = followCtrl.onNearbyCallsSnapshot(nearbyCalls.map { it.kisaIdHex }.toSet())
-                }
-
-                LaunchedEffect(followTarget.recordKey) {
-                    // Faz 11 G1(b)+G3(d): Taramayı yeniden başlatmadan abone ol (geri çağrı ana thread'dedir)
-                    scanCoordinator.subscribeFollow(followTarget.kisaIdHex) { rssiDbm ->
-                        val (nextUi, doHaptic) = followCtrl.onSignalSample(rssiDbm, reduceMotion = reduceMotion)
+                var followUi by remember(followTarget.recordKey) { mutableStateOf(FollowSignalUiState(followTarget.kisaIdHex.take(6))) }
+                var lastLoggedIndicator by remember(followTarget.recordKey) { mutableStateOf(FollowIndicatorState.NO_SIGNAL) }
+                lateinit var followCtrlRef: FollowSignalController
+                val followSampleHandler: (Int) -> Unit = remember(followTarget.recordKey) {
+                    { rssiDbm ->
+                        val (nextUi, doHaptic) = followCtrlRef.onSignalSample(rssiDbm, reduceMotion = reduceMotion)
                         if (nextUi.indicator != lastLoggedIndicator) {
                             sessionRecorder.record(
                                 SystemClock.elapsedRealtime(),
@@ -727,6 +739,31 @@ private fun CanBagiAppRoot() {
                         followUi = nextUi
                         if (doHaptic) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     }
+                }
+                val followCtrl = remember(followTarget.recordKey) {
+                    FollowSignalController(
+                        targetKisaIdHex = followTarget.kisaIdHex,
+                        clock = SystemClockImpl(),
+                        targetSummaryLabel = followTarget.followSummaryLabel(),
+                        initialActiveKisaIds = initialIds,
+                        targetSenderDeviceIdHex = followTarget.senderDeviceIdHex,
+                        onAutoTargetSwitched = { newKisaHex ->
+                            scanCoordinator.subscribeFollow(newKisaHex, followSampleHandler)
+                        }
+                    ).also {
+                        followCtrlRef = it
+                        followUi = it.uiState
+                        lastLoggedIndicator = it.uiState.indicator
+                    }
+                }
+
+                LaunchedEffect(nearbyCalls, followTarget.recordKey) {
+                    followUi = followCtrl.onNearbyCallsSnapshot(nearbyCalls)
+                }
+
+                LaunchedEffect(followTarget.recordKey) {
+                    // Faz 11 G1(b)+G3(d): Taramayı yeniden başlatmadan abone ol (geri çağrı ana thread'dedir)
+                    scanCoordinator.subscribeFollow(followTarget.kisaIdHex, followSampleHandler)
                     while (true) {
                         delay(1_000L)
                         val ticked = followCtrl.tick()
@@ -908,7 +945,10 @@ private fun CanBagiAppRoot() {
                                 deviceSummaryLine = "${capabilities.manufacturer} ${capabilities.model} (API ${capabilities.apiLevel})",
                                 sessionSummary = sessionSummary,
                                 onRefreshSummary = {
-                                    sessionSummary = sessionRecorder.computeSummary(scanCoordinator.intervalTracker.allStats())
+                                    sessionSummary = sessionRecorder.computeSummary(
+                                        externalIntervalStats = scanCoordinator.intervalTracker.allStats(),
+                                        externalTierDurationsMs = powerRuntimeController.tierDurationsMs()
+                                    )
                                 },
                                 onShareReport = {
                                     runCatching {
@@ -946,7 +986,8 @@ private fun CanBagiAppRoot() {
                                             diagnosticsBlock = diag,
                                             externalIntervalStats = scanCoordinator.intervalTracker.allStats(),
                                             rawRadioLines = rawMetricsTracker.snapshot().formatSummaryLines(),
-                                            experimentTableText = experimentState.tableText
+                                            experimentTableText = experimentState.tableText,
+                                            externalTierDurationsMs = powerRuntimeController.tierDurationsMs()
                                         )
                                         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", reportFile)
                                         val share = Intent(Intent.ACTION_SEND).apply {
@@ -973,6 +1014,7 @@ private fun CanBagiAppRoot() {
                                 }
                                 victimUiState = victimController.triggerSos { updated -> victimUiState = updated }
                                 if (victimUiState.protectionModeActive) {
+                                    powerRuntimeController.onSosStarted(victimUiState.batteryPercent, victimUiState.isCharging)
                                     val dec = victimController.currentAdvModeDecision
                                     sessionRecorder.record(
                                         SystemClock.elapsedRealtime(),
@@ -986,6 +1028,7 @@ private fun CanBagiAppRoot() {
                             },
                             onCall112 = { victimUiState = victimController.open112Dialer() },
                             onCancelSos = {
+                                powerRuntimeController.onSosStopped()
                                 victimUiState = victimController.cancelSosAndStop()
                                 sessionRecorder.record(SystemClock.elapsedRealtime(), SessionEventType.ADV_STOP, "reason" to "cancel")
                                 ProtectionDesiredStore.setDesired(context, false)
@@ -993,6 +1036,7 @@ private fun CanBagiAppRoot() {
                                 stoppedFeedbackVisible = true
                             },
                             onMarkSafe = {
+                                powerRuntimeController.onSosStopped()
                                 victimUiState = victimController.markSafeAndStop()
                                 sessionRecorder.record(SystemClock.elapsedRealtime(), SessionEventType.ADV_STOP, "reason" to "safe")
                                 ProtectionDesiredStore.setDesired(context, false)
@@ -1035,7 +1079,10 @@ private fun CanBagiAppRoot() {
                             stoppedFeedbackVisible = stoppedFeedbackVisible,
                             showDevGear = BuildConfig.DEBUG,
                             onOpenDevSettings = {
-                                sessionSummary = sessionRecorder.computeSummary()
+                                sessionSummary = sessionRecorder.computeSummary(
+                                    externalIntervalStats = scanCoordinator.intervalTracker.allStats(),
+                                    externalTierDurationsMs = powerRuntimeController.tierDurationsMs()
+                                )
                                 showDevPanel = true
                             }
                         )

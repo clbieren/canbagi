@@ -11,6 +11,7 @@ import com.canbagi.protocol.KisaIdDeriver
 import com.canbagi.protocol.LocationPrivacyMode
 import com.canbagi.protocol.MiniBeacon
 import com.canbagi.protocol.MiniBeaconCodec
+import com.canbagi.protocol.SeqWrapHelper
 import java.security.SecureRandom
 
 data class BroadcastLiveness(
@@ -155,7 +156,9 @@ class VictimSosController(
     private val privacyMode: LocationPrivacyMode = LocationPrivacyMode.PRECISE_PLAIN,
     private val powerStateMachine: PowerStateMachine = PowerStateMachine(),
     private val consentProvider: () -> Boolean = { true },
-    private val accuracyConfig: LocationAccuracyConfig = LocationAccuracyConfig()
+    private val accuracyConfig: LocationAccuracyConfig = LocationAccuracyConfig(),
+    private val sessionRecorder: SessionRecorder? = null,
+    private val reuseMessageIdWindowMs: Long = 30L * 60_000L
 ) {
     private val random = SecureRandom()
     private val lifecycle = SosLifecycle(
@@ -183,6 +186,10 @@ class VictimSosController(
     private var lastLocationPacketUpdateMs: Long = 0L
     private var latestMiniBytes: ByteArray? = null
     private var lastEffectiveAccMeters: Int? = null
+    private var lastCancelledMessageId: ByteArray? = null
+    private var lastCancelledSeq: Int = 0
+    private var lastCancelledMonotonicMs: Long? = null
+    private var everStartedInSession: Boolean = false
     var isCharging: Boolean = false
         private set
     var currentAdvModeDecision: AdvertiseModeDecision = AdvertiseModeDecision(BleAdvPowerMode.LOW_LATENCY, "fast_discovery")
@@ -282,14 +289,43 @@ class VictimSosController(
 
         val locNote = buildLocationNote(hasPerm, locServiceOn, loc, effectiveAcc, fixAgeSec, staleLocation, needsFreshFix)
 
-        val msgId = ByteArray(16).also { random.nextBytes(it) }
+        // Faz 12 G8(a): İptal sonrası 30 dk içinde yeniden başlatmada AYNI message_id + seq+1;
+        // "Güvendeyim" sonrası veya 30 dk aşımında YENİ message_id (seq=0).
+        // G8(b) Kısıtı: Protokol baytları değişmez; alıcılar durmuş çağrıyı 2 dk sonra Duyulmuyor görür.
+        val savedMsgId = lastCancelledMessageId
+        val cancelledAt = lastCancelledMonotonicMs
+        val canReuseSameId = savedMsgId != null && cancelledAt != null && (nowMs - cancelledAt) <= reuseMessageIdWindowMs
+        val msgId: ByteArray
+        val initialSeq: Int
+        val lifecycleAction: String
+        if (canReuseSameId) {
+            msgId = savedMsgId!!.copyOf()
+            initialSeq = SeqWrapHelper.nextSeq(lastCancelledSeq)
+            lifecycleAction = "restart_same_id"
+        } else {
+            msgId = ByteArray(16).also { random.nextBytes(it) }
+            initialSeq = 0
+            lifecycleAction = if (everStartedInSession) "restart_new_id" else "start"
+        }
+        everStartedInSession = true
+        lastCancelledMessageId = null
+        lastCancelledMonotonicMs = null
+
         val emission = lifecycle.startSos(
             messageId = msgId,
             peopleCount = uiState.peopleCount,
             batteryPercent = uiState.batteryPercent,
             location = loc?.point,
             accuracyMeters = effectiveAcc,
-            note = if (isTestBuild) "TEST-SOS" else ""
+            note = if (isTestBuild) "TEST-SOS" else "",
+            initialSeq = initialSeq
+        )
+        sessionRecorder?.record(
+            nowMs,
+            SessionEventType.SOS_LIFECYCLE,
+            "action" to lifecycleAction,
+            "msg_id" to msgId.take(3).joinToString("") { "%02x".format(it) },
+            "seq" to emission.packet.seq
         )
         latestFullPacketBytes = emission.encodedBytes
 
@@ -543,7 +579,19 @@ class VictimSosController(
 
     fun cancelSosAndStop(): VictimSosUiState {
         if (lifecycle.state == SosState.ACTIVE || lifecycle.state == SosState.PENDING_SEND) {
+            val nowMs = clock.monotonicMs()
+            val prevMsgId = lifecycle.activeMessageId?.copyOf()
             val tombstone = lifecycle.cancelSos(uiState.batteryPercent)
+            lastCancelledMessageId = prevMsgId
+            lastCancelledSeq = tombstone.packet.seq
+            lastCancelledMonotonicMs = nowMs
+            sessionRecorder?.record(
+                nowMs,
+                SessionEventType.SOS_LIFECYCLE,
+                "action" to "cancel",
+                "msg_id" to (prevMsgId?.take(3)?.joinToString("") { "%02x".format(it) } ?: "none"),
+                "seq" to tombstone.packet.seq
+            )
             latestFullPacketBytes = tombstone.encodedBytes
             lastTombstoneBytes = tombstone.encodedBytes
             advertiser.stopAdvertising()
@@ -559,7 +607,20 @@ class VictimSosController(
 
     fun markSafeAndStop(): VictimSosUiState {
         if (lifecycle.state == SosState.ACTIVE || lifecycle.state == SosState.PENDING_SEND) {
+            val nowMs = clock.monotonicMs()
+            val prevMsgId = lifecycle.activeMessageId?.copyOf()
             val tombstone = lifecycle.markSafeAndClose(uiState.batteryPercent)
+            // Güvendeyim sonrası message_id sıfırlanır; sonraki SOS yeni message_id ile başlar
+            lastCancelledMessageId = null
+            lastCancelledSeq = 0
+            lastCancelledMonotonicMs = null
+            sessionRecorder?.record(
+                nowMs,
+                SessionEventType.SOS_LIFECYCLE,
+                "action" to "safe",
+                "msg_id" to (prevMsgId?.take(3)?.joinToString("") { "%02x".format(it) } ?: "none"),
+                "seq" to tombstone.packet.seq
+            )
             latestFullPacketBytes = tombstone.encodedBytes
             lastTombstoneBytes = tombstone.encodedBytes
             advertiser.stopAdvertising()
