@@ -14,10 +14,10 @@
 | `:core` | 9 | **29** | 0 | 0 |
 | `:server` | 7 | **38** | 1 | 0 |
 | `:sim` | 2 | **10** | 0 | 0 |
-| `:app` | 54 | **201** | 0 | 0 |
-| **JVM/Robolectric Toplam** | 80 | **315** | 1 | 0 |
+| `:app` | 54 | **202** | 0 | 0 |
+| **JVM/Robolectric Toplam** | 80 | **316** | 1 | 0 |
 | `/panel` (Vitest) | 1 (`panel.test.tsx`) | **8** | 0 | 0 |
-| **GENEL TOPLAM** | — | **323** | 1 | 0 |
+| **GENEL TOPLAM** | — | **324** | 1 | 0 |
 
 ## Modül: `:protocol` (37 test)
 | Test Sınıfı | Test | Başarısız | Atlanan |
@@ -61,7 +61,7 @@
 | `SimulatorTest` | 2 | 0 | 0 |
 | `SimV2Test` | 8 | 0 | 0 |
 
-## Modül: `:app` (201 test)
+## Modül: `:app` (202 test)
 | Test Sınıfı | Test | Başarısız | Atlanan |
 |---|---:|---:|---:|
 | `AdvertiseFailureCodesTest` | 1 | 0 | 0 |
@@ -86,7 +86,7 @@
 | `RawRadioMetricsTest` | 2 | 0 | 0 |
 | `RealPathScenariosTest` | 6 | 0 | 0 |
 | `ScanAndGattResilienceTest` | 5 | 0 | 0 |
-| `ScanExperimentRunnerTest` | 1 | 0 | 0 |
+| `ScanExperimentRunnerTest` | 2 | 0 | 0 |
 | `ScanOrchestratorTest` | 2 | 0 | 0 |
 | `ScanProfileHysteresisTest` | 1 | 0 | 0 |
 | `ServerAndBatteryPolicyTest` | 4 | 0 | 0 |

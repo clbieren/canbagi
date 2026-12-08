@@ -42,7 +42,8 @@ class ScanExperimentRunner(
     private val setGattSuspended: (Boolean) -> Unit,
     private val sessionRecorder: SessionRecorder? = null,
     val phaseDurationMs: Long = 60_000L,
-    private val onStateUpdated: (ExperimentRunState) -> Unit = {}
+    private val onStateUpdated: (ExperimentRunState) -> Unit = {},
+    private val onFinished: () -> Unit = {}
 ) {
     private val lock = Any()
     private var running = false
@@ -71,21 +72,13 @@ class ScanExperimentRunner(
     }
 
     fun cancelExperiment() {
+        var didCancel = false
         synchronized(lock) {
             if (!running) return
-            running = false
-            scanner.stopScanning()
-            setGattSuspended(false)
-            publishStateLocked(
-                ExperimentRunState(
-                    isRunning = false,
-                    activeVariant = null,
-                    remainingSec = 0,
-                    results = completedResults.toList(),
-                    tableText = formatResultsTable(completedResults)
-                )
-            )
+            finishLocked()
+            didCancel = true
         }
+        if (didCancel) onFinished()
     }
 
     fun onRawFrameObserved(rssiDbm: Int?, nowMs: Long = clock.monotonicMs()) {
@@ -141,6 +134,7 @@ class ScanExperimentRunner(
     }
 
     private fun onPhaseTimerExpired(expectedIdx: Int) {
+        var didComplete = false
         synchronized(lock) {
             if (!running || expectedIdx != activeVariantIdx) return
             val finishedVariant = variants[activeVariantIdx]
@@ -185,20 +179,26 @@ class ScanExperimentRunner(
             if (activeVariantIdx < variants.size) {
                 startPhaseLocked(variants[activeVariantIdx])
             } else {
-                running = false
-                scanner.stopScanning()
-                setGattSuspended(false)
-                publishStateLocked(
-                    ExperimentRunState(
-                        isRunning = false,
-                        activeVariant = null,
-                        remainingSec = 0,
-                        results = completedResults.toList(),
-                        tableText = formatResultsTable(completedResults)
-                    )
-                )
+                finishLocked()
+                didComplete = true
             }
         }
+        if (didComplete) onFinished()
+    }
+
+    private fun finishLocked() {
+        running = false
+        scanner.stopScanning()
+        setGattSuspended(false)
+        publishStateLocked(
+            ExperimentRunState(
+                isRunning = false,
+                activeVariant = null,
+                remainingSec = 0,
+                results = completedResults.toList(),
+                tableText = formatResultsTable(completedResults)
+            )
+        )
     }
 
     private fun publishStateLocked(next: ExperimentRunState) {

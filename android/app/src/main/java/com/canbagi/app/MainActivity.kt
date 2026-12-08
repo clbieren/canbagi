@@ -1,8 +1,10 @@
 package com.canbagi.app
 
 import android.app.Activity
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
@@ -50,6 +52,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -216,6 +219,19 @@ private fun CanBagiAppRoot() {
 
     var sessionSummary by remember { mutableStateOf(sessionRecorder.computeSummary()) }
 
+    fun evaluateAndRecordAdvModeTransition(nowMs: Long) {
+        val advChanged = victimController.evaluateAdvertiseModeTransition(nowMs)
+        if (advChanged != null) {
+            sessionRecorder.record(
+                nowMs,
+                SessionEventType.ADV_MODE_CHANGE,
+                "adv_mode" to advChanged.mode.phaseLabel,
+                "interval_ms" to advChanged.mode.approxIntervalMs,
+                "phase" to advChanged.phase
+            )
+        }
+    }
+
     DisposableEffect(Unit) {
         val unobserveBat = batterySource.observe { snap ->
             victimUiState = victimController.updateBattery(snap.percent, snap.isCharging)
@@ -235,7 +251,7 @@ private fun CanBagiAppRoot() {
             val sosOn = victimUiState.sosState == SosState.ACTIVE || victimUiState.sosState == SosState.PENDING_SEND
             if (sosOn) {
                 powerRuntimeController.evaluateStep(pct, charging, sosActive = true, nowMs = tickMs)
-                victimController.evaluateAdvertiseModeTransition(tickMs)
+                evaluateAndRecordAdvModeTransition(tickMs)
             }
         }
         onDispose {
@@ -252,16 +268,7 @@ private fun CanBagiAppRoot() {
         while (isSosActive) {
             nowMonotonicMs = SystemClock.elapsedRealtime()
             powerRuntimeController.evaluateStep(victimUiState.batteryPercent, victimUiState.isCharging, sosActive = true, nowMs = nowMonotonicMs)
-            val advChanged = victimController.evaluateAdvertiseModeTransition(nowMonotonicMs)
-            if (advChanged != null) {
-                sessionRecorder.record(
-                    nowMonotonicMs,
-                    SessionEventType.ADV_MODE_CHANGE,
-                    "adv_mode" to advChanged.mode.phaseLabel,
-                    "interval_ms" to advChanged.mode.approxIntervalMs,
-                    "phase" to advChanged.phase
-                )
-            }
+            evaluateAndRecordAdvModeTransition(nowMonotonicMs)
             delay(1_000L)
         }
     }
@@ -300,19 +307,24 @@ private fun CanBagiAppRoot() {
     }
     var experimentState by remember { mutableStateOf(ExperimentRunState()) }
     lateinit var experimentRunnerRef: ScanExperimentRunner
+    lateinit var scanCoordinatorRef: ForegroundScanCoordinator
+    lateinit var scanOrchestratorRef: ScanOrchestrator
+    lateinit var currentScanPrereqsRef: () -> ScanPrerequisites
 
     val bleScanner = remember {
         AndroidBleScanner(
             appCtx,
             useInternalGuard = false,
             rawMetricsTracker = rawMetricsTracker,
-            onRawScanObserved = { rssi -> experimentRunnerRef.onRawFrameObserved(rssi) }
+            onRawScanObserved = { rssi ->
+                experimentRunnerRef.onRawFrameObserved(rssi)
+                scanOrchestratorRef.onRawScanActivity()
+            }
         )
     }
     val gattClient = remember { AndroidGattClientTransport(appCtx) }
     var volunteerScanActive by remember { mutableStateOf(false) }
 
-    lateinit var scanCoordinatorRef: ForegroundScanCoordinator
     val nearbyRepo = remember {
         NearbyCallsRepository(
             store = localStore,
@@ -404,11 +416,16 @@ private fun CanBagiAppRoot() {
                 if (suspended) gattClient.cancelAll()
             },
             sessionRecorder = sessionRecorder,
-            onStateUpdated = { st -> experimentState = st }
+            onStateUpdated = { st -> experimentState = st },
+            onFinished = {
+                mainHandler.post {
+                    scanCoordinatorRef.stopAll()
+                    scanOrchestratorRef.evaluateAndEnsureScanning(ScanTrigger.ON_RESUME, currentScanPrereqsRef())
+                }
+            }
         ).also { experimentRunnerRef = it }
     }
 
-    lateinit var scanOrchestratorRef: ScanOrchestrator
     val bleScannerWithRaw = bleScanner
 
     val scanCoordinator = remember {
@@ -463,6 +480,7 @@ private fun CanBagiAppRoot() {
         locationEnabled = isLocationEnabled(),
         locationRequiredForBle = Build.VERSION.SDK_INT < Build.VERSION_CODES.S
     )
+    currentScanPrereqsRef = { currentScanPrereqs() }
 
     val btRecoveryManager = remember {
         BluetoothStateRecoveryManager(
@@ -487,6 +505,22 @@ private fun CanBagiAppRoot() {
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         btStateMonitor.register()
+        val locationReceiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                mainHandler.post {
+                    deviceHealth = AndroidDeviceHealthChecker.check(appCtx)
+                    scanOrchestrator.evaluateAndEnsureScanning(ScanTrigger.LOCATION_ON, currentScanPrereqs())
+                }
+            }
+        }
+        runCatching {
+            ContextCompat.registerReceiver(
+                appCtx,
+                locationReceiver,
+                IntentFilter(LocationManager.PROVIDERS_CHANGED_ACTION),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+        }
         val obs = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> {
@@ -508,6 +542,7 @@ private fun CanBagiAppRoot() {
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(obs)
             btStateMonitor.unregister()
+            runCatching { appCtx.unregisterReceiver(locationReceiver) }
         }
     }
 
@@ -653,10 +688,15 @@ private fun CanBagiAppRoot() {
     }
 
     LaunchedEffect(consentRecord.accepted, missingPermissions, deviceHealth.bluetoothEnabled) {
-        if (consentRecord.accepted) {
-            scanOrchestrator.evaluateAndEnsureScanning(ScanTrigger.CONSENT_GRANTED, currentScanPrereqs())
-        } else {
-            scanOrchestrator.evaluateAndEnsureScanning(ScanTrigger.CONSENT_GRANTED, currentScanPrereqs())
+        scanOrchestrator.evaluateAndEnsureScanning(ScanTrigger.CONSENT_GRANTED, currentScanPrereqs())
+    }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(5_000L)
+            if (!experimentState.isRunning) {
+                scanOrchestrator.currentListeningState(currentScanPrereqs())
+            }
         }
     }
 
@@ -673,6 +713,7 @@ private fun CanBagiAppRoot() {
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) {
+        deviceHealth = AndroidDeviceHealthChecker.check(appCtx)
         missingPermissions = BlePermissions.missingPermissions(context)
         capabilities = BleCapabilityProbe.probe(context)
         scanOrchestrator.evaluateAndEnsureScanning(ScanTrigger.PERMISSION_GRANTED, currentScanPrereqs())
@@ -951,8 +992,8 @@ private fun CanBagiAppRoot() {
                                 onClick = {
                                     if (experimentState.isRunning) {
                                         experimentRunner.cancelExperiment()
-                                        scanCoordinator.onAppForegroundChanged(true)
                                     } else {
+                                        scanCoordinator.stopAll()
                                         experimentRunner.startExperiment()
                                     }
                                 },

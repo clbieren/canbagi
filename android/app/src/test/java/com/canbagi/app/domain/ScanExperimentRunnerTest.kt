@@ -118,4 +118,41 @@ class ScanExperimentRunnerTest {
         assertTrue(table.contains("A (Filtreli)") && table.contains("B (Filtresiz)") && table.contains("C (MaxMatch)"))
         assertTrue(recorder.readRawLines().any { it.contains("SCAN_EXPERIMENT_RESULT") })
     }
+
+    @Test
+    fun g2_invokesOnFinishedOnBothNaturalCompletionAndCancel() {
+        var nowMs = 500L
+        val clock = object : Clock {
+            override fun monotonicMs() = nowMs
+            override fun epochSecondsHint() = 1_770_000_000L
+        }
+        val scheduled = mutableListOf<() -> Unit>()
+        val scanner = object : BleScanner {
+            override fun startScanning(dutyCyclePercent: Int, onFrame: (ScannedBleFrame) -> Unit) = true
+            override fun startScanningWithProfile(params: ScanStartParams, onFrame: (ScannedBleFrame) -> Unit) = true
+            override fun stopScanning() {}
+            override fun isScanning() = false
+        }
+        var finishCount = 0
+        val runner = ScanExperimentRunner(
+            scanner = scanner,
+            clock = clock,
+            scheduleDelayed = { _, action -> scheduled.add(action) },
+            setGattSuspended = {},
+            phaseDurationMs = 60_000L,
+            onFinished = { finishCount++ }
+        )
+
+        runner.startExperiment()
+        assertEquals(0, finishCount)
+        repeat(3) {
+            nowMs += 60_000L
+            scheduled.removeAt(0).invoke()
+        }
+        assertEquals("Doğal 3 faz bitişinde onFinished çağrılmalı", 1, finishCount)
+
+        runner.startExperiment()
+        runner.cancelExperiment()
+        assertEquals("İptal edince onFinished çağrılmalı", 2, finishCount)
+    }
 }
