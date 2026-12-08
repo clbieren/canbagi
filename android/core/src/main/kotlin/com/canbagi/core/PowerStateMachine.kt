@@ -35,7 +35,8 @@ data class PowerPolicyConfig(
     val veryLowThreshold: Int = 5,
     val criticalThreshold: Int = 3,
     val hysteresisPercent: Int = 3,
-    val profiles: Map<PowerTier, PowerProfile> = defaultHypothesisProfiles()
+    val profiles: Map<PowerTier, PowerProfile> = defaultHypothesisProfiles(),
+    val chargingProfile: PowerProfile = PowerProfile(PowerTier.TIER_HIGH_50_PLUS, 250L, 50, true, false)
 ) {
     init {
         require(highThreshold > mediumThreshold && mediumThreshold > lowThreshold &&
@@ -71,7 +72,11 @@ class PowerStateMachine(
      * - Düşüşte hemen alt kademeye iner (güç koruması gecikmez).
      * - Yükselişte sınır çevresinde titremeyi önlemek için +[PowerPolicyConfig.hysteresisPercent] ister.
      */
-    fun updateBattery(batteryPercent: Int): PowerProfile {
+    fun updateBattery(batteryPercent: Int, isCharging: Boolean = false): PowerProfile {
+        if (isCharging) {
+            currentTier = config.chargingProfile.tier
+            return config.chargingProfile
+        }
         val pct = batteryPercent.coerceIn(0, 100)
         val raw = rawTierFor(pct)
         if (raw.rank < currentTier.rank) {

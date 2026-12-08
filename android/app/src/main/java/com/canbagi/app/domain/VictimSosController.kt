@@ -117,7 +117,8 @@ object WarningBannerSelector {
 data class VictimSosUiState(
     val sosState: SosState = SosState.IDLE,
     val peopleCount: Int = 1,
-    val batteryPercent: Int = 80,
+    val batteryPercent: Int? = null,
+    val isCharging: Boolean = false,
     val powerTier: PowerTier = PowerTier.TIER_HIGH_50_PLUS,
     val isLowBatteryThrottled: Boolean = false,
     val protectionModeActive: Boolean = false,
@@ -193,12 +194,24 @@ class VictimSosController(
         return uiState
     }
 
-    fun updateBattery(percent: Int): VictimSosUiState {
+    fun updateBattery(percent: Int?, isCharging: Boolean = false): VictimSosUiState {
+        this.isCharging = isCharging
+        if (percent == null) {
+            val profile = if (isCharging) powerStateMachine.updateBattery(100, isCharging = true) else powerStateMachine.currentProfile()
+            uiState = uiState.copy(
+                batteryPercent = null,
+                isCharging = isCharging,
+                powerTier = profile.tier,
+                isLowBatteryThrottled = !isCharging && profile.tier.rank <= PowerTier.TIER_VERY_LOW_5_15.rank
+            )
+            return uiState
+        }
         val pct = percent.coerceIn(0, 100)
-        val profile = powerStateMachine.updateBattery(pct)
-        val lowThrottled = profile.tier.rank <= PowerTier.TIER_VERY_LOW_5_15.rank
+        val profile = powerStateMachine.updateBattery(pct, isCharging = isCharging)
+        val lowThrottled = !isCharging && profile.tier.rank <= PowerTier.TIER_VERY_LOW_5_15.rank
         uiState = uiState.copy(
             batteryPercent = pct,
+            isCharging = isCharging,
             powerTier = profile.tier,
             isLowBatteryThrottled = lowThrottled
         )
@@ -221,7 +234,7 @@ class VictimSosController(
             return BroadcastLiveness(hasEverBroadcast = false, secondsSinceLastSuccess = null, isStalled = true)
         }
         val elapsedMs = (nowMs - lastMs).coerceAtLeast(0L)
-        val profile = powerStateMachine.updateBattery(uiState.batteryPercent)
+        val profile = powerStateMachine.updateBattery(uiState.batteryPercent ?: 50, isCharging = uiState.isCharging)
         val stallThresholdMs = maxOf(profile.advIntervalMs * 3L, 15_000L)
         val watchdog = ProtectionWatchdog.evaluate(protectionDesired = true, serviceRunning = protectionServiceRunning)
         val stalled = elapsedMs >= stallThresholdMs || !advertiser.isAdvertising() || watchdog.stoppedUnexpectedly
@@ -282,7 +295,7 @@ class VictimSosController(
 
         val advStarted = startBroadcastForEmission(emission, effectiveAcc)
 
-        val profile = powerStateMachine.updateBattery(uiState.batteryPercent)
+        val profile = powerStateMachine.updateBattery(uiState.batteryPercent ?: 50, isCharging = uiState.isCharging)
         uiState = uiState.copy(
             sosState = emission.state,
             powerTier = profile.tier,
@@ -418,7 +431,7 @@ class VictimSosController(
         latestMiniBytes = miniBytes
         lastEffectiveAccMeters = effectiveAccuracyMeters
         val mode = AdvertisingStrategySelector.select(hardwareProfile)
-        val profile = powerStateMachine.updateBattery(uiState.batteryPercent)
+        val profile = powerStateMachine.updateBattery(uiState.batteryPercent ?: 50, isCharging = uiState.isCharging)
         val elapsedMs = (clock.monotonicMs() - sosStartedMs).coerceAtLeast(0L)
         val advDecision = AdvertiseModePolicy.decide(
             elapsedSinceSosStartMs = elapsedMs,
@@ -452,7 +465,7 @@ class VictimSosController(
         if (!uiState.protectionModeActive) return null
         val mini = latestMiniBytes ?: return null
         val full = latestFullPacketBytes ?: return null
-        val profile = powerStateMachine.updateBattery(uiState.batteryPercent)
+        val profile = powerStateMachine.updateBattery(uiState.batteryPercent ?: 50, isCharging = uiState.isCharging)
         val next = AdvertiseModePolicy.decide(
             elapsedSinceSosStartMs = (nowMs - sosStartedMs).coerceAtLeast(0L),
             tier = profile.tier,

@@ -180,6 +180,16 @@ interface Clock {
     fun epochSecondsHint(): Long
 }
 
+data class BatterySnapshot(
+    val percent: Int?,
+    val isCharging: Boolean = false
+)
+
+interface BatterySource {
+    fun current(): BatterySnapshot
+    fun observe(onChanged: (BatterySnapshot) -> Unit): () -> Unit = {}
+}
+
 interface ConnectivityMonitor {
     fun isInternetAvailable(): Boolean
     fun observeConnectivity(onChanged: (Boolean) -> Unit): () -> Unit

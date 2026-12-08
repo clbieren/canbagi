@@ -174,4 +174,47 @@ class HttpUploadApi(
         GZIPOutputStream(baos).use { it.write(bytes) }
         return baos.toByteArray()
     }
+
+    data class HealthCheckResult(val ok: Boolean, val message: String)
+
+    companion object {
+        /**
+         * Faz 11 G9(c) — "Bağlantıyı dene" için GET /health kontrolü ve anlaşılır Türkçe sonuç.
+         */
+        fun checkHealth(
+            baseUrl: String,
+            allowInsecureHttpForTest: Boolean,
+            connectTimeoutMs: Int = 3_000
+        ): HealthCheckResult {
+            val trimmed = baseUrl.trim().trimEnd('/')
+            if (trimmed.isBlank()) return HealthCheckResult(false, "Sunucu adresi boş")
+            val lower = trimmed.lowercase()
+            if (!lower.startsWith("https://") && !(allowInsecureHttpForTest && lower.startsWith("http://"))) {
+                return HealthCheckResult(false, "Geçersiz adres şeması (yalnızca HTTPS veya debug HTTP)")
+            }
+            return try {
+                val conn = (URL("$trimmed/health").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = connectTimeoutMs
+                    readTimeout = connectTimeoutMs
+                }
+                try {
+                    val code = conn.responseCode
+                    if (code in 200..299) {
+                        HealthCheckResult(true, "Tamam: sunucu yanıt veriyor (HTTP $code)")
+                    } else {
+                        HealthCheckResult(false, "Sunucu hata döndürdü: HTTP $code")
+                    }
+                } finally {
+                    conn.disconnect()
+                }
+            } catch (e: java.net.SocketTimeoutException) {
+                HealthCheckResult(false, "Zaman aşımı: sunucu yanıt vermedi (güvenlik duvarı / port 8080 kontrol edin)")
+            } catch (e: java.net.ConnectException) {
+                HealthCheckResult(false, "Bağlantı reddedildi: sunucu kapalı veya IP adresi erişilemez")
+            } catch (e: Exception) {
+                HealthCheckResult(false, "Bağlantı hatası: ${e.message ?: e.javaClass.simpleName}")
+            }
+        }
+    }
 }

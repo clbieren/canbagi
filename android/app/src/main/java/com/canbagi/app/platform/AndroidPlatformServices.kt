@@ -1,16 +1,21 @@
 package com.canbagi.app.platform
 
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.Uri
+import android.os.BatteryManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import androidx.core.content.ContextCompat
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
@@ -19,6 +24,8 @@ import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 import com.canbagi.app.BuildConfig
+import com.canbagi.app.domain.BatterySnapshot
+import com.canbagi.app.domain.BatterySource
 import com.canbagi.app.domain.Clock
 import com.canbagi.app.domain.ConnectivityMonitor
 import com.canbagi.app.domain.EmergencyDialer
@@ -231,6 +238,61 @@ class OutboxSyncWorker(
             WorkManager.getInstance(context)
                 .enqueueUniqueWork(UNIQUE_WORK_NAME, ExistingWorkPolicy.KEEP, req)
         }
+    }
+}
+
+/**
+ * Faz 11 G7 — Gerçek pil seviyesi ve şarj durumunu BatteryManager + ACTION_BATTERY_CHANGED üzerinden okur.
+ */
+class AndroidBatterySource(private val context: Context) : BatterySource {
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    override fun current(): BatterySnapshot {
+        val sticky = runCatching {
+            ContextCompat.registerReceiver(
+                context,
+                null,
+                IntentFilter(Intent.ACTION_BATTERY_CHANGED),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+        }.getOrNull()
+        val fromSticky = parseIntent(sticky)
+        if (fromSticky.percent != null) return fromSticky
+
+        val bm = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+        val propPct = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)?.takeIf { it in 0..100 }
+        val charging = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            bm?.isCharging == true
+        } else false
+        return BatterySnapshot(percent = propPct, isCharging = charging)
+    }
+
+    override fun observe(onChanged: (BatterySnapshot) -> Unit): () -> Unit {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                val snap = parseIntent(intent)
+                mainHandler.post { onChanged(snap) }
+            }
+        }
+        runCatching {
+            ContextCompat.registerReceiver(
+                context,
+                receiver,
+                IntentFilter(Intent.ACTION_BATTERY_CHANGED),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+        }
+        return { runCatching { context.unregisterReceiver(receiver) } }
+    }
+
+    private fun parseIntent(intent: Intent?): BatterySnapshot {
+        if (intent == null) return BatterySnapshot(percent = null, isCharging = false)
+        val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+        val pct = if (level >= 0 && scale > 0) ((level * 100f) / scale).toInt().coerceIn(0, 100) else null
+        val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+        val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+        return BatterySnapshot(percent = pct, isCharging = charging)
     }
 }
 

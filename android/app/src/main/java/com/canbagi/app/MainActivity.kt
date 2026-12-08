@@ -16,6 +16,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -55,9 +57,13 @@ import com.canbagi.app.domain.BleErrorTracker
 import com.canbagi.app.domain.BleHardwareProfile
 import com.canbagi.app.domain.BluetoothStateRecoveryManager
 import com.canbagi.app.domain.FollowSignalController
-import com.canbagi.app.domain.NearbyBadgeTracker
+import com.canbagi.app.domain.ForegroundScanCoordinator
 import com.canbagi.app.domain.NearbyCallItem
+import com.canbagi.app.domain.NearbyCallsRepository
 import com.canbagi.app.domain.PriorityBannerKind
+import com.canbagi.app.domain.ScanRestartGuard
+import com.canbagi.app.domain.ServerReachability
+import com.canbagi.app.domain.ServerStatusFormatter
 import com.canbagi.app.domain.SessionEventType
 import com.canbagi.app.domain.SessionRecorder
 import com.canbagi.app.domain.SharedPrefsConsentStore
@@ -68,6 +74,7 @@ import com.canbagi.app.domain.VerifiedOutboxSyncer
 import com.canbagi.app.domain.VictimSosController
 import com.canbagi.app.domain.VolunteerCapturePipeline
 import com.canbagi.app.domain.WarningBannerSelector
+import com.canbagi.app.platform.AndroidBatterySource
 import com.canbagi.app.platform.AndroidBleAdvertiser
 import com.canbagi.app.platform.AndroidBleScanner
 import com.canbagi.app.platform.AndroidBluetoothStateMonitor
@@ -81,6 +88,7 @@ import com.canbagi.app.platform.AndroidLocationManagerGateway
 import com.canbagi.app.platform.AndroidLocationSource
 import com.canbagi.app.platform.AppCryptoProvider
 import com.canbagi.app.platform.AppLocalStoreProvider
+import com.canbagi.app.platform.BatteryOptimizationHelper
 import com.canbagi.app.platform.DeviceRegistrationClient
 import com.canbagi.app.platform.HttpUploadApi
 import com.canbagi.app.platform.OutboxSyncWorker
@@ -113,6 +121,7 @@ import java.io.File
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContent {
             CanBagiAppRoot()
@@ -127,11 +136,9 @@ private fun CanBagiAppRoot() {
     val scope = rememberCoroutineScope()
 
     val haptic = LocalHapticFeedback.current
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
     var selectedTab by remember { mutableStateOf(0) } // 0=Yardım İste, 1=Çevremde
     var selectedFollowCall by remember { mutableStateOf<NearbyCallItem?>(null) }
-    val nearbyBadgeTracker = remember { NearbyBadgeTracker() }
-    var nearbyBadgeCount by remember { mutableStateOf(0) }
-    var latestRssiByKisaId by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     var showDevPanel by remember { mutableStateOf(false) }
     var missingPermissions by remember { mutableStateOf(BlePermissions.missingPermissions(context)) }
     var capabilities by remember { mutableStateOf(BleCapabilityProbe.probe(context)) }
@@ -140,6 +147,7 @@ private fun CanBagiAppRoot() {
     var consentRecord by remember { mutableStateOf(consentStore.load()) }
     var showWizard by remember { mutableStateOf(!consentRecord.onboardingCompleted) }
 
+    val batterySource = remember { AndroidBatterySource(appCtx) }
     val sosUiStateStore = remember { SharedPrefsSosUiStateStore(appCtx) }
     val victimController = remember {
         VictimSosController(
@@ -158,7 +166,10 @@ private fun CanBagiAppRoot() {
             ),
             isTestBuild = AppCryptoProvider.isTestBuild,
             consentProvider = { consentStore.load().accepted }
-        )
+        ).also { ctrl ->
+            val snap = batterySource.current()
+            ctrl.updateBattery(snap.percent, snap.isCharging)
+        }
     }
     var victimUiState by remember {
         val saved = sosUiStateStore.load()
@@ -174,6 +185,33 @@ private fun CanBagiAppRoot() {
     }
     LaunchedEffect(victimUiState) { sosUiStateStore.save(victimUiState) }
 
+    val sessionRecorder = remember {
+        SessionRecorder(
+            logFile = File(appCtx.cacheDir, "session_reports/session_events.jsonl"),
+            enabled = BuildConfig.DEBUG
+        ).also {
+            it.record(SystemClock.elapsedRealtime(), SessionEventType.APP_PROCESS_START)
+            val snap = batterySource.current()
+            if (snap.percent != null) {
+                it.record(SystemClock.elapsedRealtime(), SessionEventType.BATTERY_PCT, "pct" to snap.percent, "charging" to snap.isCharging)
+            }
+        }
+    }
+    var sessionSummary by remember { mutableStateOf(sessionRecorder.computeSummary()) }
+
+    DisposableEffect(Unit) {
+        val unobserveBat = batterySource.observe { snap ->
+            victimUiState = victimController.updateBattery(snap.percent, snap.isCharging)
+            sessionRecorder.record(
+                SystemClock.elapsedRealtime(),
+                SessionEventType.BATTERY_PCT,
+                "pct" to snap.percent,
+                "charging" to snap.isCharging
+            )
+        }
+        onDispose { unobserveBat() }
+    }
+
     var nowMonotonicMs by remember { mutableStateOf(SystemClock.elapsedRealtime()) }
     var stoppedFeedbackVisible by remember { mutableStateOf(false) }
 
@@ -181,6 +219,16 @@ private fun CanBagiAppRoot() {
     LaunchedEffect(isSosActive) {
         while (isSosActive) {
             nowMonotonicMs = SystemClock.elapsedRealtime()
+            val advChanged = victimController.evaluateAdvertiseModeTransition(nowMonotonicMs)
+            if (advChanged != null) {
+                sessionRecorder.record(
+                    nowMonotonicMs,
+                    SessionEventType.ADV_MODE_CHANGE,
+                    "adv_mode" to advChanged.mode.phaseLabel,
+                    "interval_ms" to advChanged.mode.approxIntervalMs,
+                    "phase" to advChanged.phase
+                )
+            }
             delay(1_000L)
         }
     }
@@ -198,24 +246,32 @@ private fun CanBagiAppRoot() {
     }
 
     val localStore = remember { AppLocalStoreProvider.get(appCtx) }
-    val connectivityMonitor = remember { AndroidConnectivityMonitor(appCtx) }
-    var isInternetAvailable by remember { mutableStateOf(connectivityMonitor.isInternetAvailable()) }
-    var nearbyRecords by remember { mutableStateOf<List<StoredMessageRecord>>(emptyList()) }
-    var outboxPendingCount by remember {
-        mutableStateOf(localStore.allRecords().count { !it.uploadedToServer && !localStore.isAcked(it.key) })
+    val connectivityMonitor = remember {
+        AndroidConnectivityMonitor(appCtx) { online ->
+            sessionRecorder.record(SystemClock.elapsedRealtime(), SessionEventType.NETWORK_STATE, "online" to online)
+        }
     }
+    val isInternetAvailable by connectivityMonitor.isOnlineFlow.collectAsState()
 
-    val sessionRecorder = remember {
-        SessionRecorder(
-            logFile = File(appCtx.cacheDir, "session_reports/session_events.jsonl"),
-            enabled = BuildConfig.DEBUG
-        ).also { it.record(SystemClock.elapsedRealtime(), SessionEventType.APP_PROCESS_START) }
+    val bleScanner = remember { AndroidBleScanner(appCtx, useInternalGuard = false) }
+    val gattClient = remember { AndroidGattClientTransport(appCtx) }
+    var volunteerScanActive by remember { mutableStateOf(false) }
+
+    lateinit var scanCoordinatorRef: ForegroundScanCoordinator
+    val nearbyRepo = remember {
+        NearbyCallsRepository(
+            store = localStore,
+            postToMain = { block ->
+                if (Looper.myLooper() == Looper.getMainLooper()) block() else mainHandler.post(block)
+            },
+            rssiProvider = { kisaHex -> scanCoordinatorRef.latestRssiSnapshot()[kisaHex] }
+        )
     }
-    var sessionSummary by remember { mutableStateOf(sessionRecorder.computeSummary()) }
+    val nearbyCalls by nearbyRepo.calls.collectAsState()
+    val outboxPendingCount by nearbyRepo.pendingUploadCount.collectAsState()
+    val nearbyBadgeCount by nearbyRepo.unreadBadgeCount.collectAsState()
 
     val protectionState by ProtectionModeService.state.collectAsState()
-    val bleScanner = remember { AndroidBleScanner(appCtx) }
-    val gattClient = remember { AndroidGattClientTransport(appCtx) }
     var deviceHealth by remember { mutableStateOf(AndroidDeviceHealthChecker.check(appCtx)) }
     var otaOrAppUpdated by remember {
         mutableStateOf(
@@ -223,43 +279,15 @@ private fun CanBagiAppRoot() {
                 .checkAndUpdate(Build.FINGERPRINT ?: "unknown", BuildConfig.VERSION_CODE.toLong())
         )
     }
-    var volunteerScanActive by remember { mutableStateOf(false) }
 
-    val mainHandler = remember { Handler(Looper.getMainLooper()) }
-    val btRecoveryManager = remember {
-        BluetoothStateRecoveryManager(
-            isProtectionActive = { victimUiState.protectionModeActive || protectionState.isActive },
-            restartAdvertising = {
-                victimUiState = victimController.cancelSosAndStop()
-                victimUiState = victimController.triggerSos { updated -> victimUiState = updated }
-                victimUiState.protectionModeActive
-            },
-            restartScanning = {
-                if (!volunteerScanActive) true
-                else bleScanner.startScanning(dutyCyclePercent = 25) { _ -> }
-            },
-            scheduleDelayed = { delayMs, action -> mainHandler.postDelayed(action, delayMs) },
-            onStateTransition = { _ -> deviceHealth = AndroidDeviceHealthChecker.check(appCtx) }
-        )
+    var serverUrl by remember { mutableStateOf(ServerSettingsStore.getServerUrl(context)) }
+    var serverReachability by remember {
+        mutableStateOf(if (serverUrl.isBlank()) ServerReachability.NOT_CONFIGURED else ServerReachability.UNREACHABLE)
     }
-    val btStateMonitor = remember { AndroidBluetoothStateMonitor(appCtx, btRecoveryManager) }
-
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        btStateMonitor.register()
-        val obs = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                deviceHealth = AndroidDeviceHealthChecker.check(appCtx)
-                missingPermissions = BlePermissions.missingPermissions(context)
-                capabilities = BleCapabilityProbe.probe(context)
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(obs)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(obs)
-            btStateMonitor.unregister()
-        }
-    }
+    var serverStatusLabel by remember { mutableStateOf(if (serverUrl.isBlank()) "sunucu: ayarlı değil" else "sunucu: bekleniyor") }
+    var deviceRegLabel by remember { mutableStateOf("cihaz: kayıtsız (yerel mod)") }
+    var demoErrorNote by remember { mutableStateOf<String?>(null) }
+    var healthCheckNote by remember { mutableStateOf<String?>(null) }
 
     val uploadTrigger = remember {
         UploadTrigger(
@@ -267,13 +295,20 @@ private fun CanBagiAppRoot() {
             isInternetAvailable = { connectivityMonitor.isInternetAvailable() },
             runDirectUpload = { onComplete ->
                 scope.launch {
+                    val prev = serverReachability
+                    if (serverUrl.isNotBlank()) serverReachability = ServerReachability.UPLOADING
                     try {
                         val url = ServerSettingsStore.getServerUrl(appCtx).trim()
                         if (url.isNotBlank() && consentStore.load().accepted) {
-                            withContext(Dispatchers.IO) {
+                            val summary = withContext(Dispatchers.IO) {
                                 val api = HttpUploadApi(baseUrl = url, allowInsecureHttpForTest = BuildConfig.DEBUG)
-                                VerifiedOutboxSyncer(localStore, api, connectivityMonitor, SystemClockImpl()).syncOnce()
+                                val syncer = VerifiedOutboxSyncer(localStore, api, connectivityMonitor, SystemClockImpl())
+                                syncer.syncOnce() to syncer.lastErrorNote
                             }
+                            nearbyRepo.onStoreChanged()
+                            serverReachability = if (summary.second == null) ServerReachability.REACHABLE else ServerReachability.UNREACHABLE
+                        } else {
+                            serverReachability = if (url.isBlank()) ServerReachability.NOT_CONFIGURED else prev
                         }
                     } finally {
                         onComplete()
@@ -291,18 +326,73 @@ private fun CanBagiAppRoot() {
             gattClient = gattClient,
             clock = SystemClockImpl(),
             isTestBuild = AppCryptoProvider.isTestBuild,
+            sessionRecorder = sessionRecorder,
             onStoreUpdated = {
-                nearbyRecords = localStore.allRecords()
-                outboxPendingCount = localStore.allRecords().count { !it.uploadedToServer && !localStore.isAcked(it.key) }
+                nearbyRepo.onStoreChanged()
                 uploadTrigger.triggerIfOnline()
             }
         )
     }
 
-    var serverUrl by remember { mutableStateOf(ServerSettingsStore.getServerUrl(context)) }
-    var serverStatusLabel by remember { mutableStateOf(if (serverUrl.isBlank()) "sunucu: ayarlı değil" else "sunucu: bekleniyor") }
-    var deviceRegLabel by remember { mutableStateOf("cihaz: kayıtsız (yerel mod)") }
-    var demoErrorNote by remember { mutableStateOf<String?>(null) }
+    val scanCoordinator = remember {
+        ForegroundScanCoordinator(
+            scanner = bleScanner,
+            restartGuard = ScanRestartGuard(SystemClockImpl()),
+            clock = SystemClockImpl(),
+            scheduleDelayed = { delayMs, action -> mainHandler.postDelayed(action, delayMs) },
+            postToMain = { block ->
+                if (Looper.myLooper() == Looper.getMainLooper()) block() else mainHandler.post(block)
+            },
+            sessionRecorder = sessionRecorder,
+            onBeaconFrame = { frame, _ ->
+                sessionRecorder.record(SystemClock.elapsedRealtime(), SessionEventType.BEACON_CAPTURED, "rssi" to frame.rssiDbm)
+                volunteerPipeline.onBleFrame(frame)
+            }
+        ).also { scanCoordinatorRef = it }
+    }
+    val scanUiStatus by scanCoordinator.uiStatus.collectAsState()
+
+    val btRecoveryManager = remember {
+        BluetoothStateRecoveryManager(
+            isProtectionActive = { victimUiState.protectionModeActive || protectionState.isActive },
+            restartAdvertising = {
+                victimUiState = victimController.cancelSosAndStop()
+                victimUiState = victimController.triggerSos { updated -> victimUiState = updated }
+                victimUiState.protectionModeActive
+            },
+            restartScanning = {
+                scanCoordinator.onAppForegroundChanged(true)
+                true
+            },
+            scheduleDelayed = { delayMs, action -> mainHandler.postDelayed(action, delayMs) },
+            onStateTransition = { _ -> deviceHealth = AndroidDeviceHealthChecker.check(appCtx) }
+        )
+    }
+    val btStateMonitor = remember { AndroidBluetoothStateMonitor(appCtx, btRecoveryManager) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        btStateMonitor.register()
+        val obs = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> scanCoordinator.onAppForegroundChanged(true)
+                Lifecycle.Event.ON_STOP -> scanCoordinator.onAppForegroundChanged(false)
+                Lifecycle.Event.ON_RESUME -> {
+                    deviceHealth = AndroidDeviceHealthChecker.check(appCtx)
+                    missingPermissions = BlePermissions.missingPermissions(context)
+                    capabilities = BleCapabilityProbe.probe(context)
+                    val snap = batterySource.current()
+                    victimUiState = victimController.updateBattery(snap.percent, snap.isCharging)
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(obs)
+            btStateMonitor.unregister()
+        }
+    }
 
     fun isLocationEnabled(): Boolean {
         val locMgr = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
@@ -319,6 +409,7 @@ private fun CanBagiAppRoot() {
         val url = serverUrl.trim()
         if (url.isBlank()) {
             serverStatusLabel = "sunucu: ayarlı değil"
+            serverReachability = ServerReachability.NOT_CONFIGURED
             return
         }
         scope.launch {
@@ -336,30 +427,55 @@ private fun CanBagiAppRoot() {
             when (res) {
                 is RegistrationResult.Registered -> {
                     serverStatusLabel = "sunucu: ulaşılıyor"
+                    serverReachability = ServerReachability.REACHABLE
                     deviceRegLabel = "cihaz: kayıtlı (${res.deviceIdHex.take(6)}…)"
                     demoErrorNote = null
                 }
                 is RegistrationResult.RateLimited429 -> {
                     serverStatusLabel = "sunucu: yoğun (429)"
+                    serverReachability = ServerReachability.REACHABLE
                     demoErrorNote = "Çok sık deneme yapıldı. Bir dakika bekleyin."
                 }
                 is RegistrationResult.NetworkError -> {
                     serverStatusLabel = "sunucu: ulaşılamıyor"
+                    serverReachability = ServerReachability.UNREACHABLE
                     demoErrorNote = "Sunucuya ulaşılamadı; çağrınız telefonda saklanır."
                 }
                 is RegistrationResult.InvalidResponse -> {
                     serverStatusLabel = "sunucu: geçersiz yanıt"
+                    serverReachability = ServerReachability.UNREACHABLE
                     demoErrorNote = res.detail
                 }
             }
         }
     }
 
+    fun triggerHealthCheck() {
+        val url = serverUrl.trim()
+        if (url.isBlank()) {
+            serverReachability = ServerReachability.NOT_CONFIGURED
+            healthCheckNote = "Önce sunucu adresi girin."
+            return
+        }
+        scope.launch {
+            healthCheckNote = "Bağlantı deneniyor…"
+            val res = withContext(Dispatchers.IO) {
+                HttpUploadApi.checkHealth(url, allowInsecureHttpForTest = BuildConfig.DEBUG)
+            }
+            serverReachability = if (res.ok) ServerReachability.REACHABLE else ServerReachability.UNREACHABLE
+            healthCheckNote = res.message
+        }
+    }
+
     fun triggerOutboxSync() {
         if (!consentStore.load().accepted) return
         val url = serverUrl.trim()
-        if (url.isBlank()) return
+        if (url.isBlank()) {
+            serverReachability = ServerReachability.NOT_CONFIGURED
+            return
+        }
         scope.launch {
+            serverReachability = ServerReachability.UPLOADING
             val summary = withContext(Dispatchers.IO) {
                 val api = HttpUploadApi(baseUrl = url, allowInsecureHttpForTest = BuildConfig.DEBUG)
                 val syncer = VerifiedOutboxSyncer(
@@ -370,28 +486,35 @@ private fun CanBagiAppRoot() {
                 )
                 syncer.syncOnce() to syncer.lastErrorNote
             }
-            nearbyRecords = localStore.allRecords()
-            outboxPendingCount = summary.first.pendingRemaining
+            nearbyRepo.onStoreChanged()
             if (summary.first.uploadedCount > 0) {
+                serverReachability = ServerReachability.REACHABLE
                 sessionRecorder.record(SystemClock.elapsedRealtime(), SessionEventType.UPLOAD_RESULT, "ok" to true)
                 demoErrorNote = null
             } else if (summary.second != null) {
+                serverReachability = ServerReachability.UNREACHABLE
                 sessionRecorder.record(SystemClock.elapsedRealtime(), SessionEventType.UPLOAD_RESULT, "ok" to false)
                 demoErrorNote = summary.second
+            } else {
+                serverReachability = if (connectivityMonitor.isInternetAvailable()) ServerReachability.REACHABLE else ServerReachability.UNREACHABLE
             }
         }
     }
 
     LaunchedEffect(Unit) {
-        nearbyRecords = localStore.allRecords()
+        nearbyRepo.onStoreChanged()
         if (serverUrl.isNotBlank()) triggerRegistration()
     }
 
+    LaunchedEffect(consentRecord.accepted) {
+        scanCoordinator.setConsentAccepted(consentRecord.accepted)
+    }
+
     DisposableEffect(Unit) {
-        val unobserve = connectivityMonitor.observeConnectivity { online -> isInternetAvailable = online }
+        val unobserve = connectivityMonitor.observeConnectivity { }
         onDispose {
             unobserve()
-            bleScanner.stopScanning()
+            scanCoordinator.stopAll()
             gattClient.cancelAll()
         }
     }
@@ -424,9 +547,9 @@ private fun CanBagiAppRoot() {
                         deviceRegLabel = deviceRegLabel,
                         onConsentChanged = { accepted ->
                             consentRecord = consentStore.saveConsent(accepted, System.currentTimeMillis() / 1000L)
+                            scanCoordinator.setConsentAccepted(accepted)
                             if (!accepted) {
                                 victimUiState = victimController.stopIfConsentRevoked()
-                                bleScanner.stopScanning()
                                 volunteerScanActive = false
                                 ProtectionDesiredStore.setDesired(context, false)
                                 ProtectionModeService.stop(context)
@@ -446,9 +569,7 @@ private fun CanBagiAppRoot() {
                         },
                         onRequestBatteryOptimization = {
                             runCatching {
-                                context.startActivity(
-                                    Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))
-                                )
+                                context.startActivity(BatteryOptimizationHelper.createIntent(context))
                             }
                         },
                         onCall112 = { victimUiState = victimController.open112Dialer() },
@@ -476,55 +597,68 @@ private fun CanBagiAppRoot() {
                 protectionServiceRunning = protectionState.isActive || !ProtectionDesiredStore.isDesired(context)
             )
 
-            // Faz 10 G3: Çevremde sekmesindeyken ön plan taramasını yüksek görev döngüsüyle aç, çıkınca normale döndür
-            LaunchedEffect(selectedTab, selectedFollowCall, consentRecord.accepted) {
-                if (selectedTab == 1 && selectedFollowCall == null && consentRecord.accepted) {
-                    nearbyBadgeTracker.onNearbyTabOpened(nearbyRecords.map { it.key }.toSet())
-                    nearbyBadgeCount = nearbyBadgeTracker.unreadCount
-                    bleScanner.startScanning(dutyCyclePercent = 50) { frame ->
-                        sessionRecorder.record(SystemClock.elapsedRealtime(), SessionEventType.BEACON_CAPTURED, "rssi" to frame.rssiDbm)
-                        volunteerPipeline.onBleFrame(frame)
-                        val recKey = localStore.allRecords().lastOrNull()?.kisaIdHex
-                        if (recKey != null) {
-                            latestRssiByKisaId = latestRssiByKisaId + (recKey to frame.rssiDbm)
-                        }
-                    }
-                } else if (selectedFollowCall == null && !volunteerScanActive) {
-                    bleScanner.stopScanning()
-                }
-            }
-
-            // Yeni çağrılarda rozet güncelle (Çevremde kapalıysa)
-            LaunchedEffect(nearbyRecords, selectedTab) {
-                nearbyBadgeTracker.onCallsUpdated(nearbyRecords.map { it.key }.toSet(), isNearbyTabOpen = (selectedTab == 1))
-                nearbyBadgeCount = nearbyBadgeTracker.unreadCount
+            // Faz 11 G1(b): Sekme değişimi yalnızca depo & koordinatör görünümünü bildirir; taramayı ASLA yeniden başlatmaz
+            LaunchedEffect(selectedTab, selectedFollowCall) {
+                scanCoordinator.onTabChanged(selectedTab)
+                nearbyRepo.setNearbyTabOpen(selectedTab == 1 && selectedFollowCall == null)
             }
 
             val followTarget = selectedFollowCall
             if (followTarget != null) {
+                val initialIds = remember(followTarget.recordKey) {
+                    nearbyCalls.map { it.kisaIdHex }.toSet()
+                }
                 val followCtrl = remember(followTarget.recordKey) {
                     FollowSignalController(
                         targetKisaIdHex = followTarget.kisaIdHex,
                         clock = SystemClockImpl(),
-                        targetSummaryLabel = followTarget.followSummaryLabel()
+                        targetSummaryLabel = followTarget.followSummaryLabel(),
+                        initialActiveKisaIds = initialIds
                     )
                 }
                 var followUi by remember(followTarget.recordKey) { mutableStateOf(followCtrl.uiState) }
+                var lastLoggedIndicator by remember(followTarget.recordKey) { mutableStateOf(followCtrl.uiState.indicator) }
+
+                LaunchedEffect(nearbyCalls, followTarget.recordKey) {
+                    followUi = followCtrl.onNearbyCallsSnapshot(nearbyCalls.map { it.kisaIdHex }.toSet())
+                }
 
                 LaunchedEffect(followTarget.recordKey) {
-                    bleScanner.startTargetedScan(followTarget.kisaIdHex) { frame ->
-                        val (nextUi, doHaptic) = followCtrl.onSignalSample(frame.rssiDbm, reduceMotion = reduceMotion)
+                    // Faz 11 G1(b)+G3(d): Taramayı yeniden başlatmadan abone ol (geri çağrı ana thread'dedir)
+                    scanCoordinator.subscribeFollow(followTarget.kisaIdHex) { rssiDbm ->
+                        val (nextUi, doHaptic) = followCtrl.onSignalSample(rssiDbm, reduceMotion = reduceMotion)
+                        if (nextUi.indicator != lastLoggedIndicator) {
+                            sessionRecorder.record(
+                                SystemClock.elapsedRealtime(),
+                                SessionEventType.FOLLOW_STATE_TRANSITION,
+                                "kisa_id" to nextUi.targetKisaIdShort,
+                                "from" to lastLoggedIndicator.name,
+                                "to" to nextUi.indicator.name
+                            )
+                            lastLoggedIndicator = nextUi.indicator
+                        }
                         followUi = nextUi
                         if (doHaptic) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     }
                     while (true) {
                         delay(1_000L)
-                        followUi = followCtrl.tick()
+                        val ticked = followCtrl.tick()
+                        if (ticked.indicator != lastLoggedIndicator) {
+                            sessionRecorder.record(
+                                SystemClock.elapsedRealtime(),
+                                SessionEventType.FOLLOW_STATE_TRANSITION,
+                                "kisa_id" to ticked.targetKisaIdShort,
+                                "from" to lastLoggedIndicator.name,
+                                "to" to ticked.indicator.name
+                            )
+                            lastLoggedIndicator = ticked.indicator
+                        }
+                        followUi = ticked
                     }
                 }
                 DisposableEffect(followTarget.recordKey) {
                     onDispose {
-                        bleScanner.stopScanning()
+                        scanCoordinator.unsubscribeFollow()
                         val st = followCtrl.uiState
                         sessionRecorder.record(
                             SystemClock.elapsedRealtime(),
@@ -533,7 +667,8 @@ private fun CanBagiAppRoot() {
                             "warming" to st.warmingTransitions,
                             "cooling" to st.coolingTransitions,
                             "timeouts" to st.timeoutCount,
-                            "avg_interval_ms" to (st.avgSampleIntervalMs ?: -1L)
+                            "avg_interval_ms" to (st.avgSampleIntervalMs ?: -1L),
+                            "measuring_ms" to st.measuringDurationMs
                         )
                     }
                 }
@@ -560,10 +695,6 @@ private fun CanBagiAppRoot() {
                             onSelectTab = { tab ->
                                 selectedTab = tab
                                 showDevPanel = false
-                                if (tab == 1) {
-                                    nearbyBadgeTracker.onNearbyTabOpened(nearbyRecords.map { it.key }.toSet())
-                                    nearbyBadgeCount = nearbyBadgeTracker.unreadCount
-                                }
                             }
                         )
                     }
@@ -579,6 +710,7 @@ private fun CanBagiAppRoot() {
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
+                                .statusBarsPadding()
                                 .verticalScroll(rememberScrollState())
                                 .padding(CanBagiTokens.Spacing.screenPadding),
                             verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.itemGap)
@@ -590,7 +722,26 @@ private fun CanBagiAppRoot() {
                             ) { Text("Ana Ekrana Dön", style = CanBagiTokens.Type.bodyBold) }
 
                             Text("$serverStatusLabel · $deviceRegLabel", style = CanBagiTokens.Type.secondary, color = colors.textSecondary)
+                            Text(
+                                ServerStatusFormatter.formatNearbyNetworkAndServerStatus(
+                                    isInternetAvailable = isInternetAvailable,
+                                    serverUrl = serverUrl,
+                                    reachability = serverReachability,
+                                    pendingCount = outboxPendingCount
+                                ),
+                                style = CanBagiTokens.Type.secondary,
+                                color = colors.textSecondary
+                            )
+                            Text(
+                                "Tarama: ${if (scanUiStatus.isScanning) scanUiStatus.activeProfile?.name ?: "Açık" else "Kapalı"} · Pil: ${victimUiState.batteryPercent?.let { "%$it" } ?: "bilinmiyor"}",
+                                style = CanBagiTokens.Type.secondary,
+                                color = colors.textSecondary
+                            )
+                            if (scanUiStatus.statusNote.isNotBlank()) {
+                                Text(scanUiStatus.statusNote, style = CanBagiTokens.Type.secondaryBold, color = colors.warning)
+                            }
                             demoErrorNote?.let { Text(it, style = CanBagiTokens.Type.secondary, color = colors.error) }
+                            healthCheckNote?.let { Text(it, style = CanBagiTokens.Type.secondaryBold, color = colors.info) }
                             OutlinedTextField(
                                 value = serverUrl,
                                 onValueChange = { serverUrl = it },
@@ -603,37 +754,42 @@ private fun CanBagiAppRoot() {
                                     onClick = {
                                         ServerSettingsStore.saveServerUrl(context, serverUrl)
                                             .onFailure { demoErrorNote = it.message }
-                                            .onSuccess { serverUrl = it; triggerRegistration() }
+                                            .onSuccess {
+                                                serverUrl = it
+                                                if (it.isBlank()) {
+                                                    serverReachability = ServerReachability.NOT_CONFIGURED
+                                                    serverStatusLabel = "sunucu: ayarlı değil"
+                                                } else {
+                                                    triggerRegistration()
+                                                }
+                                            }
                                     },
                                     shape = CanBagiTokens.Shapes.button,
                                     modifier = Modifier.weight(1f).heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
                                 ) { Text("Kaydet", style = CanBagiTokens.Type.secondaryBold) }
                                 OutlinedButton(
-                                    onClick = { triggerOutboxSync() },
+                                    onClick = { triggerHealthCheck() },
                                     shape = CanBagiTokens.Shapes.button,
                                     modifier = Modifier.weight(1f).heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
-                                ) { Text("Yükle", style = CanBagiTokens.Type.secondaryBold) }
+                                ) { Text("Bağlantıyı dene", style = CanBagiTokens.Type.secondaryBold) }
                             }
+                            OutlinedButton(
+                                onClick = { triggerOutboxSync() },
+                                shape = CanBagiTokens.Shapes.button,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
+                            ) { Text("Şimdi Yükle", style = CanBagiTokens.Type.secondaryBold) }
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching { context.startActivity(BatteryOptimizationHelper.createIntent(context)) }
+                                },
+                                shape = CanBagiTokens.Shapes.button,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
+                            ) { Text("Pil Ayarını Aç", style = CanBagiTokens.Type.secondaryBold) }
                             OutlinedButton(
                                 onClick = { showWizard = true; showDevPanel = false },
                                 shape = CanBagiTokens.Shapes.button,
                                 modifier = Modifier.fillMaxWidth().heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
                             ) { Text("Kurulum Sihirbazını Aç", style = CanBagiTokens.Type.secondaryBold) }
-                            Button(
-                                onClick = {
-                                    if (volunteerScanActive) {
-                                        bleScanner.stopScanning()
-                                        volunteerScanActive = false
-                                    } else {
-                                        volunteerScanActive = bleScanner.startScanning(dutyCyclePercent = 25) { frame ->
-                                            sessionRecorder.record(SystemClock.elapsedRealtime(), SessionEventType.BEACON_CAPTURED, "rssi" to frame.rssiDbm)
-                                            volunteerPipeline.onBleFrame(frame)
-                                        }
-                                    }
-                                },
-                                shape = CanBagiTokens.Shapes.button,
-                                modifier = Modifier.fillMaxWidth().heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
-                            ) { Text(if (volunteerScanActive) "Taramayı Durdur" else "Gönüllü Taramayı Başlat", style = CanBagiTokens.Type.secondaryBold) }
 
                             SessionReportSection(
                                 deviceSummaryLine = "${capabilities.manufacturer} ${capabilities.model} (API ${capabilities.apiLevel})",
@@ -683,7 +839,15 @@ private fun CanBagiAppRoot() {
                                 }
                                 victimUiState = victimController.triggerSos { updated -> victimUiState = updated }
                                 if (victimUiState.protectionModeActive) {
-                                    sessionRecorder.record(SystemClock.elapsedRealtime(), SessionEventType.ADV_START)
+                                    val dec = victimController.currentAdvModeDecision
+                                    sessionRecorder.record(
+                                        SystemClock.elapsedRealtime(),
+                                        SessionEventType.ADV_START,
+                                        "adv_mode" to dec.mode.phaseLabel,
+                                        "tx_power" to victimController.advModeConfig.txPowerLabel,
+                                        "interval_ms" to dec.mode.approxIntervalMs,
+                                        "phase" to dec.phase
+                                    )
                                 }
                             },
                             onCall112 = { victimUiState = victimController.open112Dialer() },
@@ -711,9 +875,7 @@ private fun CanBagiAppRoot() {
                                     PriorityBannerKind.OTA_RECHECK_BATTERY, PriorityBannerKind.BATTERY_OPT_DISABLED -> {
                                         otaOrAppUpdated = false
                                         runCatching {
-                                            context.startActivity(
-                                                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))
-                                            )
+                                            context.startActivity(BatteryOptimizationHelper.createIntent(context))
                                         }
                                     }
                                     PriorityBannerKind.NOTIFICATION_PERMISSION_MISSING -> {
@@ -744,23 +906,16 @@ private fun CanBagiAppRoot() {
                             }
                         )
                     } else {
-                        val callItems = nearbyRecords.map { rec ->
-                            NearbyCallItem(
-                                recordKey = rec.key,
-                                kisaIdHex = rec.kisaIdHex,
-                                ageMinutes = rec.ageMinutes,
-                                sightingCount = rec.sightingCount,
-                                rssiDbm = latestRssiByKisaId[rec.kisaIdHex],
-                                uploadedToServer = rec.uploadedToServer
-                            )
-                        }
                         NearbyAroundMeScreen(
-                            items = callItems,
+                            items = nearbyCalls,
                             isInternetAvailable = isInternetAvailable,
                             pendingCount = outboxPendingCount,
                             consentAccepted = consentRecord.accepted,
                             bluetoothEnabled = deviceHealth.bluetoothEnabled && capabilities.bluetoothEnabled,
                             hasRequiredPermissions = missingPermissions.isEmpty(),
+                            serverUrl = serverUrl,
+                            serverReachability = serverReachability,
+                            isScanRateLimited = scanUiStatus.isRateLimited,
                             onSelectCall = { item -> selectedFollowCall = item },
                             onOpenBluetooth = { runCatching { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) } },
                             onOpenSettings = {

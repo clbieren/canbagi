@@ -4,6 +4,7 @@
 
     <!-- Faz 2 B4: Afetzede ve Gönüllü Arayüz Metinleri -->
     <string name="label_battery_level">Pil: %%%1$d</string>
+    <string name="label_battery_unknown">Pil: bilinmiyor</string>
     <string name="badge_test_mode_small">TEST</string>
     <string name="sos_state_idle">Çağrı hazır</string>
     <string name="sos_state_active">Çağrı aktif</string>
@@ -60,6 +61,7 @@
     <string name="nearby_action_settings">Ayarlar</string>
     <string name="nearby_no_consent">Çevremdekileri görmek için önce izin vermelisiniz.</string>
     <string name="nearby_action_grant_consent">İzin Ver</string>
+    <string name="nearby_scan_rate_limited">Tarama kısa süre bekletiliyor</string>
     <string name="nearby_badge_stale">Eski</string>
     <string name="nearby_heard_with_people">%1$d kez duyuldu · %2$d kişi</string>
 

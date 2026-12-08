@@ -19,10 +19,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -189,7 +192,8 @@ fun ReadySosScreen(
     onWarningAction: () -> Unit = {},
     onSelectPeople: (Int) -> Unit,
     onTriggerSos: () -> Unit,
-    onCall112: () -> Unit
+    onCall112: () -> Unit,
+    topInsets: WindowInsets = WindowInsets.statusBars
 ) {
     val colors = LocalCanBagiColors.current
     val haptic = LocalHapticFeedback.current
@@ -204,6 +208,7 @@ fun ReadySosScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background)
+            .windowInsetsPadding(topInsets)
     ) {
         Column(
             modifier = Modifier
@@ -244,7 +249,9 @@ fun ReadySosScreen(
                             modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard)
                         )
                         Text(
-                            text = stringResource(R.string.label_battery_level, state.batteryPercent),
+                            text = state.batteryPercent?.let {
+                                stringResource(R.string.label_battery_level, it)
+                            } ?: stringResource(R.string.label_battery_unknown),
                             style = CanBagiTokens.Type.secondaryBold,
                             color = colors.textPrimary
                         )
@@ -617,7 +624,8 @@ fun ActiveSosScreen(
     onCall112: () -> Unit,
     onCancelSos: () -> Unit,
     onMarkSafe: () -> Unit,
-    onRestartBroadcast: () -> Unit
+    onRestartBroadcast: () -> Unit,
+    topInsets: WindowInsets = WindowInsets.statusBars
 ) {
     val colors = LocalCanBagiColors.current
     val haptic = LocalHapticFeedback.current
@@ -659,6 +667,7 @@ fun ActiveSosScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background)
+            .windowInsetsPadding(topInsets)
     ) {
         Column(
             modifier = Modifier
@@ -827,11 +836,11 @@ fun ActiveSosScreen(
                     }
 
                     // 3) Pil satırı (G6e: ≤%15 uyarısı PowerStateMachine kademesinden gelir)
-                    val lowBat = state.isLowBatteryThrottled || state.batteryPercent <= 15
-                    val batText = if (lowBat) {
-                        stringResource(R.string.status_battery_low_throttled)
-                    } else {
-                        stringResource(R.string.label_battery_level, state.batteryPercent)
+                    val lowBat = state.isLowBatteryThrottled || (state.batteryPercent != null && state.batteryPercent <= 15)
+                    val batText = when {
+                        lowBat -> stringResource(R.string.status_battery_low_throttled)
+                        state.batteryPercent != null -> stringResource(R.string.label_battery_level, state.batteryPercent)
+                        else -> stringResource(R.string.label_battery_unknown)
                     }
                     StatusListRow(
                         leadingIcon = CanBagiIcons.Battery,

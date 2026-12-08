@@ -11,12 +11,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -49,6 +52,8 @@ import com.canbagi.app.domain.FollowIndicatorState
 import com.canbagi.app.domain.FollowSignalUiState
 import com.canbagi.app.domain.NearbyCallItem
 import com.canbagi.app.domain.NearbyCallSorter
+import com.canbagi.app.domain.ServerReachability
+import com.canbagi.app.domain.ServerStatusFormatter
 import com.canbagi.app.domain.SignalStrengthLevel
 import com.canbagi.app.ui.theme.CanBagiIcons
 import com.canbagi.app.ui.theme.CanBagiTokens
@@ -67,10 +72,14 @@ fun NearbyAroundMeScreen(
     consentAccepted: Boolean = true,
     bluetoothEnabled: Boolean = true,
     hasRequiredPermissions: Boolean = true,
+    serverUrl: String = "",
+    serverReachability: ServerReachability = ServerReachability.REACHABLE,
+    isScanRateLimited: Boolean = false,
     onSelectCall: (NearbyCallItem) -> Unit = {},
     onOpenBluetooth: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
-    onRequestConsent: () -> Unit = {}
+    onRequestConsent: () -> Unit = {},
+    topInsets: WindowInsets = WindowInsets.statusBars
 ) {
     val colors = LocalCanBagiColors.current
     val sorted = NearbyCallSorter.sort(items)
@@ -79,6 +88,7 @@ fun NearbyAroundMeScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background)
+            .windowInsetsPadding(topInsets)
             .padding(
                 horizontal = CanBagiTokens.Spacing.screenPadding,
                 vertical = CanBagiTokens.Spacing.compactGap
@@ -327,7 +337,17 @@ fun NearbyAroundMeScreen(
                     }
                 }
 
-                // İnternet durumu satırı (listenin altında küçük)
+                // Faz 11 G1(d): ScanRestartGuard bekletme uyarısı
+                if (isScanRateLimited) {
+                    Text(
+                        text = stringResource(R.string.nearby_scan_rate_limited),
+                        style = CanBagiTokens.Type.secondaryBold,
+                        color = colors.warning,
+                        modifier = Modifier.testTag("nearby_scan_rate_limited_note")
+                    )
+                }
+
+                // İnternet ve sunucu durumu satırı (listenin altında küçük, Faz 11 G9 iki durumu ayırır)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap),
@@ -339,16 +359,30 @@ fun NearbyAroundMeScreen(
                     Icon(
                         imageVector = if (isInternetAvailable) CanBagiIcons.Wifi else CanBagiIcons.WifiOff,
                         contentDescription = null,
-                        tint = if (isInternetAvailable) colors.success else colors.warning,
+                        tint = when {
+                            !isInternetAvailable -> colors.warning
+                            serverReachability == ServerReachability.REACHABLE -> colors.success
+                            else -> colors.warning
+                        },
                         modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard)
                     )
-                    val netText = if (isInternetAvailable) {
-                        stringResource(R.string.volunteer_online_status)
+                    val netStatusText = if (serverUrl.isNotBlank() || serverReachability != ServerReachability.REACHABLE) {
+                        ServerStatusFormatter.formatNearbyNetworkAndServerStatus(
+                            isInternetAvailable = isInternetAvailable,
+                            serverUrl = serverUrl,
+                            reachability = serverReachability,
+                            pendingCount = pendingCount
+                        )
                     } else {
-                        stringResource(R.string.volunteer_offline_status)
+                        val netText = if (isInternetAvailable) {
+                            stringResource(R.string.volunteer_online_status)
+                        } else {
+                            stringResource(R.string.volunteer_offline_status)
+                        }
+                        "$netText · ${stringResource(R.string.volunteer_pending_count, pendingCount)}"
                     }
                     Text(
-                        text = "$netText · ${stringResource(R.string.volunteer_pending_count, pendingCount)}",
+                        text = netStatusText,
                         style = CanBagiTokens.Type.secondary,
                         color = colors.textSecondary
                     )
@@ -495,12 +529,24 @@ fun SignalStrengthBars(level: SignalStrengthLevel) {
  * - YALNIZCA bu ekranda FLAG_KEEP_SCREEN_ON etkinleştirilir ve çıkınca temizlenir.
  * - Mesafe, metre, yön oku, koordinat veya harita ASLA gösterilmez.
  */
+fun followIndicatorTextColor(
+    indicator: FollowIndicatorState,
+    colors: com.canbagi.app.ui.theme.CanBagiColorPalette
+): androidx.compose.ui.graphics.Color = when (indicator) {
+    FollowIndicatorState.WARMING -> colors.success
+    FollowIndicatorState.COOLING -> colors.warning
+    FollowIndicatorState.STEADY -> colors.textSecondary
+    FollowIndicatorState.MEASURING -> colors.info
+    FollowIndicatorState.NO_SIGNAL -> colors.textSecondary
+}
+
 @Composable
 fun FollowSignalScreen(
     uiState: FollowSignalUiState,
     onCall112: () -> Unit,
     onBack: () -> Unit,
-    onKeepScreenOnChanged: (Boolean) -> Unit = {}
+    onKeepScreenOnChanged: (Boolean) -> Unit = {},
+    topInsets: WindowInsets = WindowInsets.statusBars
 ) {
     val colors = LocalCanBagiColors.current
     val screenHeightDp = LocalConfiguration.current.screenHeightDp
@@ -516,12 +562,13 @@ fun FollowSignalScreen(
         onDispose { onKeepScreenOnChanged(false) }
     }
 
-    val indicatorColor = when (uiState.indicator) {
+    val indicatorTextColor = followIndicatorTextColor(uiState.indicator, colors)
+    val indicatorRingColor = when (uiState.indicator) {
         FollowIndicatorState.WARMING -> colors.success
         FollowIndicatorState.COOLING -> colors.warning
         FollowIndicatorState.STEADY -> colors.textSecondary
         FollowIndicatorState.MEASURING -> colors.info
-        FollowIndicatorState.NO_SIGNAL -> colors.outline
+        FollowIndicatorState.NO_SIGNAL -> colors.textSecondary
     }
     val indicatorLabel = when (uiState.indicator) {
         FollowIndicatorState.WARMING -> stringResource(R.string.follow_state_warming)
@@ -536,7 +583,7 @@ fun FollowSignalScreen(
         uiState.signalLevel == SignalStrengthLevel.MEDIUM -> CanBagiTokens.Spacing.compactGap
         else -> CanBagiTokens.Spacing.ringStrokeThin
     }
-    val ringAlpha = if (uiState.indicator == FollowIndicatorState.NO_SIGNAL) {
+    val ringBorderAlpha = if (uiState.indicator == FollowIndicatorState.NO_SIGNAL) {
         CanBagiTokens.Motion.mutedRingAlpha
     } else {
         1f
@@ -546,6 +593,7 @@ fun FollowSignalScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background)
+            .windowInsetsPadding(topInsets)
             .testTag("follow_signal_screen")
     ) {
         // Üst başlık: geri oku + "Çağrıyı takip et"
@@ -630,15 +678,14 @@ fun FollowSignalScreen(
                 }
             }
 
-            // Ortada büyük daire gösterge (240dp / kısa ekranda 200dp)
+            // Ortada büyük daire gösterge (240dp / kısa ekranda 200dp — metin rengi ASLA alpha ile soluklaştırılmaz!)
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(circleDiameter)
-                    .alpha(ringAlpha)
                     .clip(CanBagiTokens.Shapes.button)
                     .background(colors.surface)
-                    .border(ringWidth, indicatorColor, CanBagiTokens.Shapes.button)
+                    .border(ringWidth, indicatorRingColor.copy(alpha = ringBorderAlpha), CanBagiTokens.Shapes.button)
                     .testTag("follow_indicator_circle")
                     .semantics {
                         liveRegion = LiveRegionMode.Polite
@@ -652,7 +699,7 @@ fun FollowSignalScreen(
                     Text(
                         text = indicatorLabel,
                         style = CanBagiTokens.Type.largeTitle,
-                        color = indicatorColor,
+                        color = indicatorTextColor,
                         textAlign = TextAlign.Center
                     )
                     if (uiState.indicator != FollowIndicatorState.NO_SIGNAL) {

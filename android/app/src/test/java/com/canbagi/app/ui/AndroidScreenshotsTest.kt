@@ -420,6 +420,90 @@ class AndroidScreenshotsTest {
         composeRule.onNodeWithText("Pil ayarı ve hazırsınız").assertIsDisplayed()
         savePng("19_sihirbaz_4.png")
     }
+
+    @Test
+    fun s23_araOlculuyorAcik() {
+        composeRule.setContent {
+            Frame(darkTheme = false) {
+                FollowSignalScreen(
+                    uiState = FollowSignalUiState("a1b2c3", "0 dk önce duyuldu · 2 kişi", FollowIndicatorState.MEASURING, SignalStrengthLevel.MEDIUM, secondsSinceLastSeen = 1L),
+                    onCall112 = {}, onBack = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText("Ölçülüyor").assertIsDisplayed()
+        savePng("23_ara_olculuyor_acik.png")
+    }
+
+    @Test
+    fun s24_araSinyalYokKoyu() {
+        composeRule.setContent {
+            Frame(darkTheme = true) {
+                FollowSignalScreen(
+                    uiState = FollowSignalUiState("a1b2c3", "0 dk önce duyuldu", FollowIndicatorState.NO_SIGNAL, SignalStrengthLevel.WEAK, secondsSinceLastSeen = null),
+                    onCall112 = {}, onBack = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText("Sinyal yok").assertIsDisplayed()
+        savePng("24_ara_sinyal_yok_koyu.png")
+    }
+
+    @Test
+    fun s25_araIsiniyorKoyu() {
+        composeRule.setContent {
+            Frame(darkTheme = true) {
+                FollowSignalScreen(
+                    uiState = FollowSignalUiState("a1b2c3", "0 dk önce duyuldu · 2 kişi", FollowIndicatorState.WARMING, SignalStrengthLevel.STRONG, secondsSinceLastSeen = 2L),
+                    onCall112 = {}, onBack = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText("Isınıyor").assertIsDisplayed()
+        savePng("25_ara_isiniyor_koyu.png")
+    }
+
+    @Test
+    fun s26_araSoguyorKoyu() {
+        composeRule.setContent {
+            Frame(darkTheme = true) {
+                FollowSignalScreen(
+                    uiState = FollowSignalUiState("a1b2c3", "0 dk önce duyuldu · 2 kişi", FollowIndicatorState.COOLING, SignalStrengthLevel.MEDIUM, secondsSinceLastSeen = 4L),
+                    onCall112 = {}, onBack = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText("Soğuyor").assertIsDisplayed()
+        savePng("26_ara_soguyor_koyu.png")
+    }
+
+    @Test
+    fun s27_araOlculuyorKoyu() {
+        composeRule.setContent {
+            Frame(darkTheme = true) {
+                FollowSignalScreen(
+                    uiState = FollowSignalUiState("a1b2c3", "0 dk önce duyuldu · 2 kişi", FollowIndicatorState.MEASURING, SignalStrengthLevel.MEDIUM, secondsSinceLastSeen = 1L),
+                    onCall112 = {}, onBack = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText("Ölçülüyor").assertIsDisplayed()
+        savePng("27_ara_olculuyor_koyu.png")
+    }
+
+    @Test
+    fun s28_araAyniKoyu() {
+        composeRule.setContent {
+            Frame(darkTheme = true) {
+                FollowSignalScreen(
+                    uiState = FollowSignalUiState("a1b2c3", "0 dk önce duyuldu · 2 kişi", FollowIndicatorState.STEADY, SignalStrengthLevel.STRONG, secondsSinceLastSeen = 3L),
+                    onCall112 = {}, onBack = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText("Aynı").assertIsDisplayed()
+        savePng("28_ara_ayni_koyu.png")
+    }
 }
 
 /**

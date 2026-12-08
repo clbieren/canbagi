@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -68,6 +69,7 @@ fun OnboardingWizardScreen(
         modifier = Modifier
             .fillMaxWidth()
             .background(colors.background)
+            .statusBarsPadding()
             .padding(CanBagiTokens.Spacing.screenPadding)
             .semantics { contentDescription = "Kurulum sihirbazı adım $step" },
         verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.itemGap)
