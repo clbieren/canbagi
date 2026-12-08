@@ -4,10 +4,14 @@ import com.canbagi.core.SightingAggregator
 import com.canbagi.core.StoredMessageRecord
 import com.canbagi.core.TrustLevel
 import com.canbagi.protocol.DeviceIdDeriver
+import com.canbagi.protocol.FullPacketCodec
 import com.canbagi.protocol.MiniBeaconCodec
 import com.canbagi.protocol.PacketSigner
+import com.canbagi.protocol.ProtocolConstants
 import com.canbagi.protocol.SightingRecordCodec
 import com.canbagi.protocol.SightingTempKey
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 enum class CaptureOutcome {
     IGNORED_INVALID_FRAME,
@@ -16,9 +20,49 @@ enum class CaptureOutcome {
     UNRESOLVED_MINI_BEACON_STORED
 }
 
+enum class GattHintReason {
+    SERVICE_UUID,
+    COMPANY_ID_MATCH,
+    REPEATED_SAMPLES_3
+}
+
+data class MiniBeaconMetadata(
+    val peopleCount: Int? = null,
+    val batteryPercent: Int? = null,
+    val accuracyMeters: Int? = null
+)
+
 /**
- * Faz 9 A2(a)(b) — Gerçek BLE tarama -> SightingAggregator (son 5 RSSI + debounce) ->
- * GATT tam paket çekme -> başarısızsa (kisa_id, seq) çözümsüz kayıt + imzalı SightingRecord (ADR-014).
+ * Faz 11 G4(a) — Mini-Beacon veya Tam Paketten kişi sayısı, pil ve doğruluğu doğrudan çözer (GATT beklenmez).
+ */
+object MiniBeaconMetadataExtractor {
+    fun extract(payloadBytes: ByteArray): MiniBeaconMetadata {
+        if (payloadBytes.size == ProtocolConstants.MINI_BEACON_PAYLOAD_BYTES) {
+            val mini = runCatching { MiniBeaconCodec.decode(payloadBytes) }.getOrNull()
+            if (mini != null) {
+                return MiniBeaconMetadata(
+                    peopleCount = mini.peopleCount,
+                    batteryPercent = mini.batteryPercent,
+                    accuracyMeters = mini.accuracyMeters
+                )
+            }
+        }
+        val full = runCatching { FullPacketCodec.decode(payloadBytes) }.getOrNull()
+        if (full != null) {
+            return MiniBeaconMetadata(
+                peopleCount = full.peopleCount,
+                batteryPercent = full.batteryPercent,
+                accuracyMeters = full.accuracyMeters
+            )
+        }
+        return MiniBeaconMetadata()
+    }
+}
+
+/**
+ * Faz 9 A2(a)(b) + Faz 11 G4 — Gerçek BLE tarama -> SightingAggregator (son 5 RSSI + debounce) ->
+ * genişletilmiş GATT ipucu kuralı (servis UUID VEYA şirket kimliği VEYA >=3 örnek) + kisa_id başına 30 sn'de 1 deneme +
+ * toplam eşzamanlı 1 bağlantı -> başarısızsa (kisa_id, seq) çözümsüz kayıt + mini-beacon alanları listede korunur.
  */
 class VolunteerCapturePipeline(
     private val observerSigner: PacketSigner,
@@ -28,6 +72,8 @@ class VolunteerCapturePipeline(
     private val isTestBuild: Boolean = true,
     private val replayDedupWindowMs: Long = 500L,
     private val gattTimeoutMs: Long = 4_000L,
+    private val gattMinRetryIntervalPerKisaIdMs: Long = 30_000L,
+    private val sessionRecorder: SessionRecorder? = null,
     private val onStoreUpdated: () -> Unit = {}
 ) {
     private val observerDeviceId = DeviceIdDeriver.derive(observerSigner.publicKeyX509())
@@ -43,12 +89,22 @@ class VolunteerCapturePipeline(
         replayDedupWindowMs = replayDedupWindowMs
     )
 
+    private val sampleCountsByKisaId = ConcurrentHashMap<String, AtomicInteger>()
+    private val lastGattAttemptByKisaIdMs = ConcurrentHashMap<String, Long>()
+    private val gattHintCountsMap = ConcurrentHashMap<GattHintReason, AtomicInteger>()
+
+    @Volatile
+    private var gattInFlight: Boolean = false
+
     var dbWriteCount: Int = 0
         private set
     var gattAttemptCount: Int = 0
         private set
     var gattSuccessCount: Int = 0
         private set
+
+    fun gattHintCounts(): Map<GattHintReason, Int> =
+        gattHintCountsMap.entries.associate { it.key to it.value.get() }
 
     fun onBleFrame(
         frame: ScannedBleFrame,
@@ -67,13 +123,46 @@ class VolunteerCapturePipeline(
             return
         }
 
+        val nowMs = clock.monotonicMs()
+        val kisaIdHex = beacon.kisaId.joinToString("") { "%02x".format(it) }
+        val seenCount = sampleCountsByKisaId.computeIfAbsent(kisaIdHex) { AtomicInteger(0) }.incrementAndGet()
+
         val summary = aggregator.getSummary(tempKey)!!
         val gattHandle = frame.gattAddress ?: frame.deviceAddressHash
-        val shouldTryGatt = beacon.fullPacketAvailable && frame.hasGattServiceHint && gattHandle.isNotBlank()
+
+        // G4(b)(c): genişletilmiş GATT ipucu kuralı
+        val hints = mutableListOf<GattHintReason>()
+        if (frame.hasGattServiceHint) hints.add(GattHintReason.SERVICE_UUID)
+        if (frame.companyIdMatched) hints.add(GattHintReason.COMPANY_ID_MATCH)
+        if (seenCount >= 3) hints.add(GattHintReason.REPEATED_SAMPLES_3)
+
+        val lastAttempt = lastGattAttemptByKisaIdMs[kisaIdHex]
+        val cooldownElapsed = lastAttempt == null || (nowMs - lastAttempt) >= gattMinRetryIntervalPerKisaIdMs
+        val shouldTryGatt = beacon.fullPacketAvailable &&
+            gattHandle.isNotBlank() &&
+            hints.isNotEmpty() &&
+            !gattInFlight &&
+            cooldownElapsed
 
         if (shouldTryGatt) {
+            hints.forEach { reason ->
+                gattHintCountsMap.computeIfAbsent(reason) { AtomicInteger(0) }.incrementAndGet()
+            }
+            gattInFlight = true
+            lastGattAttemptByKisaIdMs[kisaIdHex] = nowMs
             gattAttemptCount++
+            sessionRecorder?.record(
+                nowMs,
+                SessionEventType.GATT_ATTEMPT,
+                "kisa_id" to kisaIdHex.take(6),
+                "hints" to hints.joinToString(",") { it.name }
+            )
+
+            var syncCompleted = false
+            var preStoredMini = false
             gattClient.fetchFullPacket(gattHandle, gattTimeoutMs) { result ->
+                syncCompleted = true
+                gattInFlight = false
                 val fullBytes = result.getOrNull()
                 val decodedFull = if (fullBytes != null) {
                     runCatching {
@@ -89,12 +178,26 @@ class VolunteerCapturePipeline(
                 if (decodedFull != null) {
                     gattSuccessCount++
                     dbWriteCount += 2
+                    sessionRecorder?.record(clock.monotonicMs(), SessionEventType.GATT_SUCCESS, "kisa_id" to kisaIdHex.take(6))
                     onStoreUpdated()
                     onComplete(CaptureOutcome.FULL_PACKET_RESOLVED)
                 } else {
-                    storeUnresolvedMiniBeacon(beacon.kisaId, beacon.seq, beacon.ageMinutes, beacon.batteryPercent, frame.manufacturerData, tempKey)
+                    sessionRecorder?.record(
+                        clock.monotonicMs(),
+                        SessionEventType.GATT_ERROR,
+                        "kisa_id" to kisaIdHex.take(6),
+                        "err" to (result.exceptionOrNull()?.message ?: "failed")
+                    )
+                    if (!preStoredMini) {
+                        storeUnresolvedMiniBeacon(beacon.kisaId, beacon.seq, beacon.ageMinutes, beacon.batteryPercent, frame.manufacturerData, tempKey)
+                    }
                     onComplete(CaptureOutcome.UNRESOLVED_MINI_BEACON_STORED)
                 }
+            }
+            // Asenkron gerçek BLE'de kullanıcı kişi sayısını GATT'ı beklemeden hemen görsün
+            if (!syncCompleted) {
+                preStoredMini = true
+                storeUnresolvedMiniBeacon(beacon.kisaId, beacon.seq, beacon.ageMinutes, beacon.batteryPercent, frame.manufacturerData, tempKey)
             }
         } else {
             storeUnresolvedMiniBeacon(beacon.kisaId, beacon.seq, beacon.ageMinutes, beacon.batteryPercent, frame.manufacturerData, tempKey)

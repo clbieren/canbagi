@@ -5,7 +5,10 @@ import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import androidx.work.Constraints
@@ -22,7 +25,9 @@ import com.canbagi.app.domain.EmergencyDialer
 import com.canbagi.app.domain.LocalStore
 import com.canbagi.app.domain.LocationSnapshot
 import com.canbagi.app.domain.LocationSource
+import com.canbagi.app.domain.NetworkStateTracker
 import com.canbagi.app.domain.VerifiedOutboxSyncer
+import kotlinx.coroutines.flow.StateFlow
 import com.canbagi.app.spike.SpikeConfig
 import com.canbagi.core.InMemoryMessageStore
 import com.canbagi.core.StoredMessageRecord
@@ -48,23 +53,60 @@ class AndroidEmergencyDialer(private val context: Context) : EmergencyDialer {
     }
 }
 
-class AndroidConnectivityMonitor(private val context: Context) : ConnectivityMonitor {
+class AndroidConnectivityMonitor(
+    private val context: Context,
+    debounceMs: Long = 1_000L,
+    onTransition: (Boolean) -> Unit = {}
+) : ConnectivityMonitor {
     private val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val tracker = NetworkStateTracker(
+        clock = SystemClockImpl(),
+        scheduleDelayed = { delayMs, action -> mainHandler.postDelayed(action, delayMs) },
+        postToMain = { block ->
+            if (Looper.myLooper() == Looper.getMainLooper()) block() else mainHandler.post(block)
+        },
+        debounceMs = debounceMs,
+        onTransition = onTransition
+    )
+    val isOnlineFlow: StateFlow<Boolean> get() = tracker.isOnline
 
-    override fun isInternetAvailable(): Boolean {
-        val active = cm?.activeNetwork ?: return false
-        val caps = cm.getNetworkCapabilities(active) ?: return false
-        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-    }
+    override fun isInternetAvailable(): Boolean = tracker.isOnlineNow()
 
     override fun observeConnectivity(onChanged: (Boolean) -> Unit): () -> Unit {
         val manager = cm ?: return {}
+        val request = NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .build()
         val callback = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) = onChanged(true)
-            override fun onLost(network: Network) = onChanged(isInternetAvailable())
+            override fun onAvailable(network: Network) {
+                tracker.onAvailable(network.networkHandle)
+                onChanged(tracker.isOnlineNow())
+            }
+
+            override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+                val hasInternet = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                val validated = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                tracker.onCapabilitiesChanged(network.networkHandle, hasInternet, validated)
+                onChanged(tracker.isOnlineNow())
+            }
+
+            override fun onBlockedStatusChanged(network: Network, blocked: Boolean) {
+                tracker.onBlockedStatusChanged(network.networkHandle, blocked)
+                onChanged(tracker.isOnlineNow())
+            }
+
+            override fun onLost(network: Network) {
+                tracker.onLost(network.networkHandle)
+                onChanged(tracker.isOnlineNow())
+            }
+
+            override fun onUnavailable() {
+                tracker.onUnavailable()
+                onChanged(false)
+            }
         }
-        runCatching { manager.registerDefaultNetworkCallback(callback) }
+        runCatching { manager.registerNetworkCallback(request, callback) }
         return { runCatching { manager.unregisterNetworkCallback(callback) } }
     }
 }

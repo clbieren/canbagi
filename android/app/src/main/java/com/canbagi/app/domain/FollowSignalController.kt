@@ -32,6 +32,8 @@ data class NearbyCallItem(
     val ageMinutes: Int,
     val sightingCount: Int,
     val peopleCount: Int? = null,
+    val batteryPercent: Int? = null,
+    val accuracyMeters: Int? = null,
     val rssiDbm: Int? = null,
     val uploadedToServer: Boolean = false
 ) {
