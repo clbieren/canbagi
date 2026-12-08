@@ -129,7 +129,9 @@ class AndroidBleScanner(
     private val context: Context,
     private val restartGuard: ScanRestartGuard = ScanRestartGuard(SystemClockImpl()),
     private val useInternalGuard: Boolean = true,
-    private val onGuardRateLimited: (Long) -> Unit = {}
+    private val onGuardRateLimited: (Long) -> Unit = {},
+    private val rawMetricsTracker: com.canbagi.app.domain.RawRadioMetricsTracker? = null,
+    private val onRawScanObserved: (Int?) -> Unit = {}
 ) : BleScanner {
     private var callback: ScanCallback? = null
     private var pendingScanIntent: PendingIntent? = null
@@ -183,15 +185,24 @@ class AndroidBleScanner(
         val isRealtime = params.profile == com.canbagi.app.domain.ScanProfile.FOREGROUND_REALTIME
         val mode = if (isRealtime) ScanSettings.SCAN_MODE_LOW_LATENCY else ScanSettings.SCAN_MODE_LOW_POWER
         val reportDelay = if (isRealtime) 0L else params.reportDelayMs.coerceIn(0L, 5_000L)
-        val settings = ScanSettings.Builder()
+        val settingsBuilder = ScanSettings.Builder()
             .setScanMode(mode)
             .setCallbackType(ScanSettings.CALLBACK_TYPE_ALL_MATCHES)
             .setMatchMode(ScanSettings.MATCH_MODE_AGGRESSIVE)
             .setReportDelay(reportDelay)
-            .build()
+        if (params.filterStrategy == com.canbagi.app.domain.ScanFilterStrategy.HARDWARE_COMPANY_ID_MAX_MATCHES) {
+            settingsBuilder.setNumOfMatches(ScanSettings.MATCH_NUM_MAX_ADVERTISEMENT)
+        }
+        val settings = settingsBuilder.build()
+        val filters = when (params.filterStrategy) {
+            com.canbagi.app.domain.ScanFilterStrategy.UNFILTERED_SW_COMPANY_ID -> emptyList()
+            else -> listOf(filter)
+        }
 
         fun dispatchResult(result: ScanResult) {
-            val mfg = result.scanRecord?.getManufacturerSpecificData(SpikeConfig.TEST_COMPANY_ID) ?: return
+            val mfg = result.scanRecord?.getManufacturerSpecificData(SpikeConfig.TEST_COMPANY_ID)
+            rawMetricsTracker?.onCompanyIdDecision(matched = mfg != null)
+            if (mfg == null) return
             val hash = sha256ShortHex(result.device.address)
             val phy = when (result.primaryPhy) {
                 BluetoothDevice.PHY_LE_1M -> BlePhyType.LE_1M
@@ -214,11 +225,18 @@ class AndroidBleScanner(
 
         val cb = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
+                rawMetricsTracker?.onRawScanCallback(com.canbagi.app.domain.ScanCallbackKind.SINGLE, packetCountInCallback = 1)
+                onRawScanObserved(result.rssi)
                 consecutiveFailures = 0
                 dispatchResult(result)
             }
 
             override fun onBatchScanResults(results: MutableList<ScanResult>) {
+                rawMetricsTracker?.onRawScanCallback(
+                    com.canbagi.app.domain.ScanCallbackKind.BATCH,
+                    packetCountInCallback = results.size.coerceAtLeast(1)
+                )
+                onRawScanObserved(results.firstOrNull()?.rssi)
                 consecutiveFailures = 0
                 for (r in results) dispatchResult(r)
             }
@@ -236,7 +254,7 @@ class AndroidBleScanner(
         }
         callback = cb
         return runCatching {
-            scanner.startScan(listOf(filter), settings, cb)
+            scanner.startScan(filters, settings, cb)
             scanning = true
             true
         }.getOrDefault(false)

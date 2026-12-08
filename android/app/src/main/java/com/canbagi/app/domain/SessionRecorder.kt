@@ -11,8 +11,11 @@ enum class SessionEventType {
     ADV_MODE_CHANGE,
     SCAN_START,
     SCAN_STOP,
+    SCAN_START_BLOCKED,
     SCAN_GUARD_RATE_LIMITED,
     SCAN_PROFILE_CHANGE,
+    SCAN_PROFILE_RATE_LIMITED,
+    SCAN_EXPERIMENT_RESULT,
     BEACON_CAPTURED,
     GATT_ATTEMPT,
     GATT_SUCCESS,
@@ -20,14 +23,19 @@ enum class SessionEventType {
     FULL_PACKET_DECODED,
     STORE_WRITE,
     OUTBOX_COUNT,
+    UPLOAD_ATTEMPT,
     UPLOAD_RESULT,
+    SERVER_HEALTH_CHECK,
     POWER_TIER,
+    POWER_TIER_CHANGE,
     BATTERY_PCT,
+    BATTERY_OPT_INTENT,
     SCREEN_STATE,
     FGS_LIFECYCLE,
     PREREQ_CHANGE,
     FOLLOW_SESSION,
     FOLLOW_STATE_TRANSITION,
+    SOS_LIFECYCLE,
     NETWORK_STATE
 }
 
@@ -323,13 +331,24 @@ class SessionRecorder(
         targetFile: File,
         deviceCapabilityBlock: String,
         diagnosticsBlock: String = "",
-        externalIntervalStats: List<KisaIdIntervalStats> = emptyList()
+        externalIntervalStats: List<KisaIdIntervalStats> = emptyList(),
+        rawRadioLines: List<String> = emptyList(),
+        experimentTableText: String = ""
     ): File {
         val summary = computeSummary(externalIntervalStats)
         val lines = readRawLines()
         targetFile.parentFile?.mkdirs()
         val content = buildString {
             appendLine(summary.formatText())
+            if (rawRadioLines.isNotEmpty()) {
+                appendLine("=== HAM RADYO OLCUMU VE ELEME HUNISI (FAZ 12 G1) ===")
+                for (r in rawRadioLines) appendLine(r)
+                appendLine()
+            }
+            if (experimentTableText.isNotBlank()) {
+                appendLine(experimentTableText.trim())
+                appendLine()
+            }
             if (diagnosticsBlock.isNotBlank()) {
                 appendLine("=== AYAR SAGLIK VE DAYANIKLILIK RAPORU (FAZ 9.5) ===")
                 appendLine(diagnosticsBlock.trim())

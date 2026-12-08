@@ -113,11 +113,18 @@ enum class ScanProfile {
     BACKGROUND_LOW_POWER
 }
 
+enum class ScanFilterStrategy {
+    HARDWARE_COMPANY_ID,
+    UNFILTERED_SW_COMPANY_ID,
+    HARDWARE_COMPANY_ID_MAX_MATCHES
+}
+
 data class ScanStartParams(
     val profile: ScanProfile,
     val dutyCyclePercent: Int,
     val reportDelayMs: Long,
-    val filterKind: String
+    val filterKind: String,
+    val filterStrategy: ScanFilterStrategy = ScanFilterStrategy.HARDWARE_COMPANY_ID
 )
 
 interface BleScanner {

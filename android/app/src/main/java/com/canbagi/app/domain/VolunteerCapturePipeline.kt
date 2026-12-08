@@ -74,6 +74,7 @@ class VolunteerCapturePipeline(
     private val gattTimeoutMs: Long = 4_000L,
     private val gattMinRetryIntervalPerKisaIdMs: Long = 30_000L,
     private val sessionRecorder: SessionRecorder? = null,
+    private val rawMetricsTracker: RawRadioMetricsTracker? = null,
     private val onStoreUpdated: () -> Unit = {}
 ) {
     private val observerDeviceId = DeviceIdDeriver.derive(observerSigner.publicKeyX509())
@@ -112,12 +113,14 @@ class VolunteerCapturePipeline(
     ) {
         val beacon = runCatching { MiniBeaconCodec.decode(frame.manufacturerData) }.getOrNull()
         if (beacon == null) {
+            rawMetricsTracker?.onAggregatorDecision(accepted = false)
             onComplete(CaptureOutcome.IGNORED_INVALID_FRAME)
             return
         }
 
         val tempKey = SightingTempKey(beacon.kisaId, beacon.seq)
         val accepted = aggregator.recordObservation(tempKey, frame.rssiDbm, frame.phy)
+        rawMetricsTracker?.onAggregatorDecision(accepted = accepted)
         if (!accepted) {
             onComplete(CaptureOutcome.DEBOUNCED_DUPLICATE)
             return

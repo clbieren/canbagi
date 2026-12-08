@@ -15,7 +15,8 @@ import kotlinx.coroutines.flow.asStateFlow
 class NearbyCallsRepository(
     private val store: LocalStore,
     private val postToMain: (() -> Unit) -> Unit = { it() },
-    private val rssiProvider: (kisaIdHex: String) -> Int? = { null }
+    private val rssiProvider: (kisaIdHex: String) -> Int? = { null },
+    private val rawMetricsTracker: RawRadioMetricsTracker? = null
 ) {
     private val badgeTracker = NearbyBadgeTracker()
     private var isTabOpen: Boolean = false
@@ -73,6 +74,7 @@ class NearbyCallsRepository(
         }
 
         val keys = items.map { it.kisaIdHex }.toSet()
+        rawMetricsTracker?.onListedCount(items.size)
         badgeTracker.onCallsUpdated(keys, isNearbyTabOpen = isTabOpen)
         val badge = badgeTracker.unreadCount
 

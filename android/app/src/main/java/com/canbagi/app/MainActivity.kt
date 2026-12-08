@@ -56,11 +56,14 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.canbagi.app.domain.BleErrorTracker
 import com.canbagi.app.domain.BleHardwareProfile
 import com.canbagi.app.domain.BluetoothStateRecoveryManager
+import com.canbagi.app.domain.ExperimentRunState
 import com.canbagi.app.domain.FollowSignalController
 import com.canbagi.app.domain.ForegroundScanCoordinator
 import com.canbagi.app.domain.NearbyCallItem
 import com.canbagi.app.domain.NearbyCallsRepository
 import com.canbagi.app.domain.PriorityBannerKind
+import com.canbagi.app.domain.RawRadioMetricsTracker
+import com.canbagi.app.domain.ScanExperimentRunner
 import com.canbagi.app.domain.ScanRestartGuard
 import com.canbagi.app.domain.ServerReachability
 import com.canbagi.app.domain.ServerStatusFormatter
@@ -69,6 +72,7 @@ import com.canbagi.app.domain.SessionRecorder
 import com.canbagi.app.domain.SharedPrefsConsentStore
 import com.canbagi.app.domain.SharedPrefsSosUiStateStore
 import com.canbagi.app.domain.SystemChangeDetector
+import com.canbagi.app.domain.ThrottledBeaconSummaryLogger
 import com.canbagi.app.domain.UploadTrigger
 import com.canbagi.app.domain.VerifiedOutboxSyncer
 import com.canbagi.app.domain.VictimSosController
@@ -253,7 +257,29 @@ private fun CanBagiAppRoot() {
     }
     val isInternetAvailable by connectivityMonitor.isOnlineFlow.collectAsState()
 
-    val bleScanner = remember { AndroidBleScanner(appCtx, useInternalGuard = false) }
+    val rawMetricsTracker = remember { RawRadioMetricsTracker(SystemClockImpl()) }
+    val throttledBeaconLogger = remember {
+        ThrottledBeaconSummaryLogger(summaryIntervalMs = 1_000L) { tMs, kisaShort, avgRssi, rawCount ->
+            sessionRecorder.record(
+                tMs,
+                SessionEventType.BEACON_CAPTURED,
+                "kisa_id" to kisaShort,
+                "rssi" to avgRssi,
+                "ham_sayisi" to rawCount
+            )
+        }
+    }
+    var experimentState by remember { mutableStateOf(ExperimentRunState()) }
+    lateinit var experimentRunnerRef: ScanExperimentRunner
+
+    val bleScanner = remember {
+        AndroidBleScanner(
+            appCtx,
+            useInternalGuard = false,
+            rawMetricsTracker = rawMetricsTracker,
+            onRawScanObserved = { rssi -> experimentRunnerRef.onRawFrameObserved(rssi) }
+        )
+    }
     val gattClient = remember { AndroidGattClientTransport(appCtx) }
     var volunteerScanActive by remember { mutableStateOf(false) }
 
@@ -264,7 +290,8 @@ private fun CanBagiAppRoot() {
             postToMain = { block ->
                 if (Looper.myLooper() == Looper.getMainLooper()) block() else mainHandler.post(block)
             },
-            rssiProvider = { kisaHex -> scanCoordinatorRef.latestRssiSnapshot()[kisaHex] }
+            rssiProvider = { kisaHex -> scanCoordinatorRef.latestRssiSnapshot()[kisaHex] },
+            rawMetricsTracker = rawMetricsTracker
         )
     }
     val nearbyCalls by nearbyRepo.calls.collectAsState()
@@ -327,11 +354,23 @@ private fun CanBagiAppRoot() {
             clock = SystemClockImpl(),
             isTestBuild = AppCryptoProvider.isTestBuild,
             sessionRecorder = sessionRecorder,
+            rawMetricsTracker = rawMetricsTracker,
             onStoreUpdated = {
                 nearbyRepo.onStoreChanged()
                 uploadTrigger.triggerIfOnline()
             }
         )
+    }
+
+    val experimentRunner = remember {
+        ScanExperimentRunner(
+            scanner = bleScanner,
+            clock = SystemClockImpl(),
+            scheduleDelayed = { delayMs, action -> mainHandler.postDelayed(action, delayMs) },
+            setGattSuspended = { suspended -> if (suspended) gattClient.cancelAll() },
+            sessionRecorder = sessionRecorder,
+            onStateUpdated = { st -> experimentState = st }
+        ).also { experimentRunnerRef = it }
     }
 
     val scanCoordinator = remember {
@@ -344,8 +383,15 @@ private fun CanBagiAppRoot() {
                 if (Looper.myLooper() == Looper.getMainLooper()) block() else mainHandler.post(block)
             },
             sessionRecorder = sessionRecorder,
-            onBeaconFrame = { frame, _ ->
-                sessionRecorder.record(SystemClock.elapsedRealtime(), SessionEventType.BEACON_CAPTURED, "rssi" to frame.rssiDbm)
+            rawMetricsTracker = rawMetricsTracker,
+            onBeaconFrame = { frame, kisaIdHex ->
+                if (!kisaIdHex.isNullOrBlank()) {
+                    throttledBeaconLogger.onDecodedBeacon(
+                        SystemClock.elapsedRealtime(),
+                        kisaIdHex,
+                        frame.rssiDbm
+                    )
+                }
                 volunteerPipeline.onBleFrame(frame)
             }
         ).also { scanCoordinatorRef = it }
@@ -786,6 +832,30 @@ private fun CanBagiAppRoot() {
                                 modifier = Modifier.fillMaxWidth().heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
                             ) { Text("Pil Ayarını Aç", style = CanBagiTokens.Type.secondaryBold) }
                             OutlinedButton(
+                                onClick = {
+                                    if (experimentState.isRunning) {
+                                        experimentRunner.cancelExperiment()
+                                        scanCoordinator.onAppForegroundChanged(true)
+                                    } else {
+                                        experimentRunner.startExperiment()
+                                    }
+                                },
+                                shape = CanBagiTokens.Shapes.button,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
+                            ) {
+                                Text(
+                                    if (experimentState.isRunning) {
+                                        "Tarama Deneyini Durdur (${experimentState.activeVariant?.label ?: ""})"
+                                    } else {
+                                        "Tarama Deneyi Başlat (A/B/C 3×60 sn)"
+                                    },
+                                    style = CanBagiTokens.Type.secondaryBold
+                                )
+                            }
+                            if (experimentState.tableText.isNotBlank()) {
+                                Text(experimentState.tableText, style = CanBagiTokens.Type.secondary, color = colors.textPrimary)
+                            }
+                            OutlinedButton(
                                 onClick = { showWizard = true; showDevPanel = false },
                                 shape = CanBagiTokens.Shapes.button,
                                 modifier = Modifier.fillMaxWidth().heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
@@ -815,11 +885,14 @@ private fun CanBagiAppRoot() {
                                             fgsStartCount = ProtectionModeService.startCount.get(),
                                             fgsDestroyCount = ProtectionModeService.destroyCount.get()
                                         )
+                                        throttledBeaconLogger.flush()
                                         sessionRecorder.exportReportTxt(
                                             targetFile = reportFile,
                                             deviceCapabilityBlock = block,
                                             diagnosticsBlock = diag,
-                                            externalIntervalStats = scanCoordinator.intervalTracker.allStats()
+                                            externalIntervalStats = scanCoordinator.intervalTracker.allStats(),
+                                            rawRadioLines = rawMetricsTracker.snapshot().formatSummaryLines(),
+                                            experimentTableText = experimentState.tableText
                                         )
                                         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", reportFile)
                                         val share = Intent(Intent.ACTION_SEND).apply {
