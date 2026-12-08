@@ -697,6 +697,9 @@ private fun CanBagiAppRoot() {
             if (!experimentState.isRunning) {
                 scanOrchestrator.currentListeningState(currentScanPrereqs())
             }
+            if (nearbyCalls.isNotEmpty()) {
+                nearbyRepo.onStoreChanged()
+            }
         }
     }
 
