@@ -50,18 +50,51 @@ data class SessionSummary(
     val uploadSuccessCount: Int,
     val uploadFailureCount: Int,
     val processRestartCount: Int,
-    val powerTierCounts: Map<String, Int>
+    val powerTierCounts: Map<String, Int>,
+    // Faz 11 G10 ek metrikleri
+    val advModesObserved: List<String> = emptyList(),
+    val advModeTransitions: Int = 0,
+    val scanModesObserved: List<String> = emptyList(),
+    val scanProfileTransitions: Int = 0,
+    val scanGuardRejections: Int = 0,
+    val gattHintCounts: Map<String, Int> = emptyMap(),
+    val kisaIdIntervalStats: List<KisaIdIntervalStats> = emptyList(),
+    val followStateTransitions: Int = 0,
+    val followMeasuringTotalMs: Long = 0L,
+    val networkOnlineTransitions: Int = 0,
+    val networkOfflineTransitions: Int = 0,
+    val batteryStartPercent: Int? = null,
+    val batteryEndPercent: Int? = null,
+    val batteryChargingSeen: Boolean = false
 ) {
     fun formatText(): String {
         val tiers = if (powerTierCounts.isEmpty()) "yok" else powerTierCounts.entries.joinToString(", ") { "${it.key}=${it.value}" }
+        val advModes = if (advModesObserved.isEmpty()) "yok" else advModesObserved.joinToString(" -> ")
+        val scanModes = if (scanModesObserved.isEmpty()) "yok" else scanModesObserved.joinToString(" -> ")
+        val gattHints = if (gattHintCounts.isEmpty()) "yok" else gattHintCounts.entries.joinToString(", ") { "${it.key}=${it.value}" }
+        val intervalLine = if (kisaIdIntervalStats.isEmpty()) {
+            "yok"
+        } else {
+            kisaIdIntervalStats.joinToString("; ") { st ->
+                "${st.kisaIdHex.take(6)}(n=${st.sampleCount}, med=${st.medianIntervalMs ?: "NA"}, p90=${st.p90IntervalMs ?: "NA"}, maxGap=${st.longestSilenceMs})"
+            }
+        }
         return buildString {
             appendLine("=== CANBAGI SEANS OZETI ===")
             appendLine("Toplam olay: $totalEvents")
             appendLine("Yayin suresi (ms): $advDurationMs")
+            appendLine("Yayin modlari: $advModes (gecis=$advModeTransitions)")
+            appendLine("Tarama modlari: $scanModes (profil_gecisi=$scanProfileTransitions)")
+            appendLine("ScanRestartGuard red sayaci: $scanGuardRejections")
             appendLine("Toplam yakalama: $totalCaptures")
             appendLine("En uzun sessizlik (ms): $longestSilenceMs")
+            appendLine("kisa_id aralik istatistikleri (ortanca/P90/sessizlik ms): $intervalLine")
             appendLine("Ortalama RSSI (dBm): ${avgRssiDbm ?: "NA"}")
             appendLine("GATT: $gattSuccesses/$gattAttempts (%$gattSuccessPercent), hata133=$gattErr133Count")
+            appendLine("GATT ipucu kurallari: $gattHints")
+            appendLine("Ara durum gecisleri: $followStateTransitions, Olculuyor toplam (ms): $followMeasuringTotalMs")
+            appendLine("Ag gecisleri: online=$networkOnlineTransitions, offline=$networkOfflineTransitions")
+            appendLine("Pil serisi (%): baslangic=${batteryStartPercent ?: "NA"}, bitis=${batteryEndPercent ?: "NA"}, sarj=$batteryChargingSeen")
             appendLine("Yukleme: basarili=$uploadSuccessCount, hatali=$uploadFailureCount")
             appendLine("Surec baslatma: $processRestartCount")
             appendLine("Guc kademesi dagilimi: $tiers")
@@ -130,7 +163,9 @@ class SessionRecorder(
         if (logFile.exists()) logFile.writeText("", Charsets.UTF_8)
     }
 
-    fun computeSummary(): SessionSummary {
+    fun computeSummary(
+        externalIntervalStats: List<KisaIdIntervalStats> = emptyList()
+    ): SessionSummary {
         val lines = readRawLines()
         var advStartMs: Long? = null
         var advDurationMs = 0L
@@ -145,13 +180,36 @@ class SessionRecorder(
         var uploadFail = 0
         var restarts = 0
         val tiers = LinkedHashMap<String, Int>()
+        val advModesObserved = mutableListOf<String>()
+        var advModeTransitions = 0
+        val scanModesObserved = mutableListOf<String>()
+        var scanProfileTransitions = 0
+        var scanGuardRejections = 0
+        val gattHintCounts = LinkedHashMap<String, Int>()
+        val eventIntervalTracker = KisaIdIntervalTracker()
+        var followStateTransitions = 0
+        var followMeasuringTotalMs = 0L
+        var networkOnlineTransitions = 0
+        var networkOfflineTransitions = 0
+        var batteryStartPercent: Int? = null
+        var batteryEndPercent: Int? = null
+        var batteryChargingSeen = false
 
         for (line in lines) {
             val tMs = extractLongField(line, "tMs") ?: continue
             val ev = extractStringField(line, "ev") ?: continue
             when (ev) {
                 SessionEventType.APP_PROCESS_START.name -> restarts++
-                SessionEventType.ADV_START.name -> if (advStartMs == null) advStartMs = tMs
+                SessionEventType.ADV_START.name -> {
+                    if (advStartMs == null) advStartMs = tMs
+                    val mode = extractStringField(line, "adv_mode") ?: extractStringField(line, "mode")
+                    if (!mode.isNullOrBlank()) advModesObserved.add(mode)
+                }
+                SessionEventType.ADV_MODE_CHANGE.name -> {
+                    advModeTransitions++
+                    val mode = extractStringField(line, "adv_mode") ?: extractStringField(line, "mode")
+                    if (!mode.isNullOrBlank()) advModesObserved.add(mode)
+                }
                 SessionEventType.ADV_STOP.name -> {
                     val s = advStartMs
                     if (s != null && tMs >= s) {
@@ -159,6 +217,14 @@ class SessionRecorder(
                     }
                     advStartMs = null
                 }
+                SessionEventType.SCAN_START.name -> {
+                    val mode = extractStringField(line, "mode")
+                    val profile = extractStringField(line, "profile")
+                    val label = listOfNotNull(mode, profile).joinToString("/")
+                    if (label.isNotBlank()) scanModesObserved.add(label)
+                }
+                SessionEventType.SCAN_PROFILE_CHANGE.name -> scanProfileTransitions++
+                SessionEventType.SCAN_GUARD_RATE_LIMITED.name -> scanGuardRejections++
                 SessionEventType.BEACON_CAPTURED.name -> {
                     totalCaptures++
                     val prev = lastCaptureMs
@@ -168,8 +234,16 @@ class SessionRecorder(
                     }
                     lastCaptureMs = tMs
                     extractStringField(line, "rssi")?.toIntOrNull()?.let { rssiValues.add(it) }
+                    extractStringField(line, "kisa_id")?.take(6)?.let { kisa ->
+                        if (kisa.isNotBlank()) eventIntervalTracker.recordSample(kisa, tMs)
+                    }
                 }
-                SessionEventType.GATT_ATTEMPT.name -> gattAttempts++
+                SessionEventType.GATT_ATTEMPT.name -> {
+                    gattAttempts++
+                    extractStringField(line, "hints")?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }?.forEach { hint ->
+                        gattHintCounts[hint] = (gattHintCounts[hint] ?: 0) + 1
+                    }
+                }
                 SessionEventType.GATT_SUCCESS.name -> gattSuccesses++
                 SessionEventType.GATT_ERROR.name -> {
                     if (extractStringField(line, "code") == "133" || line.contains("133")) {
@@ -183,11 +257,33 @@ class SessionRecorder(
                     val tier = extractStringField(line, "tier") ?: "UNKNOWN"
                     tiers[tier] = (tiers[tier] ?: 0) + 1
                 }
+                SessionEventType.FOLLOW_STATE_TRANSITION.name -> followStateTransitions++
+                SessionEventType.FOLLOW_SESSION.name -> {
+                    extractStringField(line, "measuring_ms")?.toLongOrNull()?.let { ms ->
+                        if (ms > 0L) followMeasuringTotalMs += ms
+                    }
+                }
+                SessionEventType.NETWORK_STATE.name -> {
+                    when (extractStringField(line, "online")) {
+                        "true" -> networkOnlineTransitions++
+                        "false" -> networkOfflineTransitions++
+                    }
+                }
+                SessionEventType.BATTERY_PCT.name -> {
+                    extractStringField(line, "pct")?.toIntOrNull()?.let { pct ->
+                        if (batteryStartPercent == null) batteryStartPercent = pct
+                        batteryEndPercent = pct
+                    }
+                    if (extractStringField(line, "charging") == "true") {
+                        batteryChargingSeen = true
+                    }
+                }
             }
         }
 
         val avgRssi = if (rssiValues.isEmpty()) null else rssiValues.average().roundToInt()
         val gattPct = if (gattAttempts == 0) 0 else ((gattSuccesses * 100.0) / gattAttempts).roundToInt()
+        val resolvedStats = if (externalIntervalStats.isNotEmpty()) externalIntervalStats else eventIntervalTracker.allStats()
 
         return SessionSummary(
             totalEvents = lines.size,
@@ -202,19 +298,34 @@ class SessionRecorder(
             uploadSuccessCount = uploadOk,
             uploadFailureCount = uploadFail,
             processRestartCount = restarts,
-            powerTierCounts = tiers
+            powerTierCounts = tiers,
+            advModesObserved = advModesObserved.distinct(),
+            advModeTransitions = advModeTransitions,
+            scanModesObserved = scanModesObserved.distinct(),
+            scanProfileTransitions = scanProfileTransitions,
+            scanGuardRejections = scanGuardRejections,
+            gattHintCounts = gattHintCounts,
+            kisaIdIntervalStats = resolvedStats,
+            followStateTransitions = followStateTransitions,
+            followMeasuringTotalMs = followMeasuringTotalMs,
+            networkOnlineTransitions = networkOnlineTransitions,
+            networkOfflineTransitions = networkOfflineTransitions,
+            batteryStartPercent = batteryStartPercent,
+            batteryEndPercent = batteryEndPercent,
+            batteryChargingSeen = batteryChargingSeen
         )
     }
 
     /**
-     * Faz 9 C3 + Faz 9.5 G9(a) — Özet üstte, sağlık/hata teşhis bloğu ve olay kayıtları altta tek .txt dosyası üretir.
+     * Faz 9 C3 + Faz 9.5 G9(a) + Faz 11 G10 — Özet üstte, sağlık/hata teşhis bloğu ve olay kayıtları altta tek .txt dosyası üretir.
      */
     fun exportReportTxt(
         targetFile: File,
         deviceCapabilityBlock: String,
-        diagnosticsBlock: String = ""
+        diagnosticsBlock: String = "",
+        externalIntervalStats: List<KisaIdIntervalStats> = emptyList()
     ): File {
-        val summary = computeSummary()
+        val summary = computeSummary(externalIntervalStats)
         val lines = readRawLines()
         targetFile.parentFile?.mkdirs()
         val content = buildString {

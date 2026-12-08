@@ -119,3 +119,40 @@ Beklenen (doğrulanmadı): rozet **"Sunucuya İletildi"**, olay panelde görün�
 - **S13 — Çevremde Listesi:** A telefonunda SOS başlatın. B telefonunda (internetsiz, Bluetooth açık) **"Çevremde"** sekmesini açın. Çağrının listede kaç saniyede göründüğünü, 3 çubuk sinyal etiketini, yeni çağrı rozetinin sekme açılınca sıfırlandığını ve altta *"Yapı tehlikeli olabilir. Önce 112'yi arayın ve yerinizi bildirin."* kartını doğrulayın.
 - **S14 — Isınıyor / Soğuyor (Ara Ekranı):** B telefonunda listedeki satıra dokunup **"Çağrıyı takip et"** ekranını açın. Önce açık alanda, sonra bir duvar arkasından A'ya doğru yürüyüp uzaklaşın. Göstergenin *Isınıyor / Soğuyor / Aynı* eğilimini, titreşim sıklığını (Soğuyor'da titreşim olmadığını) ve A'yı kapatınca **8 sn** sonra *"Sinyal yok"* durumuna geçtiğini doğrulayın.
 - **S15 — İki Çağrı Sıralaması:** İki A telefonu (biri yakın, biri daha uzak) aynı anda SOS yayınlarken B'deki **"Çevremde"** listesinde daha güçlü sinyale sahip çağrının üstte sıralandığını doğrulayın. *(Seans Raporu'nda `FOLLOW_SESSION` satırı hedef `kisa_id` (6 hex), Isınıyor/Soğuyor geçiş sayısı, zaman aşımı sayısı ve ortalama örnek aralığını içerir.)*
+
+---
+
+## İKİNCİ SEANS (Faz 11 Doğrulama)
+
+> **Durum:** Tüm gerçek BLE donanım senaryoları `CİHAZ TESTİ BEKLİYOR` statüsündedir; aşağıdaki adımlar 1. telefon seansında (`Realme RMX3710 API 35` + `Xiaomi 2303CRA44A API 33`) bulunan 9 sorunun düzeltmelerini sahada doğrulamak içindir.
+
+### 1. Manuel Ön Koşullar (Testten Önce)
+- **Xiaomi / Redmi (`2303CRA44A`, MIUI/HyperOS):**
+  - Uygulama içinden **Pil Ayarını Aç** düğmesiyle veya *Ayarlar → Uygulamalar → CanBağı → Pil tasarrufu* içinden **Kısıtlama yok** seçin.
+  - **Otomatik başlatma (Autostart): AÇIK**, Son uygulamalar kartında **Kilitle** etkin.
+- **Realme (`RMX3710`, Realme UI / Android 15):**
+  - *Ayarlar → Uygulamalar → CanBağı → Pil kullanımı* içinden **Arka plan etkinliğine izin ver** ve **Pil optimizasyonundan muaf tut (`ignoringBatteryOpt=true`)** seçeneklerini açın.
+- **Sunucu / Wi-Fi LAN (Debug test için):**
+  - Eren'in PC'sinde `:server:run` başlatılır (`APP_ENV=test`, `ALLOW_INSECURE_HTTP_TEST=true`, `CANBAGI_JWT_SECRET`, `CANBAGI_SEED_ADMIN_*`).
+  - Debug APK artık `src/debug/res/xml/network_security_config.xml` üzerinden LAN `http://<PC-IP>:8080` bağlantısına izin verir (Release APK `false` kalmaya devam eder).
+  - Windows Güvenlik Duvarı engelliyorsa tek seferlik kural: `New-NetFirewallRule -DisplayName "CanBagi Server 8080" -Direction Inbound -Protocol TCP -LocalPort 8080 -Action Allow`.
+
+### 2. Faz 11 Doğrulama Senaryoları (`CİHAZ TESTİ BEKLİYOR`)
+1. **S16 — Sürekli Ön Plan Taraması ve Sekme Geçişi (G1):** B telefonunda *"Hazır" ↔ "Çevremde" ↔ "Ara"* arasında 5 kez geçiş yapın. Seans Raporu'nda tek `SCAN_START (LOW_LATENCY/FOREGROUND_REALTIME, report_delay_ms=0)` kaldığını, sekme değişiminde `SCAN_STOP`/`SCAN_START` veya `ScanRestartGuard` reddi tetiklenmediğini (`ScanRestartGuard red sayaci=0`) doğrulayın. Ekran kapatılınca `SCAN_PROFILE_CHANGE -> BACKGROUND_LOW_POWER`, açılınca `FOREGROUND_REALTIME` kaydını kontrol edin.
+2. **S17 — İlk 60 sn Hızlı Yayın + Kademe İnişi (G2):** A telefonunda (pil ≥%50) SOS başlatın. Seans Raporu'nda ilk dakika `ADV_START (FAST_DISCOVERY_60S, interval_ms=100)`, 60 sn sonra `BALANCED_HIGH` (250 ms) ve 5 dk sonra kademeye göre `BALANCED`/`LOW_POWER` geçişlerini doğrulayın.
+3. **S18 — Seyrek Örnekte Ara Ekranı ve Yenilenmiş Çağrı Bandı (G3):** B'de Ara ekranını açın: ilk örneklerde **"Ölçülüyor…"**, yürürken **Isınıyor / Soğuyor / Aynı**, A kapatılıp **max(15 sn, 3×ortanca)** (üst sınır 45 sn) geçince **Sinyal yok** olduğunu doğrulayın. A'da çağrıyı durdurup yeniden başlatın (~30 sn sessizlik + yeni `kisa_id`); Ara ekranında **"Bu çağrı yenilenmiş olabilir. Listeye dönün."** bandının çıktığını ve otomatik hedef değişimi yapılmadığını doğrulayın.
+4. **S19 — Anında Kişi Sayısı ve GATT İpuçları (G4):** İnternetsiz B telefonunda çağrı listede göründüğü anda kişi sayısı (*"X kişi"*), pil ve doğruluk rozetinin GATT beklemeden Mini-Beacon'dan yazıldığını; GATT'ın `SERVICE_UUID` / `COMPANY_ID_MATCH` / `REPEATED_SAMPLES_3` ipuçlarıyla kisa_id başına ≥30 sn arayla denendiğini rapor çıktısından kontrol edin.
+5. **S20 — Anlık Ağ Durumu ve Temiz Liste (G5, G6):** B telefonunda Wi-Fi ve mobil veriyi hızlı ayar panelinden kapatıp açın; üst bandın ~1 sn içinde **İnternet yok ↔ İnternet var** güncellendiğini, listede ham `sight:` veya silinmiş çağrı görünmediğini doğrulayın.
+6. **S21 — Gerçek Pil Yüzdesi ve Durum Çubuğu Kontrastı (G7, G8):** Realme/Xiaomi'de üst pil rozetinin sistem pil yüzdesiyle (%1-2 tolerans, artık sabit `%80` değil) eşleştiğini; Ara ekranında üst başlığın saat/pil simgeleriyle çakışmadığını ve *"Sinyal yok"*, *"Ölçülüyor…"*, *"Isınıyor"* metinlerinin okunaklı olduğunu gözlemleyin.
+7. **S22 — Sunucu Bağlantısı ve Yükleme (G9):** Geliştirici ayarlarından `http://<PC-IP>:8080` yazıp **"Bağlantıyı dene"** düğmesine basın; durumun `sunucu: erişilebilir` döndüğünü ve bekleyen çağrının yüklenip panelde göründüğünü doğrulayın.
+
+### 3. İkinci Seans Hedef Karşılaştırma Tablosu
+| Metrik | 1. Seans (Realme/Xiaomi) | 2. Seans Hedefi | Seans Raporu Alanı |
+|---|---|---|---|
+| Ortalama yakalama aralığı | ~5528 ms (yalnızca 6 örnek) | Sürekli akış, ortanca ≤2000 ms | `kisa_id aralik istatistikleri` |
+| `ScanRestartGuard` reddi | Yüksek (sekme değişiminde) | 0 (sekme değişimi kesintisiz) | `ScanRestartGuard red sayaci` |
+| Ara `Isınıyor`/`Soğuyor` | `warming=0` | Yaklaşma/uzaklaşma geçişleri ≥2 | `Ara durum gecisleri` / `FOLLOW_SESSION` |
+| GATT başarı | `0/0` | ≥1 deneme ve çözüm (veya `çözümsüz` fallback) | `GATT` + `GATT ipucu kurallari` |
+| Pil okunması | Sabit `%80` | Sistem pili ile ±%1 eşleşir | `Pil serisi (%)` |
+| Pil muafiyeti | `ignoringBatteryOpt=false` | `true` | `Pil muafiyeti (ignoringBatteryOpt)` |
+| Sunucu yükleme (debug LAN) | `0/0` | `basarili >= 1` (`REACHABLE`) | `Yukleme: basarili=...` |

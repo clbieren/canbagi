@@ -794,7 +794,9 @@ private fun CanBagiAppRoot() {
                             SessionReportSection(
                                 deviceSummaryLine = "${capabilities.manufacturer} ${capabilities.model} (API ${capabilities.apiLevel})",
                                 sessionSummary = sessionSummary,
-                                onRefreshSummary = { sessionSummary = sessionRecorder.computeSummary() },
+                                onRefreshSummary = {
+                                    sessionSummary = sessionRecorder.computeSummary(scanCoordinator.intervalTracker.allStats())
+                                },
                                 onShareReport = {
                                     runCatching {
                                         val reportFile = File(context.cacheDir, "session_reports/canbagi_seans_raporu.txt")
@@ -813,7 +815,12 @@ private fun CanBagiAppRoot() {
                                             fgsStartCount = ProtectionModeService.startCount.get(),
                                             fgsDestroyCount = ProtectionModeService.destroyCount.get()
                                         )
-                                        sessionRecorder.exportReportTxt(reportFile, block, diag)
+                                        sessionRecorder.exportReportTxt(
+                                            targetFile = reportFile,
+                                            deviceCapabilityBlock = block,
+                                            diagnosticsBlock = diag,
+                                            externalIntervalStats = scanCoordinator.intervalTracker.allStats()
+                                        )
                                         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", reportFile)
                                         val share = Intent(Intent.ACTION_SEND).apply {
                                             type = "text/plain"
