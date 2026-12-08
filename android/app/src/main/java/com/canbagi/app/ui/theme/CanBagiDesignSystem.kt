@@ -42,9 +42,11 @@ data class CanBagiColorPalette(
     val isDark: Boolean,
     val background: Color,
     val surface: Color,
+    val segmentedTrack: Color,
     val textPrimary: Color,
     val textSecondary: Color,
     val primaryAction: Color,
+    val primaryActionGradientTop: Color,
     val onPrimaryAction: Color,
     val success: Color,
     val successContainer: Color,
@@ -62,9 +64,11 @@ object CanBagiTokens {
         isDark = false,
         background = Color(0xFFF2F2F7),
         surface = Color(0xFFFFFFFF),
+        segmentedTrack = Color(0xFFE5E5EA),
         textPrimary = Color(0xFF000000),
         textSecondary = Color(0xFF6C6C70),
         primaryAction = Color(0xFFD70015),
+        primaryActionGradientTop = Color(0xFFE31722),
         onPrimaryAction = Color(0xFFFFFFFF),
         // WCAG AA düzeltmesi: #248A3D -> #1B7230 (#E8F5E9 üzerinde 3.91 -> 5.21 >= 4.5; bkz. docs/DESIGN_SYSTEM.md)
         success = Color(0xFF1B7230),
@@ -82,9 +86,11 @@ object CanBagiTokens {
         isDark = true,
         background = Color(0xFF000000),
         surface = Color(0xFF1C1C1E),
+        segmentedTrack = Color(0xFF2C2C2E),
         textPrimary = Color(0xFFFFFFFF),
         textSecondary = Color(0xFFAEAEB2),
         primaryAction = Color(0xFFFF453A),
+        primaryActionGradientTop = Color(0xFFFF5E54),
         onPrimaryAction = Color(0xFF000000),
         success = Color(0xFF30D158),
         successContainer = Color(0xFF1C1C1E),
@@ -105,9 +111,14 @@ object CanBagiTokens {
         val compactGap: Dp = 8.dp
         val tinyGap: Dp = 4.dp
         val borderWidth: Dp = 1.dp
+        val hairlineWidth: Dp = 0.5.dp
         val ringStrokeWidth: Dp = 12.dp
         val ringStrokeThin: Dp = 4.dp
+        val sosHaloOuterPadding: Dp = 10.dp
+        val sosHaloInnerPadding: Dp = 8.dp
         val elevationNone: Dp = 0.dp
+        val elevationSubtle: Dp = 2.dp
+        val elevationOrb: Dp = 12.dp
     }
 
     object Sizes {
@@ -139,6 +150,7 @@ object CanBagiTokens {
     object Shapes {
         val card = RoundedCornerShape(20.dp)
         val button = CircleShape
+        val actionRounded = RoundedCornerShape(16.dp)
         val pill = CircleShape
         val segmented = RoundedCornerShape(14.dp)
         val segmentedItem = RoundedCornerShape(11.dp)
@@ -158,6 +170,9 @@ object CanBagiTokens {
         const val bottomBarSurfaceAlpha: Float = 0.94f
         const val staleRowAlpha: Float = 0.55f
         const val mutedRingAlpha: Float = 0.35f
+        const val sosOuterHaloAlpha: Float = 0.08f
+        const val sosInnerHaloAlpha: Float = 0.15f
+        const val sosSubTextAlpha: Float = 0.90f
     }
 
     object Type {

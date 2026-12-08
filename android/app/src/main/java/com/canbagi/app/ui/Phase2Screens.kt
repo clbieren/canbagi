@@ -12,6 +12,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -44,6 +45,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -212,70 +215,83 @@ fun ReadySosScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.itemGap)
         ) {
-        // Üst küçük satır: solda Pil, sağda yalnızca test derlemesinde TEST etiketi + dişli
-        Row(
+        // Apple HIG Navigation Bar: üst satırda kompakt durum/araçlar, altında tam genişlik Büyük Başlık
+        Column(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.tinyGap)
         ) {
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap)
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = CanBagiIcons.Battery,
-                    contentDescription = "Pil seviyesi",
-                    tint = colors.textPrimary,
-                    modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard)
-                )
-                Text(
-                    text = stringResource(R.string.label_battery_level, state.batteryPercent),
-                    style = CanBagiTokens.Type.body,
-                    color = colors.textPrimary
-                )
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap)
-            ) {
-                if (BuildConfig.DEBUG) {
-                    Surface(
-                        color = colors.infoContainer,
-                        shape = CanBagiTokens.Shapes.pill
+                Surface(
+                    color = colors.surface,
+                    shape = CanBagiTokens.Shapes.pill
+                ) {
+                    Row(
+                        modifier = Modifier.padding(
+                            horizontal = CanBagiTokens.Spacing.itemGap,
+                            vertical = CanBagiTokens.Spacing.compactGap
+                        ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.tinyGap)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = CanBagiTokens.Spacing.itemGap, vertical = CanBagiTokens.Spacing.compactGap),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap)
+                        Icon(
+                            imageVector = CanBagiIcons.Battery,
+                            contentDescription = "Pil seviyesi",
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard)
+                        )
+                        Text(
+                            text = stringResource(R.string.label_battery_level, state.batteryPercent),
+                            style = CanBagiTokens.Type.secondaryBold,
+                            color = colors.textPrimary
+                        )
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap)
+                ) {
+                    if (BuildConfig.DEBUG) {
+                        Surface(
+                            color = colors.infoContainer,
+                            shape = CanBagiTokens.Shapes.pill
                         ) {
-                            Icon(
-                                imageVector = CanBagiIcons.Info,
-                                contentDescription = "Test modu",
-                                tint = colors.info,
-                                modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard)
-                            )
                             Text(
                                 text = stringResource(R.string.badge_test_mode_small),
                                 style = CanBagiTokens.Type.secondaryBold,
-                                color = colors.info
+                                color = colors.info,
+                                modifier = Modifier.padding(
+                                    horizontal = CanBagiTokens.Spacing.itemGap,
+                                    vertical = CanBagiTokens.Spacing.compactGap
+                                )
+                            )
+                        }
+                    }
+                    if (showDevGear) {
+                        IconButton(
+                            onClick = onOpenDevSettings,
+                            modifier = Modifier
+                                .size(CanBagiTokens.Sizes.minTouchTarget)
+                                .semantics { contentDescription = "Geliştirici ve rapor ayarları" }
+                        ) {
+                            Icon(
+                                imageVector = CanBagiIcons.Settings,
+                                contentDescription = "Ayarlar",
+                                tint = colors.textSecondary
                             )
                         }
                     }
                 }
-                if (showDevGear) {
-                    IconButton(
-                        onClick = onOpenDevSettings,
-                        modifier = Modifier
-                            .size(CanBagiTokens.Sizes.minTouchTarget)
-                            .semantics { contentDescription = "Geliştirici ve rapor ayarları" }
-                    ) {
-                        Icon(
-                            imageVector = CanBagiIcons.Settings,
-                            contentDescription = "Ayarlar",
-                            tint = colors.textPrimary
-                        )
-                    }
-                }
+            }
+            if (screenHeightDp >= CanBagiTokens.Sizes.compactScreenHeightThreshold.value) {
+                Text(
+                    text = "CanBağı",
+                    style = CanBagiTokens.Type.largeTitle,
+                    color = colors.textPrimary
+                )
             }
         }
 
@@ -350,10 +366,17 @@ fun ReadySosScreen(
                             color = bannerFg
                         )
                     }
-                    OutlinedButton(
+                    Button(
                         onClick = onWarningAction,
-                        shape = CanBagiTokens.Shapes.button,
-                        border = BorderStroke(CanBagiTokens.Spacing.borderWidth, bannerFg),
+                        shape = CanBagiTokens.Shapes.actionRounded,
+                        elevation = ButtonDefaults.buttonElevation(
+                            defaultElevation = CanBagiTokens.Spacing.elevationNone,
+                            pressedElevation = CanBagiTokens.Spacing.elevationNone
+                        ),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.surface,
+                            contentColor = bannerFg
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
@@ -369,99 +392,145 @@ fun ReadySosScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(CanBagiTokens.Spacing.compactGap))
+        Spacer(modifier = Modifier.height(CanBagiTokens.Spacing.tinyGap))
 
-        // DEV DAİRESEL SOS DÜĞMESİ (240dp / kısa ekranda 200dp)
-        Button(
-            onClick = {
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                onTriggerSos()
-            },
-            shape = CanBagiTokens.Shapes.button,
-            elevation = ButtonDefaults.buttonElevation(
-                defaultElevation = CanBagiTokens.Spacing.elevationNone,
-                pressedElevation = CanBagiTokens.Spacing.elevationNone
-            ),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = colors.primaryAction,
-                contentColor = colors.onPrimaryAction
-            ),
+        // Apple HIG odak küresi: çift yumuşak hale + tonal kırmızı derinlik + yumuşak gölge
+        Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(sosDiameter)
-                .testTag("sos_main_circle_button")
-                .semantics { contentDescription = "Enkazdayım yardım çağrısı oluştur" }
+                .clip(CanBagiTokens.Shapes.button)
+                .background(colors.primaryAction.copy(alpha = CanBagiTokens.Motion.sosOuterHaloAlpha))
+                .padding(CanBagiTokens.Spacing.sosHaloOuterPadding)
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = stringResource(R.string.btn_sos_main_title),
-                    style = CanBagiTokens.Type.mainTitle,
-                    color = colors.onPrimaryAction,
-                    textAlign = TextAlign.Center
-                )
-                Text(
-                    text = stringResource(R.string.btn_sos_main_sub),
-                    style = CanBagiTokens.Type.body,
-                    color = colors.onPrimaryAction,
-                    textAlign = TextAlign.Center
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(CanBagiTokens.Spacing.compactGap))
-
-        // Faz 10 G2: Kaç kişisiniz? iOS segmentli seçici (1 / 2 / 3 / 4+, tam genişlik, 56dp yükseklik)
-        Text(
-            text = stringResource(R.string.label_how_many_people),
-            style = CanBagiTokens.Type.subtitle,
-            color = colors.textPrimary
-        )
-        Surface(
-            color = colors.surface,
-            shape = CanBagiTokens.Shapes.segmented,
-            border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.outline),
-            shadowElevation = CanBagiTokens.Spacing.elevationNone,
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = CanBagiTokens.Sizes.segmentedHeight)
-                .testTag("people_segmented_selector")
-        ) {
-            Row(
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(CanBagiTokens.Spacing.tinyGap),
-                horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.tinyGap)
+                    .clip(CanBagiTokens.Shapes.button)
+                    .background(colors.primaryAction.copy(alpha = CanBagiTokens.Motion.sosInnerHaloAlpha))
+                    .padding(CanBagiTokens.Spacing.sosHaloInnerPadding)
             ) {
-                listOf(1 to "1", 2 to "2", 3 to "3", 4 to "4+").forEach { (count, label) ->
-                    val selected = (count < 4 && state.peopleCount == count) || (count == 4 && state.peopleCount >= 4)
-                    val bg = if (selected) colors.primaryAction else colors.surface
-                    val fg = if (selected) colors.onPrimaryAction else colors.textPrimary
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = CanBagiTokens.Sizes.segmentedHeight)
-                            .clip(CanBagiTokens.Shapes.segmentedItem)
-                            .background(bg)
-                            .clickable {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onSelectPeople(count)
-                            }
-                            .semantics { contentDescription = "$label kişi seç" }
+                Button(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onTriggerSos()
+                    },
+                    shape = CanBagiTokens.Shapes.button,
+                    contentPadding = PaddingValues(CanBagiTokens.Spacing.elevationNone),
+                    elevation = ButtonDefaults.buttonElevation(
+                        defaultElevation = CanBagiTokens.Spacing.elevationNone,
+                        pressedElevation = CanBagiTokens.Spacing.elevationNone
+                    ),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color.Transparent,
+                        contentColor = colors.onPrimaryAction
+                    ),
+                    modifier = Modifier
+                        .size(sosDiameter)
+                        .shadow(
+                            elevation = CanBagiTokens.Spacing.elevationOrb,
+                            shape = CanBagiTokens.Shapes.button,
+                            ambientColor = colors.primaryAction,
+                            spotColor = colors.primaryAction
+                        )
+                        .clip(CanBagiTokens.Shapes.button)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(colors.primaryActionGradientTop, colors.primaryAction)
+                            )
+                        )
+                        .testTag("sos_main_circle_button")
+                        .semantics { contentDescription = "Enkazdayım yardım çağrısı oluştur" }
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.tinyGap)
                     ) {
                         Text(
-                            text = label,
-                            style = CanBagiTokens.Type.buttonLabel,
-                            color = fg
+                            text = stringResource(R.string.btn_sos_main_title),
+                            style = CanBagiTokens.Type.mainTitle,
+                            color = colors.onPrimaryAction,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            text = stringResource(R.string.btn_sos_main_sub),
+                            style = CanBagiTokens.Type.body,
+                            color = colors.onPrimaryAction.copy(alpha = CanBagiTokens.Motion.sosSubTextAlpha),
+                            textAlign = TextAlign.Center
                         )
                     }
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(CanBagiTokens.Spacing.compactGap))
+        Spacer(modifier = Modifier.height(CanBagiTokens.Spacing.tinyGap))
+
+        // Apple HIG Inset Grouped Kart: "Kaç kişisiniz?" + gerçek iOS UISegmentedControl (kırmızı blok yok; beyaz yükseltilmiş seçili hap)
+        Card(
+            colors = CardDefaults.cardColors(containerColor = colors.surface),
+            shape = CanBagiTokens.Shapes.card,
+            elevation = CardDefaults.cardElevation(CanBagiTokens.Spacing.elevationNone),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(CanBagiTokens.Spacing.itemGap),
+                verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap)
+            ) {
+                Text(
+                    text = stringResource(R.string.label_how_many_people),
+                    style = CanBagiTokens.Type.secondaryBold,
+                    color = colors.textPrimary
+                )
+                Surface(
+                    color = colors.segmentedTrack,
+                    shape = CanBagiTokens.Shapes.segmented,
+                    shadowElevation = CanBagiTokens.Spacing.elevationNone,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = CanBagiTokens.Sizes.segmentedHeight)
+                        .testTag("people_segmented_selector")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(CanBagiTokens.Spacing.tinyGap),
+                        horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.tinyGap)
+                    ) {
+                        listOf(1 to "1", 2 to "2", 3 to "3", 4 to "4+").forEach { (count, label) ->
+                            val selected = (count < 4 && state.peopleCount == count) || (count == 4 && state.peopleCount >= 4)
+                            Surface(
+                                color = if (selected) colors.surface else Color.Transparent,
+                                shape = CanBagiTokens.Shapes.segmentedItem,
+                                shadowElevation = if (selected) CanBagiTokens.Spacing.elevationSubtle else CanBagiTokens.Spacing.elevationNone,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = CanBagiTokens.Sizes.segmentedHeight)
+                                    .clip(CanBagiTokens.Shapes.segmentedItem)
+                                    .clickable {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onSelectPeople(count)
+                                    }
+                                    .semantics { contentDescription = "$label kişi seç" }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = label,
+                                        style = if (selected) CanBagiTokens.Type.buttonLabel else CanBagiTokens.Type.body,
+                                        color = colors.textPrimary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
 
-        // Faz 9.4 G1: "112'yi Ara" sabit alt eylem çubuğunda (uyarı bandı çıksa bile görünür)
+        Spacer(modifier = Modifier.height(CanBagiTokens.Spacing.tinyGap))
+        }
+
+        // Apple HIG sabit alt eylem çubuğu: 0.5dp ince ayırıcı + çerçevesiz renkli (tinted) 112 düğmesi
         Surface(
             color = colors.background,
             shadowElevation = CanBagiTokens.Spacing.elevationNone,
@@ -474,7 +543,10 @@ fun ReadySosScreen(
                     .fillMaxWidth()
                     .navigationBarsPadding()
             ) {
-                HorizontalDivider(color = colors.outline)
+                HorizontalDivider(
+                    thickness = CanBagiTokens.Spacing.hairlineWidth,
+                    color = colors.outline
+                )
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -485,10 +557,17 @@ fun ReadySosScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap)
                 ) {
-                    OutlinedButton(
+                    Button(
                         onClick = onCall112,
-                        shape = CanBagiTokens.Shapes.button,
-                        border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.primaryAction),
+                        shape = CanBagiTokens.Shapes.actionRounded,
+                        elevation = ButtonDefaults.buttonElevation(
+                            defaultElevation = CanBagiTokens.Spacing.elevationNone,
+                            pressedElevation = CanBagiTokens.Spacing.elevationNone
+                        ),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.errorContainer,
+                            contentColor = colors.primaryAction
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = CanBagiTokens.Sizes.secondaryButtonHeight)
