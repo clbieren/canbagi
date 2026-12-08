@@ -56,6 +56,7 @@ class ScanRestartGuard(
 object BleErrorTracker {
     private val advertiseFailures = ConcurrentHashMap<Int, AtomicInteger>()
     private val scanFailures = ConcurrentHashMap<Int, AtomicInteger>()
+    private val scanGuardRejections = AtomicInteger(0)
 
     fun recordAdvertiseFailure(code: Int) {
         advertiseFailures.computeIfAbsent(code) { AtomicInteger(0) }.incrementAndGet()
@@ -65,15 +66,22 @@ object BleErrorTracker {
         scanFailures.computeIfAbsent(code) { AtomicInteger(0) }.incrementAndGet()
     }
 
+    fun recordScanGuardRejection() {
+        scanGuardRejections.incrementAndGet()
+    }
+
     fun advertiseFailureCounts(): Map<Int, Int> =
         advertiseFailures.entries.associate { it.key to it.value.get() }
 
     fun scanFailureCounts(): Map<Int, Int> =
         scanFailures.entries.associate { it.key to it.value.get() }
 
+    fun scanGuardRejectionCount(): Int = scanGuardRejections.get()
+
     fun reset() {
         advertiseFailures.clear()
         scanFailures.clear()
+        scanGuardRejections.set(0)
     }
 }
 

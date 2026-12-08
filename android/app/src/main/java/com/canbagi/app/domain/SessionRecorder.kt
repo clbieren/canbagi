@@ -8,8 +8,11 @@ enum class SessionEventType {
     ADV_START,
     ADV_STOP,
     ADV_FAILURE,
+    ADV_MODE_CHANGE,
     SCAN_START,
     SCAN_STOP,
+    SCAN_GUARD_RATE_LIMITED,
+    SCAN_PROFILE_CHANGE,
     BEACON_CAPTURED,
     GATT_ATTEMPT,
     GATT_SUCCESS,
@@ -23,7 +26,9 @@ enum class SessionEventType {
     SCREEN_STATE,
     FGS_LIFECYCLE,
     PREREQ_CHANGE,
-    FOLLOW_SESSION
+    FOLLOW_SESSION,
+    FOLLOW_STATE_TRANSITION,
+    NETWORK_STATE
 }
 
 data class SessionEvent(

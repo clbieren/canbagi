@@ -68,8 +68,8 @@ class AndroidBleAdvertiser(private val context: Context) : BleAdvertiser {
         stopAdvertising()
 
         val advMode = when {
-            intervalMs <= 1_500L -> AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY
-            intervalMs <= 5_000L -> AdvertiseSettings.ADVERTISE_MODE_BALANCED
+            intervalMs <= 150L -> AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY
+            intervalMs <= 500L -> AdvertiseSettings.ADVERTISE_MODE_BALANCED
             else -> AdvertiseSettings.ADVERTISE_MODE_LOW_POWER
         }
         val settings = AdvertiseSettings.Builder()
@@ -127,7 +127,9 @@ class AndroidBleAdvertiser(private val context: Context) : BleAdvertiser {
 
 class AndroidBleScanner(
     private val context: Context,
-    private val restartGuard: ScanRestartGuard = ScanRestartGuard(SystemClockImpl())
+    private val restartGuard: ScanRestartGuard = ScanRestartGuard(SystemClockImpl()),
+    private val useInternalGuard: Boolean = true,
+    private val onGuardRateLimited: (Long) -> Unit = {}
 ) : BleScanner {
     private var callback: ScanCallback? = null
     private var pendingScanIntent: PendingIntent? = null
@@ -137,27 +139,55 @@ class AndroidBleScanner(
 
     @SuppressLint("MissingPermission")
     override fun startScanning(dutyCyclePercent: Int, onFrame: (ScannedBleFrame) -> Unit): Boolean {
+        val profile = if (dutyCyclePercent >= 40) {
+            com.canbagi.app.domain.ScanProfile.FOREGROUND_REALTIME
+        } else {
+            com.canbagi.app.domain.ScanProfile.BACKGROUND_LOW_POWER
+        }
+        return startScanningWithProfile(
+            com.canbagi.app.domain.ScanStartParams(
+                profile = profile,
+                dutyCyclePercent = dutyCyclePercent,
+                reportDelayMs = if (profile == com.canbagi.app.domain.ScanProfile.FOREGROUND_REALTIME) 0L else 5_000L,
+                filterKind = "COMPANY_ID"
+            ),
+            onFrame
+        )
+    }
+
+    @SuppressLint("MissingPermission")
+    override fun startScanningWithProfile(
+        params: com.canbagi.app.domain.ScanStartParams,
+        onFrame: (ScannedBleFrame) -> Unit
+    ): Boolean {
         if (BlePermissions.missingPermissions(context).isNotEmpty()) return false
         val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
         val scanner = btManager?.adapter?.bluetoothLeScanner ?: return false
-        if (restartGuard.tryAcquireStart() is ScanStartDecision.RateLimited) {
-            android.util.Log.w(SpikeConfig.LOG_TAG, "SCAN_RATE_LIMITED_30S_GUARD")
-            return false
+        if (useInternalGuard) {
+            when (val decision = restartGuard.tryAcquireStart()) {
+                is ScanStartDecision.RateLimited -> {
+                    BleErrorTracker.recordScanGuardRejection()
+                    onGuardRateLimited(decision.retryAfterMs)
+                    android.util.Log.w(SpikeConfig.LOG_TAG, "SCAN_RATE_LIMITED_30S_GUARD retryAfterMs=${decision.retryAfterMs}")
+                    mainHandler.postDelayed({ startScanningWithProfile(params, onFrame) }, decision.retryAfterMs + 50L)
+                    return false
+                }
+                ScanStartDecision.Allowed -> Unit
+            }
         }
         stopScanning()
 
-        // G6(b): ScanFilter zorunlu + reportDelay (toplu sonuç) ile ekran kapalı tarama
         val filter = ScanFilter.Builder()
             .setManufacturerData(SpikeConfig.TEST_COMPANY_ID, byteArrayOf())
             .build()
-        val mode = when {
-            dutyCyclePercent >= 40 -> ScanSettings.SCAN_MODE_LOW_LATENCY
-            dutyCyclePercent >= 15 -> ScanSettings.SCAN_MODE_BALANCED
-            else -> ScanSettings.SCAN_MODE_LOW_POWER
-        }
+        val isRealtime = params.profile == com.canbagi.app.domain.ScanProfile.FOREGROUND_REALTIME
+        val mode = if (isRealtime) ScanSettings.SCAN_MODE_LOW_LATENCY else ScanSettings.SCAN_MODE_LOW_POWER
+        val reportDelay = if (isRealtime) 0L else params.reportDelayMs.coerceIn(0L, 5_000L)
         val settings = ScanSettings.Builder()
             .setScanMode(mode)
-            .setReportDelay(2_000L)
+            .setCallbackType(ScanSettings.CALLBACK_TYPE_ALL_MATCHES)
+            .setMatchMode(ScanSettings.MATCH_MODE_AGGRESSIVE)
+            .setReportDelay(reportDelay)
             .build()
 
         fun dispatchResult(result: ScanResult) {
@@ -170,7 +200,16 @@ class AndroidBleScanner(
                 else -> BlePhyType.UNKNOWN
             }
             val hasService = result.scanRecord?.serviceUuids?.any { it.uuid == SpikeConfig.TEST_SERVICE_UUID } == true
-            onFrame(ScannedBleFrame(hash, result.rssi, phy, mfg, hasService, gattAddress = result.device.address))
+            val frame = ScannedBleFrame(
+                deviceAddressHash = hash,
+                rssiDbm = result.rssi,
+                phy = phy,
+                manufacturerData = mfg,
+                hasGattServiceHint = hasService,
+                gattAddress = result.device.address,
+                companyIdMatched = true
+            )
+            mainHandler.post { onFrame(frame) }
         }
 
         val cb = object : ScanCallback() {
@@ -191,7 +230,7 @@ class AndroidBleScanner(
                 android.util.Log.w(SpikeConfig.LOG_TAG, "SCAN_FAILED code=$errorCode failures=$consecutiveFailures")
                 if (consecutiveFailures <= 5) {
                     val backoff = restartGuard.failureBackoffMs(consecutiveFailures)
-                    mainHandler.postDelayed({ startScanning(dutyCyclePercent, onFrame) }, backoff)
+                    mainHandler.postDelayed({ startScanningWithProfile(params, onFrame) }, backoff)
                 }
             }
         }

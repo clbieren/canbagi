@@ -91,20 +91,41 @@ data class ScannedBleFrame(
     val phy: BlePhyType,
     val manufacturerData: ByteArray,
     val hasGattServiceHint: Boolean,
-    val gattAddress: String? = null // Yalnızca yerel GATT bağlantısı için; loglanmaz / sunucuya gönderilmez
+    val gattAddress: String? = null, // Yalnızca yerel GATT bağlantısı için; loglanmaz / sunucuya gönderilmez
+    val companyIdMatched: Boolean = true
 ) {
     override fun equals(other: Any?): Boolean =
         this === other || (other is ScannedBleFrame && deviceAddressHash == other.deviceAddressHash &&
             rssiDbm == other.rssiDbm && phy == other.phy &&
             manufacturerData.contentEquals(other.manufacturerData) &&
             hasGattServiceHint == other.hasGattServiceHint &&
-            gattAddress == other.gattAddress)
+            gattAddress == other.gattAddress &&
+            companyIdMatched == other.companyIdMatched)
 
     override fun hashCode(): Int = 31 * deviceAddressHash.hashCode() + manufacturerData.contentHashCode()
 }
 
+/**
+ * Faz 11 G1 — Tarama profili (ön planda sıfır gecikmeli anlık teslim, arka planda güç korumalı toplu tarama).
+ */
+enum class ScanProfile {
+    FOREGROUND_REALTIME,
+    BACKGROUND_LOW_POWER
+}
+
+data class ScanStartParams(
+    val profile: ScanProfile,
+    val dutyCyclePercent: Int,
+    val reportDelayMs: Long,
+    val filterKind: String
+)
+
 interface BleScanner {
     fun startScanning(dutyCyclePercent: Int, onFrame: (ScannedBleFrame) -> Unit): Boolean
+    fun startScanningWithProfile(
+        params: ScanStartParams,
+        onFrame: (ScannedBleFrame) -> Unit
+    ): Boolean = startScanning(params.dutyCyclePercent, onFrame)
     fun stopScanning()
     fun isScanning(): Boolean
 }

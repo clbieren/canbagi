@@ -180,6 +180,13 @@ class VictimSosController(
     private var activeLocation: LocationSnapshot? = null
     private var sosStartedMs: Long = 0L
     private var lastLocationPacketUpdateMs: Long = 0L
+    private var latestMiniBytes: ByteArray? = null
+    private var lastEffectiveAccMeters: Int? = null
+    var isCharging: Boolean = false
+        private set
+    var currentAdvModeDecision: AdvertiseModeDecision = AdvertiseModeDecision(BleAdvPowerMode.LOW_LATENCY, "fast_discovery")
+        private set
+    val advModeConfig: AdvertiseModePolicyConfig = AdvertiseModePolicyConfig()
 
     fun selectPeopleCount(count: Int): VictimSosUiState {
         uiState = uiState.copy(peopleCount = count.coerceIn(1, 14))
@@ -408,18 +415,60 @@ class VictimSosController(
             fullPacketAvailable = true
         )
         val miniBytes = MiniBeaconCodec.encode(miniBeacon, deviceKey, privacyMode)
+        latestMiniBytes = miniBytes
+        lastEffectiveAccMeters = effectiveAccuracyMeters
         val mode = AdvertisingStrategySelector.select(hardwareProfile)
         val profile = powerStateMachine.updateBattery(uiState.batteryPercent)
+        val elapsedMs = (clock.monotonicMs() - sosStartedMs).coerceAtLeast(0L)
+        val advDecision = AdvertiseModePolicy.decide(
+            elapsedSinceSosStartMs = elapsedMs,
+            tier = profile.tier,
+            isCharging = isCharging,
+            config = advModeConfig
+        )
+        currentAdvModeDecision = advDecision
+        val effectiveIntervalMs = if (profile.tier.rank <= PowerTier.TIER_LOW_15_30.rank && elapsedMs >= advModeConfig.fastDiscoveryDurationMs && !isCharging) {
+            profile.advIntervalMs
+        } else {
+            advDecision.mode.approxIntervalMs
+        }
         val advStarted = advertiser.startAdvertising(
             miniBeaconBytes = miniBytes,
             fullPacketBytes = emission.encodedBytes,
-            intervalMs = profile.advIntervalMs,
+            intervalMs = effectiveIntervalMs,
             mode = mode
         )
         if (profile.gattServerEnabled && !gattServer.isRunning()) {
             gattServer.startServer { latestFullPacketBytes }
         }
         return advStarted
+    }
+
+    /**
+     * Faz 11 G2 — Aktif SOS sırasında ilk 60 sn hızlı keşif -> 5 dk BALANCED -> kademe inişini uygular.
+     * Mod değiştiyse yeni aralıkla yayını günceller ve yeni kararı döner; değişmediyse null döner.
+     */
+    fun evaluateAdvertiseModeTransition(nowMs: Long = clock.monotonicMs()): AdvertiseModeDecision? {
+        if (!uiState.protectionModeActive) return null
+        val mini = latestMiniBytes ?: return null
+        val full = latestFullPacketBytes ?: return null
+        val profile = powerStateMachine.updateBattery(uiState.batteryPercent)
+        val next = AdvertiseModePolicy.decide(
+            elapsedSinceSosStartMs = (nowMs - sosStartedMs).coerceAtLeast(0L),
+            tier = profile.tier,
+            isCharging = isCharging,
+            config = advModeConfig
+        )
+        if (next == currentAdvModeDecision) return null
+        currentAdvModeDecision = next
+        val mode = AdvertisingStrategySelector.select(hardwareProfile)
+        advertiser.startAdvertising(
+            miniBeaconBytes = mini,
+            fullPacketBytes = full,
+            intervalMs = next.mode.approxIntervalMs,
+            mode = mode
+        )
+        return next
     }
 
     private fun sanitizeLocation(raw: LocationSnapshot?): LocationSnapshot? {
