@@ -111,6 +111,70 @@ enum class FollowIndicatorState {
     NO_SIGNAL
 }
 
+/**
+ * Faz 12 G9(b) — EMA tabanlı nitel sinyal seviyesi bantları (ASLA mesafe/yakın/uzak uydurmaz).
+ * Eşik değerleri: BAŞLANGIÇ HİPOTEZİ, mesafe tablosuyla kalibre edilecek.
+ */
+enum class SignalBand(val label: String) {
+    VERY_STRONG("Çok güçlü"),
+    STRONG("Güçlü"),
+    MEDIUM("Orta"),
+    WEAK("Zayıf"),
+    NONE("");
+}
+
+data class SignalBandConfig(
+    /** BAŞLANGIÇ HİPOTEZİ, mesafe tablosuyla kalibre edilecek. */
+    val veryStrongMinDbm: Double = -55.0,
+    val strongMinDbm: Double = -70.0,
+    val mediumMinDbm: Double = -85.0,
+    val hysteresisDb: Double = 5.0
+)
+
+class SignalBandClassifier(
+    private val config: SignalBandConfig = SignalBandConfig()
+) {
+    private var currentBand: SignalBand = SignalBand.NONE
+
+    fun classify(emaDbm: Double?): SignalBand {
+        if (emaDbm == null) {
+            currentBand = SignalBand.NONE
+            return currentBand
+        }
+        val h = config.hysteresisDb
+        val next = when (currentBand) {
+            SignalBand.NONE -> rawBand(emaDbm)
+            SignalBand.VERY_STRONG -> when {
+                emaDbm < config.veryStrongMinDbm - h -> rawBand(emaDbm)
+                else -> SignalBand.VERY_STRONG
+            }
+            SignalBand.STRONG -> when {
+                emaDbm >= config.veryStrongMinDbm + h -> SignalBand.VERY_STRONG
+                emaDbm < config.strongMinDbm - h -> rawBand(emaDbm)
+                else -> SignalBand.STRONG
+            }
+            SignalBand.MEDIUM -> when {
+                emaDbm >= config.strongMinDbm + h -> rawBand(emaDbm)
+                emaDbm < config.mediumMinDbm - h -> SignalBand.WEAK
+                else -> SignalBand.MEDIUM
+            }
+            SignalBand.WEAK -> when {
+                emaDbm >= config.mediumMinDbm + h -> rawBand(emaDbm)
+                else -> SignalBand.WEAK
+            }
+        }
+        currentBand = next
+        return next
+    }
+
+    private fun rawBand(dbm: Double): SignalBand = when {
+        dbm >= config.veryStrongMinDbm -> SignalBand.VERY_STRONG
+        dbm >= config.strongMinDbm -> SignalBand.STRONG
+        dbm >= config.mediumMinDbm -> SignalBand.MEDIUM
+        else -> SignalBand.WEAK
+    }
+}
+
 data class FollowSignalUiState(
     val targetKisaIdShort: String,
     val targetSummaryLabel: String = "",
@@ -125,7 +189,9 @@ data class FollowSignalUiState(
     val possibleRenewedCallBanner: Boolean = false,
     val effectiveTimeoutSec: Int = 8,
     val measuringDurationMs: Long = 0L,
-    val autoRenewedNotice: Boolean = false
+    val autoRenewedNotice: Boolean = false,
+    val signalBand: SignalBand = SignalBand.NONE,
+    val medianIntervalSec: Int? = null
 )
 
 /**
@@ -150,7 +216,10 @@ class FollowSignalController(
     val maxHapticPulsesPerSecond: Int = MAX_HAPTIC_PULSES_PER_SECOND,
     initialActiveKisaIds: Set<String> = emptySet(),
     val targetSenderDeviceIdHex: String? = null,
-    val onAutoTargetSwitched: (newKisaIdHex: String) -> Unit = {}
+    val onAutoTargetSwitched: (newKisaIdHex: String) -> Unit = {},
+    initialRssiDbm: Int? = null,
+    private val initialMedianIntervalMs: Long? = null,
+    signalBandConfig: SignalBandConfig = SignalBandConfig()
 ) {
     private var normalizedTarget = targetKisaIdHex.trim().lowercase()
     val targetKisaIdShort: String get() = normalizedTarget.take(6)
@@ -161,6 +230,7 @@ class FollowSignalController(
         .toMutableSet()
         .apply { if (normalizedTarget.isNotEmpty()) add(normalizedTarget) }
 
+    private val bandClassifier = SignalBandClassifier(signalBandConfig)
     private var lastSeenMs: Long? = null
     private var prevSampleMs: Long? = null
     private var totalIntervalMs: Long = 0L
@@ -173,6 +243,7 @@ class FollowSignalController(
     private var timedOutCurrently: Boolean = true
     private var currentIndicator: FollowIndicatorState = FollowIndicatorState.NO_SIGNAL
     private var currentLevel: SignalStrengthLevel = SignalStrengthLevel.WEAK
+    private var currentBand: SignalBand = SignalBand.NONE
     private var possibleRenewedCallBanner: Boolean = false
     private var autoRenewedNotice: Boolean = false
     private var measuringEnteredMs: Long? = null
@@ -187,6 +258,21 @@ class FollowSignalController(
         effectiveTimeoutSec = (minSignalTimeoutMs / 1_000L).toInt()
     )
         private set
+
+    init {
+        if (initialRssiDbm != null) {
+            searchEngine.addSample(WalkRssiSample(0.0, 0.0, initialRssiDbm.toDouble()), createdMs)
+            val ema = searchEngine.currentFilteredRssi() ?: initialRssiDbm.toDouble()
+            currentBand = bandClassifier.classify(ema)
+            currentLevel = SignalStrengthLevel.fromRssiDbm(ema.toInt())
+            currentIndicator = FollowIndicatorState.STEADY
+            lastSeenMs = createdMs
+            prevSampleMs = createdMs
+            timedOutCurrently = false
+            sampleCount = 1
+            uiState = buildUiState(createdMs)
+        }
+    }
 
     fun onSignalSample(
         rssiDbm: Int,
@@ -222,8 +308,9 @@ class FollowSignalController(
         }
         updateMeasuringDuration(nowMs, nextIndicator)
         currentIndicator = nextIndicator
-        val filtered = searchEngine.currentFilteredRssi()?.toInt() ?: rssiDbm
-        currentLevel = SignalStrengthLevel.fromRssiDbm(filtered)
+        val ema = searchEngine.currentFilteredRssi() ?: rssiDbm.toDouble()
+        currentLevel = SignalStrengthLevel.fromRssiDbm(ema.toInt())
+        currentBand = bandClassifier.classify(ema)
 
         val shouldHaptic = evaluateHapticPulse(nowMs, nextIndicator, currentLevel, reduceMotion, hapticsEnabled)
         uiState = buildUiState(nowMs)
@@ -288,6 +375,7 @@ class FollowSignalController(
             }
             updateMeasuringDuration(nowMs, FollowIndicatorState.NO_SIGNAL)
             currentIndicator = FollowIndicatorState.NO_SIGNAL
+            currentBand = SignalBand.NONE
         }
         uiState = buildUiState(nowMs)
         return uiState
@@ -340,6 +428,15 @@ class FollowSignalController(
 
     private fun buildUiState(nowMs: Long): FollowSignalUiState {
         val currentMeasuring = measuringEnteredMs?.let { (nowMs - it).coerceAtLeast(0L) } ?: 0L
+        val medianMs: Long? = if (recentIntervalsMs.isNotEmpty()) {
+            val s = recentIntervalsMs.sorted()
+            val mid = s.size / 2
+            if (s.size % 2 == 1) s[mid] else (s[mid - 1] + s[mid]) / 2L
+        } else {
+            initialMedianIntervalMs
+        }
+        val medianSec = medianMs?.let { ((it + 500L) / 1_000L).toInt().coerceAtLeast(1) }
+        val band = if (currentIndicator == FollowIndicatorState.NO_SIGNAL) SignalBand.NONE else currentBand
         return FollowSignalUiState(
             targetKisaIdShort = targetKisaIdShort,
             targetSummaryLabel = targetSummaryLabel,
@@ -354,7 +451,9 @@ class FollowSignalController(
             possibleRenewedCallBanner = possibleRenewedCallBanner,
             effectiveTimeoutSec = (effectiveTimeoutMs() / 1_000L).toInt(),
             measuringDurationMs = accumulatedMeasuringMs + currentMeasuring,
-            autoRenewedNotice = autoRenewedNotice
+            autoRenewedNotice = autoRenewedNotice,
+            signalBand = band,
+            medianIntervalSec = medianSec
         )
     }
 

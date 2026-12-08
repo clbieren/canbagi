@@ -80,8 +80,9 @@ data class SessionSummary(
     val gattMedDurationMs: Long? = null,
     val gattMaxDurationMs: Long? = null,
     val gattFailureReasons: Map<String, Int> = emptyMap(),
-    // Faz 12 G6 guc kademesi sure dagilimi (ms)
-    val powerTierDurationsMs: Map<String, Long> = emptyMap()
+    // Faz 12 G6 guc kademesi sure dagilimi (ms) + G10 sunucu ayarli mi
+    val powerTierDurationsMs: Map<String, Long> = emptyMap(),
+    val serverConfigured: Boolean = true
 ) {
     fun formatText(): String {
         val tiers = when {
@@ -122,7 +123,12 @@ data class SessionSummary(
             appendLine("Ara durum gecisleri: $followStateTransitions, Olculuyor toplam (ms): $followMeasuringTotalMs")
             appendLine("Ag gecisleri: online=$networkOnlineTransitions, offline=$networkOfflineTransitions")
             appendLine("Pil serisi (%): baslangic=${batteryStartPercent ?: "NA"}, bitis=${batteryEndPercent ?: "NA"}, sarj=$batteryChargingSeen")
-            appendLine("Yukleme: basarili=$uploadSuccessCount, hatali=$uploadFailureCount")
+            val uploadLine = if (!serverConfigured) {
+                "Yukleme: sunucu ayarli degil"
+            } else {
+                "Yukleme: basarili=$uploadSuccessCount, hatali=$uploadFailureCount"
+            }
+            appendLine(uploadLine)
             appendLine("Surec baslatma: $processRestartCount")
             appendLine("Guc kademesi dagilimi: $tiers")
         }
@@ -192,7 +198,8 @@ class SessionRecorder(
 
     fun computeSummary(
         externalIntervalStats: List<KisaIdIntervalStats> = emptyList(),
-        externalTierDurationsMs: Map<com.canbagi.core.PowerTier, Long> = emptyMap()
+        externalTierDurationsMs: Map<com.canbagi.core.PowerTier, Long> = emptyMap(),
+        serverConfigured: Boolean = true
     ): SessionSummary {
         val lines = readRawLines()
         var advStartMs: Long? = null
@@ -363,7 +370,8 @@ class SessionRecorder(
             gattMedDurationMs = gattMedDur,
             gattMaxDurationMs = gattMaxDur,
             gattFailureReasons = gattFailureReasons,
-            powerTierDurationsMs = externalTierDurationsMs.entries.associate { it.key.name to it.value }
+            powerTierDurationsMs = externalTierDurationsMs.entries.associate { it.key.name to it.value },
+            serverConfigured = serverConfigured
         )
     }
 
@@ -377,9 +385,10 @@ class SessionRecorder(
         externalIntervalStats: List<KisaIdIntervalStats> = emptyList(),
         rawRadioLines: List<String> = emptyList(),
         experimentTableText: String = "",
-        externalTierDurationsMs: Map<com.canbagi.core.PowerTier, Long> = emptyMap()
+        externalTierDurationsMs: Map<com.canbagi.core.PowerTier, Long> = emptyMap(),
+        serverConfigured: Boolean = true
     ): File {
-        val summary = computeSummary(externalIntervalStats, externalTierDurationsMs)
+        val summary = computeSummary(externalIntervalStats, externalTierDurationsMs, serverConfigured)
         val lines = readRawLines()
         targetFile.parentFile?.mkdirs()
         val content = buildString {

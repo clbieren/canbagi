@@ -32,8 +32,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -754,7 +759,10 @@ fun FollowSignalScreen(
                     .testTag("follow_indicator_circle")
                     .semantics {
                         liveRegion = LiveRegionMode.Polite
-                        contentDescription = "$indicatorLabel, ${uiState.signalLevel.label}"
+                        val bandPart = if (uiState.indicator != FollowIndicatorState.NO_SIGNAL && uiState.signalBand.label.isNotEmpty()) {
+                            ", ${uiState.signalBand.label}"
+                        } else ""
+                        contentDescription = "$indicatorLabel$bandPart, ${uiState.signalLevel.label}"
                     }
             ) {
                 Column(
@@ -767,6 +775,15 @@ fun FollowSignalScreen(
                         color = indicatorTextColor,
                         textAlign = TextAlign.Center
                     )
+                    if (uiState.indicator != FollowIndicatorState.NO_SIGNAL && uiState.signalBand.label.isNotEmpty()) {
+                        Text(
+                            text = uiState.signalBand.label,
+                            style = CanBagiTokens.Type.statusTitle,
+                            color = colors.textPrimary,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.testTag("follow_signal_band_label")
+                        )
+                    }
                     if (uiState.indicator != FollowIndicatorState.NO_SIGNAL) {
                         SignalStrengthBars(level = uiState.signalLevel)
                     }
@@ -817,6 +834,31 @@ fun FollowSignalScreen(
                         text = stringResource(R.string.follow_caveat),
                         style = CanBagiTokens.Type.secondary,
                         color = colors.warning
+                    )
+                }
+            }
+
+            // Faz 12 G9(d): "Ayrıntılar" -> ham paket sıklığı
+            var showFollowDetails by remember { mutableStateOf(false) }
+            Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                TextButton(
+                    onClick = { showFollowDetails = !showFollowDetails },
+                    modifier = Modifier
+                        .heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
+                        .testTag("follow_details_toggle")
+                ) {
+                    Text(
+                        text = stringResource(R.string.label_details_toggle),
+                        style = CanBagiTokens.Type.secondaryBold,
+                        color = colors.info
+                    )
+                }
+                if (showFollowDetails && uiState.medianIntervalSec != null) {
+                    Text(
+                        text = stringResource(R.string.follow_signal_frequency, uiState.medianIntervalSec),
+                        style = CanBagiTokens.Type.secondary,
+                        color = colors.textSecondary,
+                        modifier = Modifier.testTag("follow_details_frequency")
                     )
                 }
             }

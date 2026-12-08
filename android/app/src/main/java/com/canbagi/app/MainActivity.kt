@@ -556,11 +556,30 @@ private fun CanBagiAppRoot() {
         }
     }
 
+    fun openBatteryOptSettings() {
+        val meta = BatteryOptimizationHelper.createIntentWithMeta(context)
+        val ok = runCatching { context.startActivity(meta.intent) }.isSuccess
+        sessionRecorder.record(
+            SystemClock.elapsedRealtime(),
+            SessionEventType.BATTERY_OPT_INTENT,
+            "action" to meta.action,
+            "direct" to meta.resolvedDirect,
+            "opened" to ok
+        )
+    }
+
     fun triggerHealthCheck() {
         val url = serverUrl.trim()
         if (url.isBlank()) {
             serverReachability = ServerReachability.NOT_CONFIGURED
             healthCheckNote = "Önce sunucu adresi girin."
+            sessionRecorder.record(
+                SystemClock.elapsedRealtime(),
+                SessionEventType.SERVER_HEALTH_CHECK,
+                "url_set" to false,
+                "reachable" to false,
+                "reason" to "NOT_CONFIGURED"
+            )
             return
         }
         scope.launch {
@@ -570,6 +589,13 @@ private fun CanBagiAppRoot() {
             }
             serverReachability = if (res.ok) ServerReachability.REACHABLE else ServerReachability.UNREACHABLE
             healthCheckNote = res.message
+            sessionRecorder.record(
+                SystemClock.elapsedRealtime(),
+                SessionEventType.SERVER_HEALTH_CHECK,
+                "url_set" to true,
+                "reachable" to res.ok,
+                "reason" to res.message.take(60)
+            )
         }
     }
 
@@ -578,8 +604,22 @@ private fun CanBagiAppRoot() {
         val url = serverUrl.trim()
         if (url.isBlank()) {
             serverReachability = ServerReachability.NOT_CONFIGURED
+            sessionRecorder.record(
+                SystemClock.elapsedRealtime(),
+                SessionEventType.UPLOAD_ATTEMPT,
+                "reason" to "manual",
+                "pending" to outboxPendingCount,
+                "result" to "NOT_CONFIGURED"
+            )
             return
         }
+        sessionRecorder.record(
+            SystemClock.elapsedRealtime(),
+            SessionEventType.UPLOAD_ATTEMPT,
+            "reason" to "manual",
+            "pending" to outboxPendingCount,
+            "result" to "STARTED"
+        )
         scope.launch {
             serverReachability = ServerReachability.UPLOADING
             val summary = withContext(Dispatchers.IO) {
@@ -599,7 +639,7 @@ private fun CanBagiAppRoot() {
                 demoErrorNote = null
             } else if (summary.second != null) {
                 serverReachability = ServerReachability.UNREACHABLE
-                sessionRecorder.record(SystemClock.elapsedRealtime(), SessionEventType.UPLOAD_RESULT, "ok" to false)
+                sessionRecorder.record(SystemClock.elapsedRealtime(), SessionEventType.UPLOAD_RESULT, "ok" to false, "reason" to summary.second)
                 demoErrorNote = summary.second
             } else {
                 serverReachability = if (connectivityMonitor.isInternetAvailable()) ServerReachability.REACHABLE else ServerReachability.UNREACHABLE
@@ -679,11 +719,7 @@ private fun CanBagiAppRoot() {
                                 )
                             }
                         },
-                        onRequestBatteryOptimization = {
-                            runCatching {
-                                context.startActivity(BatteryOptimizationHelper.createIntent(context))
-                            }
-                        },
+                        onRequestBatteryOptimization = { openBatteryOptSettings() },
                         onCall112 = { victimUiState = victimController.open112Dialer() },
                         onFinish = {
                             consentRecord = consentStore.markOnboardingCompleted()
@@ -749,7 +785,9 @@ private fun CanBagiAppRoot() {
                         targetSenderDeviceIdHex = followTarget.senderDeviceIdHex,
                         onAutoTargetSwitched = { newKisaHex ->
                             scanCoordinator.subscribeFollow(newKisaHex, followSampleHandler)
-                        }
+                        },
+                        initialRssiDbm = followTarget.rssiDbm,
+                        initialMedianIntervalMs = scanCoordinator.intervalTracker.statsFor(followTarget.kisaIdHex)?.medianIntervalMs
                     ).also {
                         followCtrlRef = it
                         followUi = it.uiState
@@ -905,9 +943,7 @@ private fun CanBagiAppRoot() {
                                 modifier = Modifier.fillMaxWidth().heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
                             ) { Text("Şimdi Yükle", style = CanBagiTokens.Type.secondaryBold) }
                             OutlinedButton(
-                                onClick = {
-                                    runCatching { context.startActivity(BatteryOptimizationHelper.createIntent(context)) }
-                                },
+                                onClick = { openBatteryOptSettings() },
                                 shape = CanBagiTokens.Shapes.button,
                                 modifier = Modifier.fillMaxWidth().heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
                             ) { Text("Pil Ayarını Aç", style = CanBagiTokens.Type.secondaryBold) }
@@ -947,7 +983,8 @@ private fun CanBagiAppRoot() {
                                 onRefreshSummary = {
                                     sessionSummary = sessionRecorder.computeSummary(
                                         externalIntervalStats = scanCoordinator.intervalTracker.allStats(),
-                                        externalTierDurationsMs = powerRuntimeController.tierDurationsMs()
+                                        externalTierDurationsMs = powerRuntimeController.tierDurationsMs(),
+                                        serverConfigured = serverUrl.isNotBlank()
                                     )
                                 },
                                 onShareReport = {
@@ -987,7 +1024,8 @@ private fun CanBagiAppRoot() {
                                             externalIntervalStats = scanCoordinator.intervalTracker.allStats(),
                                             rawRadioLines = rawMetricsTracker.snapshot().formatSummaryLines(),
                                             experimentTableText = experimentState.tableText,
-                                            externalTierDurationsMs = powerRuntimeController.tierDurationsMs()
+                                            externalTierDurationsMs = powerRuntimeController.tierDurationsMs(),
+                                            serverConfigured = serverUrl.isNotBlank()
                                         )
                                         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", reportFile)
                                         val share = Intent(Intent.ACTION_SEND).apply {
@@ -1052,9 +1090,7 @@ private fun CanBagiAppRoot() {
                                     PriorityBannerKind.LOCATION_OFF -> runCatching { context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
                                     PriorityBannerKind.OTA_RECHECK_BATTERY, PriorityBannerKind.BATTERY_OPT_DISABLED -> {
                                         otaOrAppUpdated = false
-                                        runCatching {
-                                            context.startActivity(BatteryOptimizationHelper.createIntent(context))
-                                        }
+                                        openBatteryOptSettings()
                                     }
                                     PriorityBannerKind.NOTIFICATION_PERMISSION_MISSING -> {
                                         runCatching {
@@ -1081,7 +1117,8 @@ private fun CanBagiAppRoot() {
                             onOpenDevSettings = {
                                 sessionSummary = sessionRecorder.computeSummary(
                                     externalIntervalStats = scanCoordinator.intervalTracker.allStats(),
-                                    externalTierDurationsMs = powerRuntimeController.tierDurationsMs()
+                                    externalTierDurationsMs = powerRuntimeController.tierDurationsMs(),
+                                    serverConfigured = serverUrl.isNotBlank()
                                 )
                                 showDevPanel = true
                             }

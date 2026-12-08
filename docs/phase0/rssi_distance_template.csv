@@ -1,0 +1,13 @@
+distance_m,obstacle,direction,device_model,sample_count,raw_median_interval_ms,rssi_min_dbm,rssi_median_dbm,rssi_max_dbm,ema_steady_dbm,observed_band,notes
+0.5,acik,A->B,,,,,,,,,,,,
+0.5,acik,B->A,,,,,,,,,,,,
+1.0,acik,A->B,,,,,,,,,,,,
+1.0,acik,B->A,,,,,,,,,,,,
+2.0,acik,A->B,,,,,,,,,,,,
+2.0,acik,B->A,,,,,,,,,,,,
+5.0,acik,A->B,,,,,,,,,,,,
+5.0,acik,B->A,,,,,,,,,,,,
+10.0,acik,A->B,,,,,,,,,,,,
+10.0,acik,B->A,,,,,,,,,,,,
+10.0,duvar_arkasi,A->B,,,,,,,,,,,,
+10.0,duvar_arkasi,B->A,,,,,,,,,,,,

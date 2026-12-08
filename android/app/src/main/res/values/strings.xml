@@ -81,6 +81,7 @@
     <string name="follow_last_heard">Son duyulma: %1$d sn önce</string>
     <string name="follow_last_heard_none">Son duyulma: henüz yok</string>
     <string name="follow_caveat">Sinyal duvar ve enkazdan etkilenir. Bu bir yön değil, eğilim göstergesidir.</string>
+    <string name="follow_signal_frequency">Sinyal sıklığı: %1$d sn\'de bir</string>
     <string name="follow_btn_back">Geri</string>
     <string name="volunteer_online_status">İnternet var — kayıtlar gönderiliyor</string>
     <string name="volunteer_offline_status">İnternet yok — kayıtlar telefonda saklanıyor</string>

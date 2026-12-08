@@ -156,3 +156,27 @@ Beklenen (doğrulanmadı): rozet **"Sunucuya İletildi"**, olay panelde görün�
 | Pil okunması | Sabit `%80` | Sistem pili ile ±%1 eşleşir | `Pil serisi (%)` |
 | Pil muafiyeti | `ignoringBatteryOpt=false` | `true` | `Pil muafiyeti (ignoringBatteryOpt)` |
 | Sunucu yükleme (debug LAN) | `0/0` | `basarili >= 1` (`REACHABLE`) | `Yukleme: basarili=...` |
+
+---
+
+## ÜÇÜNCÜ SEANS (Faz 12 Doğrulama)
+
+> **Durum:** Gerçek BLE/GPS/pil ölçümleri `CİHAZ TESTİ BEKLİYOR` statüsündedir. Önce aşağıdaki sırayla ilerleyin; **mesafe ve ham radyo katmanı doğrulaması** bu seansta nRF Connect ve `Tarama Deneyi` ile kesinleştirilecektir.
+
+### Ön Hazırlık
+1. Her iki telefon (`Realme RMX3710 API 35` ve `Xiaomi 2303CRA44A API 33`) **şarjsız** olmalı (USB/priz takılı değil; yalnızca USB reverse adımında bağlanır).
+2. En az bir telefonda **nRF Connect** yüklü olmalı.
+3. Uygulama içi **Pil Ayarını Aç** + üretici ayarlarından her iki cihazda `ignoringBatteryOpt=true` elle doğrulansın; USB kablosunu çıkarın.
+
+### Test Sırası ve Bana Göndereceğin Çıktılar
+1. **nRF Connect ham paket hızı ölçümü (10 dk):** A'da SOS açıkken nRF Connect ile 10 dk ham advertiser hızını (şirket kimliği `0xFFFF`) gözlemleyin. **Gönder:** Ortalama paket/sn ve gözlenen en uzun boşluk sayısı (`nRF_paket_sn`, `nRF_max_bosluk_ms`).
+2. **Tarama deneyi A/B/C (iki yönde):** Ayarlar (dişli) → **Tarama Deneyi Başlat (A/B/C 3×60 sn)** düğmesine basın (önce Xiaomi→Realme, sonra Realme→Xiaomi). **Gönder:** İki telefonun Seans Raporu'ndaki `=== A/B/C TARAMA DENEYI SONUCLARI ===` tablosu.
+3. **Çevremde yakalama ve eleme hunisi:** İzinler tamken Çevremde sekmesinin ≤2 sn'de yeşil `Dinleniyor` olduğunu, yakalama aralığını ve aynı telefonda tek satır kaldığını gözlemleyin. **Gönder:** Her iki cihazın `canbagi_seans_raporu.txt` dosyası (içinde `=== HAM RADYO OLCUMU VE ELEME HUNISI ===` + `Izin durumu (ayri)`).
+4. **Ara trend ve sinyal bandı:** B'de Ara'ya girip bilinen son RSSI ile `Aynı` + bant (`Çok güçlü`/`Güçlü`/`Orta`/`Zayıf`) başladığını, yürüyünce `Isınıyor`/`Soğuyor` ve `Ayrıntılar` içinde `Sinyal sıklığı: X sn'de bir` göründüğünü doğrulayın. **Gönder:** Ara ekranı ekran görüntüsü + `FOLLOW_SESSION` satırı.
+5. **Mesafe kalibrasyon tablosu (0,5 / 1 / 2 / 5 / 10 m + duvar, iki yönde RSSI):** [rssi_distance_template.csv](docs/phase0/rssi_distance_template.csv) şablonunu doldurun. **Gönder:** Doldurulmuş `rssi_distance_template.csv`.
+6. **Ekran kapalı 10 dk:** Ekran kapalı 10 dk bekleyip (`10 sn` histerezis sonrası `BACKGROUND_LOW_POWER` + ilk `60 sn` hızlı keşif bitişi) yayın/tarama devamını ölçün. **Gönder:** Seans Raporu (`Guc kademesi dagilimi` + `ADV_MODE_CHANGE` satırları).
+7. **Son uygulamalardan kaydırma ve 30 dk içi yeniden başlatma:** A'da SOS'u iptal edip 1 dk içinde yeniden başlatın (aynı `msg_id`, `seq` artışı); ardından son uygulamalardan kaydırıp Koruma Modu davranışını kontrol edin. **Gönder:** Seans Raporu (`SOS_LIFECYCLE` satırları + ekran görüntüsü).
+8. **USB `adb reverse` sunucu yüklemesi:** PC'de `:server:run` açıkken `adb reverse tcp:8080 tcp:8080` + URL `http://127.0.0.1:8080` ile **Bağlantıyı dene** ve **Şimdi Yükle** çalıştırın. **Gönder:** Raporun `Yukleme` + `SERVER_HEALTH_CHECK` satırları ve panel ekran görüntüsü.
+9. **Dışarıda GPS konumu:** Açık gökyüzünde SOS başlatıp konum yarıçapı ve süresini gözlemleyin. **Gönder:** Aktif ekran görüntüsü (koordinat gizli kalır).
+10. **Pil testi 1 saat (şarjsız):** 1 saat aktif SOS + dinleme sonrası batarya düşüşünü ölçün (`BATTERY_PCT` yalnızca değişimde ≥30 sn). **Gönder:** Başlangıç/bitiş pil % + `canbagi_seans_raporu.txt`.
+11. **Çoklu çağrı (3. telefon varsa):** 2 ayrı A telefonu aynı anda SOS açtığında Çevremde'de 2 ayrı satır ve yalnızca o sayıya karşılık gelen rozet/başlık göründüğünü doğrulayın. **Gönder:** Çevremde ekran görüntüsü + 2 `kisa_id` raporu.
