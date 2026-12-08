@@ -12,12 +12,12 @@
 |---|---:|---:|---:|---:|
 | `:protocol` | 8 | **37** | 0 | 0 |
 | `:core` | 9 | **29** | 0 | 0 |
-| `:server` | 7 | **42** | 0 | 0 |
+| `:server` | 7 | **38** | 1 | 0 |
 | `:sim` | 2 | **10** | 0 | 0 |
-| `:app` | 35 | **147** | 0 | 0 |
-| **JVM/Robolectric Toplam** | 61 | **265** | 0 | 0 |
+| `:app` | 44 | **183** | 0 | 0 |
+| **JVM/Robolectric Toplam** | 70 | **297** | 1 | 0 |
 | `/panel` (Vitest) | 1 (`panel.test.tsx`) | **8** | 0 | 0 |
-| **GENEL TOPLAM** | — | **273** | 0 | 0 |
+| **GENEL TOPLAM** | — | **305** | 1 | 0 |
 
 ## Modül: `:protocol` (37 test)
 | Test Sınıfı | Test | Başarısız | Atlanan |
@@ -44,13 +44,13 @@
 | `SyncEngineTest` | 9 | 0 | 0 |
 | `AutoTriggerMachineTest` | 2 | 0 | 0 |
 
-## Modül: `:server` (42 test)
+## Modül: `:server` (38 test)
 | Test Sınıfı | Test | Başarısız | Atlanan |
 |---|---:|---:|---:|
 | `EndToEndDemoPipelineTest` | 1 | 0 | 0 |
 | `Faz31HardeningTest` | 9 | 0 | 0 |
 | `Faz4ServerB0Test` | 14 | 0 | 0 |
-| `PostgresPostGisIntegrationTest` | 5 | 0 | 0 |
+| `PostgresPostGisIntegrationTest` | 1 | 1 | 0 |
 | `PythonContractIntegrationTest` | 1 | 0 | 0 |
 | `ServerHttpApiTest` | 4 | 0 | 0 |
 | `TrustAndValidationUnitTest` | 8 | 0 | 0 |
@@ -61,19 +61,27 @@
 | `SimulatorTest` | 2 | 0 | 0 |
 | `SimV2Test` | 8 | 0 | 0 |
 
-## Modül: `:app` (147 test)
+## Modül: `:app` (183 test)
 | Test Sınıfı | Test | Başarısız | Atlanan |
 |---|---:|---:|---:|
 | `AdvertiseFailureCodesTest` | 1 | 0 | 0 |
+| `AdvertiseModePolicyTest` | 3 | 0 | 0 |
+| `BatteryAndPowerIntegrationTest` | 2 | 0 | 0 |
 | `BluetoothStateRecoveryTest` | 4 | 0 | 0 |
 | `DeepSleepClockResilienceTest` | 2 | 0 | 0 |
 | `DeviceHealthAndOtaTest` | 5 | 0 | 0 |
 | `ErrorPathsAndMessagesTest` | 3 | 0 | 0 |
+| `FollowSignalResilienceTest` | 5 | 0 | 0 |
+| `ForegroundScanCoordinatorTest` | 4 | 0 | 0 |
 | `KeystoreAndStoreFallbacksTest` | 2 | 0 | 0 |
+| `MiniBeaconAndGattPolicyTest` | 2 | 0 | 0 |
+| `NearbyCallsRepositoryTest` | 2 | 0 | 0 |
+| `NetworkStateTrackerTest` | 2 | 0 | 0 |
 | `Phase2DomainControllerTest` | 3 | 0 | 0 |
 | `RealPathScenariosTest` | 6 | 0 | 0 |
 | `ScanAndGattResilienceTest` | 5 | 0 | 0 |
-| `SessionRecorderTest` | 4 | 0 | 0 |
+| `ServerAndBatteryPolicyTest` | 4 | 0 | 0 |
+| `SessionRecorderTest` | 5 | 0 | 0 |
 | `SosLocationAuditTest` | 4 | 0 | 0 |
 | `StaleLocationRadiusTest` | 5 | 0 | 0 |
 | `UploadTriggerTest` | 4 | 0 | 0 |
@@ -91,8 +99,9 @@
 | `PermissionMatrixTest` | 5 | 0 | 0 |
 | `ScanRecordParserTest` | 3 | 0 | 0 |
 | `AccessibilityAndResilienceComposeTest` | 4 | 0 | 0 |
-| `AndroidScreenshotsTest` | 19 | 0 | 0 |
+| `AndroidScreenshotsTest` | 25 | 0 | 0 |
 | `CompactScreenScreenshotsTest` | 3 | 0 | 0 |
+| `InsetsAndFollowContrastTest` | 5 | 0 | 0 |
 | `NearbyAndFollowUiTest` | 9 | 0 | 0 |
 | `OnboardingAndConsentComposeTest` | 3 | 0 | 0 |
 | `PinnedActionBarLayoutTest` | 7 | 0 | 0 |
