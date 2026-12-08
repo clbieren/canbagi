@@ -75,6 +75,9 @@ fun NearbyAroundMeScreen(
     serverUrl: String = "",
     serverReachability: ServerReachability = ServerReachability.REACHABLE,
     isScanRateLimited: Boolean = false,
+    scanListeningActive: Boolean = true,
+    scanNotStartedReason: String? = null,
+    onRetryOrFixScan: () -> Unit = {},
     onSelectCall: (NearbyCallItem) -> Unit = {},
     onOpenBluetooth: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
@@ -210,15 +213,20 @@ fun NearbyAroundMeScreen(
                             val statusIcon = when {
                                 !bluetoothEnabled -> CanBagiIcons.Bluetooth
                                 !hasRequiredPermissions -> CanBagiIcons.Warning
+                                !scanListeningActive -> CanBagiIcons.Warning
                                 else -> CanBagiIcons.Bluetooth
                             }
                             val statusColor = when {
-                                !bluetoothEnabled || !hasRequiredPermissions -> colors.warning
+                                !bluetoothEnabled || !hasRequiredPermissions || !scanListeningActive -> colors.warning
                                 else -> colors.success
                             }
                             val statusText = when {
                                 !bluetoothEnabled -> stringResource(R.string.nearby_status_bt_off)
                                 !hasRequiredPermissions -> stringResource(R.string.nearby_status_perm_needed)
+                                !scanListeningActive -> stringResource(
+                                    R.string.nearby_status_not_started,
+                                    scanNotStartedReason?.ifBlank { "bekleniyor" } ?: "bekleniyor"
+                                )
                                 else -> stringResource(R.string.nearby_status_listening)
                             }
                             Icon(
@@ -259,6 +267,21 @@ fun NearbyAroundMeScreen(
                             ) {
                                 Text(
                                     text = stringResource(R.string.nearby_action_settings),
+                                    style = CanBagiTokens.Type.secondaryBold,
+                                    color = colors.warning
+                                )
+                            }
+                        } else if (!scanListeningActive) {
+                            OutlinedButton(
+                                onClick = onRetryOrFixScan,
+                                shape = CanBagiTokens.Shapes.button,
+                                border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.warning),
+                                modifier = Modifier
+                                    .heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
+                                    .testTag("nearby_btn_retry_scan")
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.nearby_action_open),
                                     style = CanBagiTokens.Type.secondaryBold,
                                     color = colors.warning
                                 )

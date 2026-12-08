@@ -395,12 +395,26 @@ class AndroidGattClientTransport(private val context: Context) : GattClientTrans
         timeoutMs: Long,
         onResult: (Result<ByteArray>) -> Unit
     ) {
+        val totalCapMs = timeoutMs.coerceIn(1_000L, 6_000L)
+        val overallDeadlineMs = android.os.SystemClock.elapsedRealtime() + totalCapMs
         val retryCoordinator = GattRetryCoordinator(
             connectAndRead = { handle, _, onOutcome ->
-                connectOnce(handle, timeoutMs, onOutcome)
+                val remaining = (overallDeadlineMs - android.os.SystemClock.elapsedRealtime())
+                if (remaining < 700L) {
+                    onOutcome(GattAttemptOutcome.Failure(8, "GATT toplam 6 sn siniri asildi"))
+                } else {
+                    connectOnce(handle, remaining.coerceAtLeast(700L), onOutcome)
+                }
             },
             closeGatt = { cancelAllInternal() },
-            scheduleDelayed = { delayMs, action -> mainHandler.postDelayed(action, delayMs) },
+            scheduleDelayed = { delayMs, action ->
+                val remaining = (overallDeadlineMs - android.os.SystemClock.elapsedRealtime())
+                if (remaining > 700L) {
+                    mainHandler.postDelayed(action, delayMs.coerceAtMost(remaining - 700L))
+                } else {
+                    action()
+                }
+            },
             maxAttempts = 3
         )
         mainHandler.post {

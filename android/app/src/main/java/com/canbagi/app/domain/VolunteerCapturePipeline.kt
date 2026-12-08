@@ -71,10 +71,15 @@ class VolunteerCapturePipeline(
     private val clock: Clock,
     private val isTestBuild: Boolean = true,
     private val replayDedupWindowMs: Long = 500L,
-    private val gattTimeoutMs: Long = 4_000L,
-    private val gattMinRetryIntervalPerKisaIdMs: Long = 30_000L,
+    private val gattTimeoutMs: Long = 6_000L,
+    private val gattMinRetryIntervalPerKisaIdMs: Long = 60_000L,
+    private val resolvedReuseBlockMs: Long = 600_000L,
+    private val expectedDenseIntervalMs: Long = 1_500L,
+    private val gattErrorBackoffBaseMs: Long = 60_000L,
+    private val gattErrorBackoffCapMs: Long = 600_000L,
     private val sessionRecorder: SessionRecorder? = null,
     private val rawMetricsTracker: RawRadioMetricsTracker? = null,
+    private val dispatchGatt: (() -> Unit) -> Unit = { it() },
     private val onStoreUpdated: () -> Unit = {}
 ) {
     private val observerDeviceId = DeviceIdDeriver.derive(observerSigner.publicKeyX509())
@@ -92,10 +97,20 @@ class VolunteerCapturePipeline(
 
     private val sampleCountsByKisaId = ConcurrentHashMap<String, AtomicInteger>()
     private val lastGattAttemptByKisaIdMs = ConcurrentHashMap<String, Long>()
+    private val resolvedAtByKisaSeq = ConcurrentHashMap<String, Long>()
+    private val highestResolvedSeqByKisaId = ConcurrentHashMap<String, Int>()
+    private val lastResolvedAttemptByKisaIdMs = ConcurrentHashMap<String, Long>()
+    private val consecutiveErrorsByKisaId = ConcurrentHashMap<String, Int>()
     private val gattHintCountsMap = ConcurrentHashMap<GattHintReason, AtomicInteger>()
 
     @Volatile
     private var gattInFlight: Boolean = false
+
+    @Volatile
+    var isFollowScreenOpen: Boolean = false
+
+    @Volatile
+    var experimentGattSuspended: Boolean = false
 
     var dbWriteCount: Int = 0
         private set
@@ -140,12 +155,37 @@ class VolunteerCapturePipeline(
         if (seenCount >= 3) hints.add(GattHintReason.REPEATED_SAMPLES_3)
 
         val lastAttempt = lastGattAttemptByKisaIdMs[kisaIdHex]
-        val cooldownElapsed = lastAttempt == null || (nowMs - lastAttempt) >= gattMinRetryIntervalPerKisaIdMs
-        val shouldTryGatt = beacon.fullPacketAvailable &&
+        val errCount = consecutiveErrorsByKisaId[kisaIdHex] ?: 0
+        val requiredErrorBackoffMs = if (errCount <= 0) {
+            0L
+        } else {
+            val shift = (errCount - 1).coerceAtMost(4)
+            (gattErrorBackoffBaseMs * (1L shl shift)).coerceAtMost(gattErrorBackoffCapMs)
+        }
+        val errorBackoffElapsed = lastAttempt == null || (nowMs - lastAttempt) >= requiredErrorBackoffMs
+
+        val resolvedSeqKey = "$kisaIdHex:${beacon.seq}"
+        val resolvedAtMs = resolvedAtByKisaSeq[resolvedSeqKey]
+        val blockedByResolved10Min = resolvedAtMs != null && (nowMs - resolvedAtMs) < resolvedReuseBlockMs
+
+        val highestResolvedSeq = highestResolvedSeqByKisaId[kisaIdHex]
+        val isSeqBump = highestResolvedSeq != null && beacon.seq > highestResolvedSeq
+        val lastResolvedAttempt = lastResolvedAttemptByKisaIdMs[kisaIdHex]
+        val seqBumpCooldownElapsed = !isSeqBump || lastResolvedAttempt == null || (nowMs - lastResolvedAttempt) >= gattMinRetryIntervalPerKisaIdMs
+
+        val rawMedian = rawMetricsTracker?.recentMedianIntervalMs()
+        val isRawStreamDense = rawMedian != null && rawMedian <= expectedDenseIntervalMs
+        val blockedByFollowSparse = isFollowScreenOpen && !isRawStreamDense
+
+        val shouldTryGatt = !experimentGattSuspended &&
+            !blockedByFollowSparse &&
+            !blockedByResolved10Min &&
+            seqBumpCooldownElapsed &&
+            errorBackoffElapsed &&
+            beacon.fullPacketAvailable &&
             gattHandle.isNotBlank() &&
             hints.isNotEmpty() &&
-            !gattInFlight &&
-            cooldownElapsed
+            !gattInFlight
 
         if (shouldTryGatt) {
             hints.forEach { reason ->
@@ -153,48 +193,67 @@ class VolunteerCapturePipeline(
             }
             gattInFlight = true
             lastGattAttemptByKisaIdMs[kisaIdHex] = nowMs
+            val gattStartMs = nowMs
             gattAttemptCount++
             sessionRecorder?.record(
                 nowMs,
                 SessionEventType.GATT_ATTEMPT,
                 "kisa_id" to kisaIdHex.take(6),
-                "hints" to hints.joinToString(",") { it.name }
+                "hints" to hints.joinToString(",") { it.name },
+                "seq" to beacon.seq
             )
 
             var syncCompleted = false
             var preStoredMini = false
-            gattClient.fetchFullPacket(gattHandle, gattTimeoutMs) { result ->
-                syncCompleted = true
-                gattInFlight = false
-                val fullBytes = result.getOrNull()
-                val decodedFull = if (fullBytes != null) {
-                    runCatching {
-                        relayCoordinator.onFullPacketCaptured(
-                            fullPacketBytes = fullBytes,
-                            rssiAvgDbm = summary.rssiAvgDbm,
-                            rssiMaxDbm = summary.rssiMaxDbm,
-                            sampleCount = summary.sampleCount
-                        )
-                    }.getOrNull()
-                } else null
+            dispatchGatt {
+                gattClient.fetchFullPacket(gattHandle, gattTimeoutMs) { result ->
+                    syncCompleted = true
+                    gattInFlight = false
+                    val finishedMs = clock.monotonicMs()
+                    val durationMs = (finishedMs - gattStartMs).coerceAtLeast(0L)
+                    val fullBytes = result.getOrNull()
+                    val decodedFull = if (fullBytes != null) {
+                        runCatching {
+                            relayCoordinator.onFullPacketCaptured(
+                                fullPacketBytes = fullBytes,
+                                rssiAvgDbm = summary.rssiAvgDbm,
+                                rssiMaxDbm = summary.rssiMaxDbm,
+                                sampleCount = summary.sampleCount
+                            )
+                        }.getOrNull()
+                    } else null
 
-                if (decodedFull != null) {
-                    gattSuccessCount++
-                    dbWriteCount += 2
-                    sessionRecorder?.record(clock.monotonicMs(), SessionEventType.GATT_SUCCESS, "kisa_id" to kisaIdHex.take(6))
-                    onStoreUpdated()
-                    onComplete(CaptureOutcome.FULL_PACKET_RESOLVED)
-                } else {
-                    sessionRecorder?.record(
-                        clock.monotonicMs(),
-                        SessionEventType.GATT_ERROR,
-                        "kisa_id" to kisaIdHex.take(6),
-                        "err" to (result.exceptionOrNull()?.message ?: "failed")
-                    )
-                    if (!preStoredMini) {
-                        storeUnresolvedMiniBeacon(beacon.kisaId, beacon.seq, beacon.ageMinutes, beacon.batteryPercent, frame.manufacturerData, tempKey)
+                    if (decodedFull != null) {
+                        gattSuccessCount++
+                        dbWriteCount += 2
+                        consecutiveErrorsByKisaId.remove(kisaIdHex)
+                        resolvedAtByKisaSeq[resolvedSeqKey] = finishedMs
+                        highestResolvedSeqByKisaId[kisaIdHex] = maxOf(highestResolvedSeqByKisaId[kisaIdHex] ?: beacon.seq, beacon.seq)
+                        lastResolvedAttemptByKisaIdMs[kisaIdHex] = finishedMs
+                        sessionRecorder?.record(
+                            finishedMs,
+                            SessionEventType.GATT_SUCCESS,
+                            "kisa_id" to kisaIdHex.take(6),
+                            "duration_ms" to durationMs
+                        )
+                        onStoreUpdated()
+                        onComplete(CaptureOutcome.FULL_PACKET_RESOLVED)
+                    } else {
+                        val errMsg = result.exceptionOrNull()?.message ?: "failed"
+                        consecutiveErrorsByKisaId[kisaIdHex] = (consecutiveErrorsByKisaId[kisaIdHex] ?: 0) + 1
+                        sessionRecorder?.record(
+                            finishedMs,
+                            SessionEventType.GATT_ERROR,
+                            "kisa_id" to kisaIdHex.take(6),
+                            "err" to errMsg,
+                            "reason" to errMsg,
+                            "duration_ms" to durationMs
+                        )
+                        if (!preStoredMini) {
+                            storeUnresolvedMiniBeacon(beacon.kisaId, beacon.seq, beacon.ageMinutes, beacon.batteryPercent, frame.manufacturerData, tempKey)
+                        }
+                        onComplete(CaptureOutcome.UNRESOLVED_MINI_BEACON_STORED)
                     }
-                    onComplete(CaptureOutcome.UNRESOLVED_MINI_BEACON_STORED)
                 }
             }
             // Asenkron gerçek BLE'de kullanıcı kişi sayısını GATT'ı beklemeden hemen görsün

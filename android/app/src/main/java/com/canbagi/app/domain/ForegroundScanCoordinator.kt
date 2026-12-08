@@ -95,6 +95,9 @@ class ForegroundScanCoordinator(
     private val sessionRecorder: SessionRecorder? = null,
     private val backgroundReportDelayMs: Long = 5_000L,
     private val rawMetricsTracker: RawRadioMetricsTracker? = null,
+    private val backgroundGraceDelayMs: Long = 10_000L,
+    private val maxProfileTransitionsPer30s: Int = 2,
+    private val profileTransitionWindowMs: Long = 30_000L,
     private val onBeaconFrame: (ScannedBleFrame, kisaIdHex: String?) -> Unit = { _, _ -> }
 ) {
     private val _uiStatus = MutableStateFlow(ScanUiStatus())
@@ -109,6 +112,8 @@ class ForegroundScanCoordinator(
     private var activeProfile: ScanProfile? = null
     private var retryScheduled: Boolean = false
     private var guardRejections: Int = 0
+    private var bgGraceGeneration: Long = 0L
+    private val profileTransitionTimestamps = ArrayDeque<Long>()
 
     @Volatile
     private var followTargetKisaIdHex: String? = null
@@ -116,19 +121,40 @@ class ForegroundScanCoordinator(
     @Volatile
     private var followListener: ((Int) -> Unit)? = null
 
+    fun isScanActive(): Boolean = scanner.isScanning()
+
     fun setConsentAccepted(accepted: Boolean) {
+        setConsentAndEnsureReturn(accepted)
+    }
+
+    fun setConsentAndEnsureReturn(accepted: Boolean): Boolean {
         consentAccepted = accepted
         if (!accepted) {
+            bgGraceGeneration++
             stopAll()
-        } else {
-            ensureDesiredScanning()
+            return false
         }
+        return ensureDesiredScanning()
     }
 
     fun onAppForegroundChanged(inForeground: Boolean) {
         this.inForeground = inForeground
-        if (consentAccepted) {
+        if (!consentAccepted) return
+        if (inForeground) {
+            // Ön plana dönüş anında; bekleyen arka plan geçişi varsa iptal edilir
+            bgGraceGeneration++
             ensureDesiredScanning()
+        } else {
+            if (backgroundGraceDelayMs <= 0L) {
+                ensureDesiredScanning()
+            } else {
+                val expectedGen = ++bgGraceGeneration
+                scheduleDelayed(backgroundGraceDelayMs) {
+                    if (!this.inForeground && consentAccepted && bgGraceGeneration == expectedGen) {
+                        ensureDesiredScanning()
+                    }
+                }
+            }
         }
     }
 
@@ -162,19 +188,37 @@ class ForegroundScanCoordinator(
         updateStatus(isScanning = false, profile = null, isRateLimited = false, note = "")
     }
 
-    private fun ensureDesiredScanning() {
-        if (!consentAccepted) return
+    private fun ensureDesiredScanning(): Boolean {
+        if (!consentAccepted) return false
         val targetProfile = if (inForeground) ScanProfile.FOREGROUND_REALTIME else ScanProfile.BACKGROUND_LOW_POWER
         desiredProfile = targetProfile
 
         // Zaten aynı profilde çalışıyorsa veya aynı profil için bekleyen yeniden deneme varsa tekrar başlama
         if ((scanner.isScanning() && activeProfile == targetProfile) || retryScheduled) {
-            return
+            return scanner.isScanning()
         }
-        startWithProfile(targetProfile)
+
+        // Faz 12 G5: İlk başlatma değil, mevcut aktif profil değişimiyse 30 sn'de maks 2 geçiş sınırı
+        val prev = activeProfile
+        if (prev != null && prev != targetProfile) {
+            val nowMs = clock.monotonicMs()
+            while (profileTransitionTimestamps.isNotEmpty() && (nowMs - profileTransitionTimestamps.first()) >= profileTransitionWindowMs) {
+                profileTransitionTimestamps.removeFirst()
+            }
+            if (profileTransitionTimestamps.size >= maxProfileTransitionsPer30s) {
+                sessionRecorder?.record(
+                    nowMs,
+                    SessionEventType.SCAN_PROFILE_RATE_LIMITED,
+                    "from" to prev.name,
+                    "to" to targetProfile.name
+                )
+                return scanner.isScanning()
+            }
+        }
+        return startWithProfile(targetProfile)
     }
 
-    private fun startWithProfile(profile: ScanProfile) {
+    private fun startWithProfile(profile: ScanProfile): Boolean {
         val prevProfile = activeProfile
         when (val decision = restartGuard.tryAcquireStart()) {
             is ScanStartDecision.RateLimited -> {
@@ -203,7 +247,7 @@ class ForegroundScanCoordinator(
                         }
                     }
                 }
-                return
+                return scanner.isScanning()
             }
             ScanStartDecision.Allowed -> Unit
         }
@@ -227,17 +271,19 @@ class ForegroundScanCoordinator(
             handleIncomingFrame(frame)
         }
         if (started) {
+            val nowMs = clock.monotonicMs()
             activeProfile = profile
             if (prevProfile != null && prevProfile != profile) {
+                profileTransitionTimestamps.addLast(nowMs)
                 sessionRecorder?.record(
-                    clock.monotonicMs(),
+                    nowMs,
                     SessionEventType.SCAN_PROFILE_CHANGE,
                     "from" to prevProfile.name,
                     "to" to profile.name
                 )
             }
             sessionRecorder?.record(
-                clock.monotonicMs(),
+                nowMs,
                 SessionEventType.SCAN_START,
                 "mode" to if (profile == ScanProfile.FOREGROUND_REALTIME) "LOW_LATENCY" else "LOW_POWER",
                 "profile" to profile.name,
@@ -251,7 +297,9 @@ class ForegroundScanCoordinator(
                 isRateLimited = false,
                 note = ""
             )
+            return true
         }
+        return false
     }
 
     private fun handleIncomingFrame(frame: ScannedBleFrame) {

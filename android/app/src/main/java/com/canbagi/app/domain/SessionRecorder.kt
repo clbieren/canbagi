@@ -73,7 +73,13 @@ data class SessionSummary(
     val networkOfflineTransitions: Int = 0,
     val batteryStartPercent: Int? = null,
     val batteryEndPercent: Int? = null,
-    val batteryChargingSeen: Boolean = false
+    val batteryChargingSeen: Boolean = false,
+    // Faz 12 G3(e) GATT sure dagilimi
+    val gattDurationStatsCount: Int = 0,
+    val gattMinDurationMs: Long? = null,
+    val gattMedDurationMs: Long? = null,
+    val gattMaxDurationMs: Long? = null,
+    val gattFailureReasons: Map<String, Int> = emptyMap()
 ) {
     fun formatText(): String {
         val tiers = if (powerTierCounts.isEmpty()) "yok" else powerTierCounts.entries.joinToString(", ") { "${it.key}=${it.value}" }
@@ -99,6 +105,10 @@ data class SessionSummary(
             appendLine("kisa_id aralik istatistikleri (ortanca/P90/sessizlik ms): $intervalLine")
             appendLine("Ortalama RSSI (dBm): ${avgRssiDbm ?: "NA"}")
             appendLine("GATT: $gattSuccesses/$gattAttempts (%$gattSuccessPercent), hata133=$gattErr133Count")
+            appendLine("GATT sure dagilimi (ms): n=$gattDurationStatsCount, min=${gattMinDurationMs ?: "NA"}, med=${gattMedDurationMs ?: "NA"}, max=${gattMaxDurationMs ?: "NA"}")
+            if (gattFailureReasons.isNotEmpty()) {
+                appendLine("GATT hata nedenleri: ${gattFailureReasons.entries.joinToString(", ") { "${it.key}=${it.value}" }}")
+            }
             appendLine("GATT ipucu kurallari: $gattHints")
             appendLine("Ara durum gecisleri: $followStateTransitions, Olculuyor toplam (ms): $followMeasuringTotalMs")
             appendLine("Ag gecisleri: online=$networkOnlineTransitions, offline=$networkOfflineTransitions")
@@ -202,6 +212,8 @@ class SessionRecorder(
         var batteryStartPercent: Int? = null
         var batteryEndPercent: Int? = null
         var batteryChargingSeen = false
+        val gattDurationsMs = mutableListOf<Long>()
+        val gattFailureReasons = LinkedHashMap<String, Int>()
 
         for (line in lines) {
             val tMs = extractLongField(line, "tMs") ?: continue
@@ -252,10 +264,18 @@ class SessionRecorder(
                         gattHintCounts[hint] = (gattHintCounts[hint] ?: 0) + 1
                     }
                 }
-                SessionEventType.GATT_SUCCESS.name -> gattSuccesses++
+                SessionEventType.GATT_SUCCESS.name -> {
+                    gattSuccesses++
+                    extractStringField(line, "duration_ms")?.toLongOrNull()?.let { gattDurationsMs.add(it) }
+                }
                 SessionEventType.GATT_ERROR.name -> {
                     if (extractStringField(line, "code") == "133" || line.contains("133")) {
                         gattErr133++
+                    }
+                    extractStringField(line, "duration_ms")?.toLongOrNull()?.let { gattDurationsMs.add(it) }
+                    val reason = extractStringField(line, "reason") ?: extractStringField(line, "err")
+                    if (!reason.isNullOrBlank()) {
+                        gattFailureReasons[reason] = (gattFailureReasons[reason] ?: 0) + 1
                     }
                 }
                 SessionEventType.UPLOAD_RESULT.name -> {
@@ -292,6 +312,13 @@ class SessionRecorder(
         val avgRssi = if (rssiValues.isEmpty()) null else rssiValues.average().roundToInt()
         val gattPct = if (gattAttempts == 0) 0 else ((gattSuccesses * 100.0) / gattAttempts).roundToInt()
         val resolvedStats = if (externalIntervalStats.isNotEmpty()) externalIntervalStats else eventIntervalTracker.allStats()
+        val sortedGattDur = gattDurationsMs.sorted()
+        val gattMinDur = sortedGattDur.firstOrNull()
+        val gattMaxDur = sortedGattDur.lastOrNull()
+        val gattMedDur = if (sortedGattDur.isEmpty()) null else {
+            val mid = sortedGattDur.size / 2
+            if (sortedGattDur.size % 2 == 1) sortedGattDur[mid] else (sortedGattDur[mid - 1] + sortedGattDur[mid]) / 2L
+        }
 
         return SessionSummary(
             totalEvents = lines.size,
@@ -320,7 +347,12 @@ class SessionRecorder(
             networkOfflineTransitions = networkOfflineTransitions,
             batteryStartPercent = batteryStartPercent,
             batteryEndPercent = batteryEndPercent,
-            batteryChargingSeen = batteryChargingSeen
+            batteryChargingSeen = batteryChargingSeen,
+            gattDurationStatsCount = sortedGattDur.size,
+            gattMinDurationMs = gattMinDur,
+            gattMedDurationMs = gattMedDur,
+            gattMaxDurationMs = gattMaxDur,
+            gattFailureReasons = gattFailureReasons
         )
     }
 
@@ -379,9 +411,13 @@ class SessionRecorder(
             bluetoothOffCount: Int,
             bluetoothOnCount: Int,
             fgsStartCount: Int,
-            fgsDestroyCount: Int
+            fgsDestroyCount: Int,
+            permissionsSummaryLine: String = ""
         ): String = buildString {
             appendLine("Cihaz: $manufacturer $model | Android $androidRelease (API $apiLevel) | Guvenlik yamasi: $securityPatch")
+            if (permissionsSummaryLine.isNotBlank()) {
+                appendLine("Izin durumu (ayri): $permissionsSummaryLine")
+            }
             appendLine("Pil muafiyeti (ignoringBatteryOpt): ${health.ignoringBatteryOptimizations}")
             appendLine("Arka plan kisiti (isBackgroundRestricted): ${health.isBackgroundRestricted}")
             appendLine("Bekleme kovasi (appStandbyBucket): ${health.standbyBucketLabel()}")

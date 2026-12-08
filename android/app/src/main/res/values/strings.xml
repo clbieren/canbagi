@@ -55,6 +55,7 @@
     <string name="nearby_title">Çevremde</string>
     <string name="nearby_summary_count">%1$d çağrı duyuluyor</string>
     <string name="nearby_status_listening">Dinleniyor</string>
+    <string name="nearby_status_not_started">Tarama başlamadı: %1$s</string>
     <string name="nearby_status_bt_off">Bluetooth kapalı</string>
     <string name="nearby_status_perm_needed">İzin gerekli</string>
     <string name="nearby_action_open">Aç</string>

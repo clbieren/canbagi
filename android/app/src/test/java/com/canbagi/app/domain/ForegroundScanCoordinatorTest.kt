@@ -140,8 +140,8 @@ class ForegroundScanCoordinatorTest {
             sessionRecorder = recorder
         )
 
-        coord.setConsentAccepted(true)
         coord.onAppForegroundChanged(true)
+        coord.setConsentAccepted(true)
 
         assertTrue("Guard reddi UI durumunda gösterilmeli", coord.uiStatus.value.isRateLimited)
         assertTrue(coord.uiStatus.value.statusNote.contains("Tarama kısa süre bekletiliyor"))
@@ -172,11 +172,12 @@ class ForegroundScanCoordinatorTest {
             restartGuard = ScanRestartGuard(clock),
             clock = clock,
             scheduleDelayed = { _, _ -> },
-            sessionRecorder = recorder
+            sessionRecorder = recorder,
+            backgroundGraceDelayMs = 0L
         )
 
-        coord.setConsentAccepted(true)
         coord.onAppForegroundChanged(true)
+        coord.setConsentAccepted(true)
         assertEquals(ScanProfile.FOREGROUND_REALTIME, scanner.startedParams.last().profile)
         assertEquals(0L, scanner.startedParams.last().reportDelayMs)
 
@@ -213,8 +214,8 @@ class ForegroundScanCoordinatorTest {
             clock = clock,
             scheduleDelayed = { _, _ -> }
         )
-        coord.setConsentAccepted(true)
         coord.onAppForegroundChanged(true)
+        coord.setConsentAccepted(true)
 
         // 1000, 2000, 3500, 9500 ms -> aralıklar: 1000, 1500, 6000 ms (ortanca=1500, en uzun=6000)
         for (dt in listOf(0L, 1_000L, 1_500L, 6_000L)) {

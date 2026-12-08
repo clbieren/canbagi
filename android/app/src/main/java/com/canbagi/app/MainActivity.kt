@@ -62,9 +62,14 @@ import com.canbagi.app.domain.ForegroundScanCoordinator
 import com.canbagi.app.domain.NearbyCallItem
 import com.canbagi.app.domain.NearbyCallsRepository
 import com.canbagi.app.domain.PriorityBannerKind
+import com.canbagi.app.domain.PermissionSnapshotBuilder
 import com.canbagi.app.domain.RawRadioMetricsTracker
+import com.canbagi.app.domain.ScanBlockReason
 import com.canbagi.app.domain.ScanExperimentRunner
+import com.canbagi.app.domain.ScanOrchestrator
+import com.canbagi.app.domain.ScanPrerequisites
 import com.canbagi.app.domain.ScanRestartGuard
+import com.canbagi.app.domain.ScanTrigger
 import com.canbagi.app.domain.ServerReachability
 import com.canbagi.app.domain.ServerStatusFormatter
 import com.canbagi.app.domain.SessionEventType
@@ -346,6 +351,7 @@ private fun CanBagiAppRoot() {
         )
     }
 
+    val gattExecutor = remember { java.util.concurrent.Executors.newSingleThreadExecutor() }
     val volunteerPipeline = remember {
         VolunteerCapturePipeline(
             observerSigner = AppCryptoProvider.createSignerProvider(appCtx).getSigner(),
@@ -355,6 +361,7 @@ private fun CanBagiAppRoot() {
             isTestBuild = AppCryptoProvider.isTestBuild,
             sessionRecorder = sessionRecorder,
             rawMetricsTracker = rawMetricsTracker,
+            dispatchGatt = { block -> gattExecutor.execute(block) },
             onStoreUpdated = {
                 nearbyRepo.onStoreChanged()
                 uploadTrigger.triggerIfOnline()
@@ -367,15 +374,21 @@ private fun CanBagiAppRoot() {
             scanner = bleScanner,
             clock = SystemClockImpl(),
             scheduleDelayed = { delayMs, action -> mainHandler.postDelayed(action, delayMs) },
-            setGattSuspended = { suspended -> if (suspended) gattClient.cancelAll() },
+            setGattSuspended = { suspended ->
+                volunteerPipeline.experimentGattSuspended = suspended
+                if (suspended) gattClient.cancelAll()
+            },
             sessionRecorder = sessionRecorder,
             onStateUpdated = { st -> experimentState = st }
         ).also { experimentRunnerRef = it }
     }
 
+    lateinit var scanOrchestratorRef: ScanOrchestrator
+    val bleScannerWithRaw = bleScanner
+
     val scanCoordinator = remember {
         ForegroundScanCoordinator(
-            scanner = bleScanner,
+            scanner = bleScannerWithRaw,
             restartGuard = ScanRestartGuard(SystemClockImpl()),
             clock = SystemClockImpl(),
             scheduleDelayed = { delayMs, action -> mainHandler.postDelayed(action, delayMs) },
@@ -385,6 +398,7 @@ private fun CanBagiAppRoot() {
             sessionRecorder = sessionRecorder,
             rawMetricsTracker = rawMetricsTracker,
             onBeaconFrame = { frame, kisaIdHex ->
+                scanOrchestratorRef.onRawScanActivity()
                 if (!kisaIdHex.isNullOrBlank()) {
                     throttledBeaconLogger.onDecodedBeacon(
                         SystemClock.elapsedRealtime(),
@@ -396,7 +410,34 @@ private fun CanBagiAppRoot() {
             }
         ).also { scanCoordinatorRef = it }
     }
+    val scanOrchestrator = remember {
+        ScanOrchestrator(
+            scanCoordinator = scanCoordinator,
+            clock = SystemClockImpl(),
+            sessionRecorder = sessionRecorder
+        ).also { scanOrchestratorRef = it }
+    }
     val scanUiStatus by scanCoordinator.uiStatus.collectAsState()
+    val scanListeningUi by scanOrchestrator.listeningUi.collectAsState()
+
+    fun isLocationEnabled(): Boolean {
+        val locMgr = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            locMgr?.isLocationEnabled == true
+        } else {
+            @Suppress("DEPRECATION")
+            (locMgr?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true ||
+                locMgr?.isProviderEnabled(LocationManager.NETWORK_PROVIDER) == true)
+        }
+    }
+
+    fun currentScanPrereqs(): ScanPrerequisites = ScanPrerequisites(
+        consentAccepted = consentRecord.accepted,
+        missingPermissions = missingPermissions,
+        bluetoothEnabled = deviceHealth.bluetoothEnabled && capabilities.bluetoothEnabled,
+        locationEnabled = isLocationEnabled(),
+        locationRequiredForBle = Build.VERSION.SDK_INT < Build.VERSION_CODES.S
+    )
 
     val btRecoveryManager = remember {
         BluetoothStateRecoveryManager(
@@ -407,11 +448,13 @@ private fun CanBagiAppRoot() {
                 victimUiState.protectionModeActive
             },
             restartScanning = {
-                scanCoordinator.onAppForegroundChanged(true)
-                true
+                scanOrchestrator.evaluateAndEnsureScanning(ScanTrigger.BLUETOOTH_ON, currentScanPrereqs()).isGreenListening
             },
             scheduleDelayed = { delayMs, action -> mainHandler.postDelayed(action, delayMs) },
-            onStateTransition = { _ -> deviceHealth = AndroidDeviceHealthChecker.check(appCtx) }
+            onStateTransition = { _ ->
+                deviceHealth = AndroidDeviceHealthChecker.check(appCtx)
+                scanOrchestrator.evaluateAndEnsureScanning(ScanTrigger.BLUETOOTH_ON, currentScanPrereqs())
+            }
         )
     }
     val btStateMonitor = remember { AndroidBluetoothStateMonitor(appCtx, btRecoveryManager) }
@@ -421,7 +464,9 @@ private fun CanBagiAppRoot() {
         btStateMonitor.register()
         val obs = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_START -> scanCoordinator.onAppForegroundChanged(true)
+                Lifecycle.Event.ON_START -> {
+                    scanOrchestrator.evaluateAndEnsureScanning(ScanTrigger.APP_LAUNCH, currentScanPrereqs())
+                }
                 Lifecycle.Event.ON_STOP -> scanCoordinator.onAppForegroundChanged(false)
                 Lifecycle.Event.ON_RESUME -> {
                     deviceHealth = AndroidDeviceHealthChecker.check(appCtx)
@@ -429,6 +474,7 @@ private fun CanBagiAppRoot() {
                     capabilities = BleCapabilityProbe.probe(context)
                     val snap = batterySource.current()
                     victimUiState = victimController.updateBattery(snap.percent, snap.isCharging)
+                    scanOrchestrator.evaluateAndEnsureScanning(ScanTrigger.ON_RESUME, currentScanPrereqs())
                 }
                 else -> Unit
             }
@@ -437,17 +483,6 @@ private fun CanBagiAppRoot() {
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(obs)
             btStateMonitor.unregister()
-        }
-    }
-
-    fun isLocationEnabled(): Boolean {
-        val locMgr = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            locMgr?.isLocationEnabled == true
-        } else {
-            @Suppress("DEPRECATION")
-            (locMgr?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true ||
-                locMgr?.isProviderEnabled(LocationManager.NETWORK_PROVIDER) == true)
         }
     }
 
@@ -552,8 +587,12 @@ private fun CanBagiAppRoot() {
         if (serverUrl.isNotBlank()) triggerRegistration()
     }
 
-    LaunchedEffect(consentRecord.accepted) {
-        scanCoordinator.setConsentAccepted(consentRecord.accepted)
+    LaunchedEffect(consentRecord.accepted, missingPermissions, deviceHealth.bluetoothEnabled) {
+        if (consentRecord.accepted) {
+            scanOrchestrator.evaluateAndEnsureScanning(ScanTrigger.CONSENT_GRANTED, currentScanPrereqs())
+        } else {
+            scanOrchestrator.evaluateAndEnsureScanning(ScanTrigger.CONSENT_GRANTED, currentScanPrereqs())
+        }
     }
 
     DisposableEffect(Unit) {
@@ -562,6 +601,7 @@ private fun CanBagiAppRoot() {
             unobserve()
             scanCoordinator.stopAll()
             gattClient.cancelAll()
+            gattExecutor.shutdownNow()
         }
     }
 
@@ -570,6 +610,7 @@ private fun CanBagiAppRoot() {
     ) {
         missingPermissions = BlePermissions.missingPermissions(context)
         capabilities = BleCapabilityProbe.probe(context)
+        scanOrchestrator.evaluateAndEnsureScanning(ScanTrigger.PERMISSION_GRANTED, currentScanPrereqs())
     }
 
     // Aktif çağrıda koyu tema (#000000, pil dostu), aksi halde sistem teması
@@ -703,7 +744,9 @@ private fun CanBagiAppRoot() {
                     }
                 }
                 DisposableEffect(followTarget.recordKey) {
+                    volunteerPipeline.isFollowScreenOpen = true
                     onDispose {
+                        volunteerPipeline.isFollowScreenOpen = false
                         scanCoordinator.unsubscribeFollow()
                         val st = followCtrl.uiState
                         sessionRecorder.record(
@@ -871,6 +914,16 @@ private fun CanBagiAppRoot() {
                                     runCatching {
                                         val reportFile = File(context.cacheDir, "session_reports/canbagi_seans_raporu.txt")
                                         val block = BleCapabilityFormatter.toMatrixCsvRow(capabilities) + "\n" + BleCapabilityFormatter.toJson(capabilities)
+                                        val grantedSet = listOf(
+                                            "android.permission.BLUETOOTH_SCAN",
+                                            "android.permission.BLUETOOTH_ADVERTISE",
+                                            "android.permission.BLUETOOTH_CONNECT",
+                                            "android.permission.ACCESS_FINE_LOCATION",
+                                            "android.permission.POST_NOTIFICATIONS"
+                                        ).filter { p ->
+                                            androidx.core.content.ContextCompat.checkSelfPermission(context, p) ==
+                                                android.content.pm.PackageManager.PERMISSION_GRANTED
+                                        }.toSet()
                                         val diag = SessionRecorder.formatDiagnosticsBlock(
                                             health = AndroidDeviceHealthChecker.check(appCtx),
                                             manufacturer = Build.MANUFACTURER ?: "unknown",
@@ -883,7 +936,8 @@ private fun CanBagiAppRoot() {
                                             bluetoothOffCount = btRecoveryManager.offEventCount,
                                             bluetoothOnCount = btRecoveryManager.onEventCount,
                                             fgsStartCount = ProtectionModeService.startCount.get(),
-                                            fgsDestroyCount = ProtectionModeService.destroyCount.get()
+                                            fgsDestroyCount = ProtectionModeService.destroyCount.get(),
+                                            permissionsSummaryLine = PermissionSnapshotBuilder.formatForReport(Build.VERSION.SDK_INT, grantedSet)
                                         )
                                         throttledBeaconLogger.flush()
                                         sessionRecorder.exportReportTxt(
@@ -996,6 +1050,17 @@ private fun CanBagiAppRoot() {
                             serverUrl = serverUrl,
                             serverReachability = serverReachability,
                             isScanRateLimited = scanUiStatus.isRateLimited,
+                            scanListeningActive = scanListeningUi.isGreenListening,
+                            scanNotStartedReason = scanListeningUi.shortReasonTr,
+                            onRetryOrFixScan = {
+                                when (scanListeningUi.blockReason) {
+                                    ScanBlockReason.LOCATION_OFF -> runCatching { context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
+                                    ScanBlockReason.BLUETOOTH_OFF -> runCatching { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
+                                    ScanBlockReason.MISSING_PERMISSION -> if (missingPermissions.isNotEmpty()) permissionLauncher.launch(missingPermissions.toTypedArray())
+                                    ScanBlockReason.NO_CONSENT -> showWizard = true
+                                    else -> scanOrchestrator.evaluateAndEnsureScanning(ScanTrigger.ON_RESUME, currentScanPrereqs())
+                                }
+                            },
                             onSelectCall = { item -> selectedFollowCall = item },
                             onOpenBluetooth = { runCatching { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) } },
                             onOpenSettings = {

@@ -92,7 +92,7 @@ class MiniBeaconAndGattPolicyTest {
             }
             override fun cancelAll() {}
         }
-        val pipeline = VolunteerCapturePipeline(observerSigner = signer, store = store, gattClient = slowGatt, clock = clock, replayDedupWindowMs = 100L)
+        val pipeline = VolunteerCapturePipeline(observerSigner = signer, store = store, gattClient = slowGatt, clock = clock, replayDedupWindowMs = 100L, gattMinRetryIntervalPerKisaIdMs = 30_000L, gattErrorBackoffBaseMs = 30_000L)
 
         // 1) Servis UUID yok ama companyIdMatched=true -> GATT tetiklenmeli!
         pipeline.onBleFrame(
