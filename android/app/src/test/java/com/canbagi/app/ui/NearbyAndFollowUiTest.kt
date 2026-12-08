@@ -140,10 +140,10 @@ class NearbyAndFollowUiTest {
             }
         )
 
-        // İlk örnekler -84 dBm taban -> sonra -60 dBm'e yükselir (Isınıyor / WARMING)
+        // İlk örnekler -84 dBm taban (en az 3 örnek ve >= 4 sn pencere) -> sonra -60 dBm'e yükselir (Isınıyor / WARMING)
         var lastState = ctrl.uiState
         for (r in listOf(-84, -84, -84, -74, -64, -56)) {
-            nowMs += 500L
+            nowMs += 2_000L
             lastState = ctrl.onSignalSample(r).first
         }
         assertEquals(
@@ -155,7 +155,7 @@ class NearbyAndFollowUiTest {
 
         // Şimdi -88 dBm'e düşer (Soğuyor / COOLING)
         for (r in listOf(-70, -82, -88, -90, -92)) {
-            nowMs += 500L
+            nowMs += 2_000L
             lastState = ctrl.onSignalSample(r).first
         }
         assertEquals(
@@ -165,11 +165,11 @@ class NearbyAndFollowUiTest {
         )
         assertTrue(lastState.coolingTransitions >= 1)
 
-        // 8 saniye boyunca sinyal gelmezse NO_SIGNAL (Sinyal yok)
-        nowMs += 8_000L
+        // Dinamik zaman aşımı: max(15 sn, 3*2 sn = 6 sn) = 15 sn -> 15 sn sinyal gelmezse NO_SIGNAL
+        nowMs += 15_000L
         val timedOut = ctrl.tick()
         assertEquals(
-            "8 sn sinyal gelmeyince gösterge NO_SIGNAL (Sinyal yok) olmalı",
+            "Dinamik zaman aşımı (15 sn) sonrası sinyal gelmeyince gösterge NO_SIGNAL olmalı",
             FollowIndicatorState.NO_SIGNAL,
             timedOut.indicator
         )
@@ -186,6 +186,12 @@ class NearbyAndFollowUiTest {
                 override fun epochSecondsHint() = 1_770_000_000L
             }
         )
+        // Faz 11 G3: En az 3 örnek / 4 sn penceresini geçmek için ilk 2 taban örnek (t=6s, t=8s)
+        nowMs = 6_000L
+        ctrl.onSignalSample(-84)
+        nowMs = 8_000L
+        ctrl.onSignalSample(-84)
+
         // 1 saniye içinde 20 hızlı ısınan örnek gönder -> en fazla 3 titreşim darbesi!
         var pulsesInWindow = 0
         for (i in 0 until 20) {

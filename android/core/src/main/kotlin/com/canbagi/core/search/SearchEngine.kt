@@ -7,9 +7,10 @@ import kotlin.math.hypot
 import kotlin.math.log10
 
 enum class SignalTrend {
-    WARMER,  // Isiniyor (RSSI belirgin artti)
-    COLDER,  // Soguyor (RSSI belirgin azaldi)
-    STEADY   // Sabit / histerezis bandinda
+    WARMER,    // Isiniyor (RSSI belirgin artti)
+    COLDER,    // Soguyor (RSSI belirgin azaldi)
+    STEADY,    // Sabit / histerezis bandinda
+    MEASURING  // Yeterli ornek veya sure toplanana dek notr durum
 }
 
 data class WalkRssiSample(
@@ -41,16 +42,26 @@ class SearchEngine(
     private val medianWindowSize: Int = 5,
     private val emaAlpha: Double = 0.35,
     private val hysteresisDb: Double = 2.0,
-    private val gridCellSizeMeters: Double = 5.0
+    private val gridCellSizeMeters: Double = 5.0,
+    private val minSamplesForTrend: Int = 1,
+    private val minWindowMsForTrend: Long = 0L
 ) {
     private val window = ArrayDeque<Double>()
     private var emaRssi: Double? = null
     private var referenceRssi: Double? = null
+    private var firstSampleMs: Long? = null
+    private var totalSampleCount: Int = 0
     private val gridSums = HashMap<Pair<Int, Int>, Pair<Double, Int>>()
 
     fun currentFilteredRssi(): Double? = emaRssi
 
-    fun addSample(sample: WalkRssiSample): SignalTrend {
+    fun addSample(sample: WalkRssiSample): SignalTrend = addSample(sample, timestampMs = null)
+
+    fun addSample(sample: WalkRssiSample, timestampMs: Long?): SignalTrend {
+        if (firstSampleMs == null && timestampMs != null) {
+            firstSampleMs = timestampMs
+        }
+        totalSampleCount++
         window.addLast(sample.rssiDbm)
         while (window.size > medianWindowSize) window.removeFirst()
 
@@ -66,11 +77,17 @@ class SearchEngine(
         val prevCell = gridSums[gx to gy]
         gridSums[gx to gy] = if (prevCell == null) (nextEma to 1) else (prevCell.first + nextEma to prevCell.second + 1)
 
-        val ref = referenceRssi
-        if (ref == null) {
+        if (referenceRssi == null) {
             referenceRssi = nextEma
-            return SignalTrend.STEADY
         }
+        val insufficientSamples = totalSampleCount < minSamplesForTrend
+        val insufficientWindow = timestampMs != null && firstSampleMs != null &&
+            (timestampMs - firstSampleMs!!) < minWindowMsForTrend
+        if (insufficientSamples || insufficientWindow) {
+            return SignalTrend.MEASURING
+        }
+
+        val ref = referenceRssi ?: nextEma
         val delta = nextEma - ref
         return when {
             delta >= hysteresisDb -> {

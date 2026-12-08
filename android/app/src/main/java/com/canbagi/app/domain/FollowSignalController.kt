@@ -102,6 +102,7 @@ enum class FollowIndicatorState {
     WARMING,
     COOLING,
     STEADY,
+    MEASURING,
     NO_SIGNAL
 }
 
@@ -115,7 +116,10 @@ data class FollowSignalUiState(
     val warmingTransitions: Int = 0,
     val coolingTransitions: Int = 0,
     val timeoutCount: Int = 0,
-    val avgSampleIntervalMs: Long? = null
+    val avgSampleIntervalMs: Long? = null,
+    val possibleRenewedCallBanner: Boolean = false,
+    val effectiveTimeoutSec: Int = 8,
+    val measuringDurationMs: Long = 0L
 )
 
 /**
@@ -127,16 +131,33 @@ class FollowSignalController(
     targetKisaIdHex: String,
     private val clock: Clock,
     private val targetSummaryLabel: String = "",
-    private val searchEngine: SearchEngine = SearchEngine(medianWindowSize = 5, emaAlpha = 0.35, hysteresisDb = 2.0),
-    val signalTimeoutMs: Long = DEFAULT_SIGNAL_TIMEOUT_MS,
-    val maxHapticPulsesPerSecond: Int = MAX_HAPTIC_PULSES_PER_SECOND
+    private val searchEngine: SearchEngine = SearchEngine(
+        medianWindowSize = 5,
+        emaAlpha = 0.35,
+        hysteresisDb = 2.0,
+        minSamplesForTrend = 3,
+        minWindowMsForTrend = 4_000L
+    ),
+    val minSignalTimeoutMs: Long = DEFAULT_MIN_SIGNAL_TIMEOUT_MS,
+    val maxSignalTimeoutMs: Long = DEFAULT_MAX_SIGNAL_TIMEOUT_MS,
+    val renewedCallSilenceMs: Long = DEFAULT_RENEWED_CALL_SILENCE_MS,
+    val maxHapticPulsesPerSecond: Int = MAX_HAPTIC_PULSES_PER_SECOND,
+    initialActiveKisaIds: Set<String> = emptySet()
 ) {
-    val targetKisaIdShort: String = targetKisaIdHex.take(6)
+    private val normalizedTarget = targetKisaIdHex.trim().lowercase()
+    val targetKisaIdShort: String = normalizedTarget.take(6)
+
+    private val createdMs: Long = clock.monotonicMs()
+    private val knownKisaIdsAtStart: MutableSet<String> = initialActiveKisaIds
+        .map { it.trim().lowercase() }
+        .toMutableSet()
+        .apply { if (normalizedTarget.isNotEmpty()) add(normalizedTarget) }
 
     private var lastSeenMs: Long? = null
     private var prevSampleMs: Long? = null
     private var totalIntervalMs: Long = 0L
     private var intervalCount: Int = 0
+    private val recentIntervalsMs = ArrayDeque<Long>()
     private var sampleCount: Int = 0
     private var warmingTransitions: Int = 0
     private var coolingTransitions: Int = 0
@@ -144,13 +165,17 @@ class FollowSignalController(
     private var timedOutCurrently: Boolean = true
     private var currentIndicator: FollowIndicatorState = FollowIndicatorState.NO_SIGNAL
     private var currentLevel: SignalStrengthLevel = SignalStrengthLevel.WEAK
+    private var possibleRenewedCallBanner: Boolean = false
+    private var measuringEnteredMs: Long? = null
+    private var accumulatedMeasuringMs: Long = 0L
 
     // Kayan 1 saniyelik titreşim darbe penceresi (üst sınır: saniyede 3 darbe)
     private val recentHapticMs = ArrayDeque<Long>()
 
     var uiState: FollowSignalUiState = FollowSignalUiState(
         targetKisaIdShort = targetKisaIdShort,
-        targetSummaryLabel = targetSummaryLabel
+        targetSummaryLabel = targetSummaryLabel,
+        effectiveTimeoutSec = (minSignalTimeoutMs / 1_000L).toInt()
     )
         private set
 
@@ -164,13 +189,16 @@ class FollowSignalController(
             val dt = (nowMs - prev).coerceAtLeast(0L)
             totalIntervalMs += dt
             intervalCount++
+            recentIntervalsMs.addLast(dt)
+            if (recentIntervalsMs.size > 20) recentIntervalsMs.removeFirst()
         }
         prevSampleMs = nowMs
         lastSeenMs = nowMs
         timedOutCurrently = false
+        possibleRenewedCallBanner = false
         sampleCount++
 
-        val trend = searchEngine.addSample(WalkRssiSample(0.0, 0.0, rssiDbm.toDouble()))
+        val trend = searchEngine.addSample(WalkRssiSample(0.0, 0.0, rssiDbm.toDouble()), nowMs)
         val nextIndicator = when (trend) {
             SignalTrend.WARMER -> {
                 if (currentIndicator != FollowIndicatorState.WARMING) warmingTransitions++
@@ -180,8 +208,10 @@ class FollowSignalController(
                 if (currentIndicator != FollowIndicatorState.COOLING) coolingTransitions++
                 FollowIndicatorState.COOLING
             }
+            SignalTrend.MEASURING -> FollowIndicatorState.MEASURING
             SignalTrend.STEADY -> FollowIndicatorState.STEADY
         }
+        updateMeasuringDuration(nowMs, nextIndicator)
         currentIndicator = nextIndicator
         val filtered = searchEngine.currentFilteredRssi()?.toInt() ?: rssiDbm
         currentLevel = SignalStrengthLevel.fromRssiDbm(filtered)
@@ -191,18 +221,55 @@ class FollowSignalController(
         return uiState to shouldHaptic
     }
 
+    fun effectiveTimeoutMs(): Long {
+        if (recentIntervalsMs.isEmpty()) return minSignalTimeoutMs
+        val sorted = recentIntervalsMs.sorted()
+        val mid = sorted.size / 2
+        val median = if (sorted.size % 2 == 1) sorted[mid] else (sorted[mid - 1] + sorted[mid]) / 2L
+        return (3L * median).coerceIn(minSignalTimeoutMs, maxSignalTimeoutMs)
+    }
+
+    fun onNearbyCallsSnapshot(activeKisaIds: Set<String>): FollowSignalUiState {
+        val nowMs = clock.monotonicMs()
+        val last = lastSeenMs ?: createdMs
+        val silentMs = (nowMs - last).coerceAtLeast(0L)
+        val hasNewExternalKisaId = activeKisaIds.any { raw ->
+            val norm = raw.trim().lowercase()
+            norm.isNotEmpty() && norm != normalizedTarget && !norm.startsWith(normalizedTarget) && norm !in knownKisaIdsAtStart
+        }
+        if (silentMs >= renewedCallSilenceMs && hasNewExternalKisaId) {
+            possibleRenewedCallBanner = true
+            uiState = buildUiState(nowMs)
+        }
+        return uiState
+    }
+
     fun tick(): FollowSignalUiState {
         val nowMs = clock.monotonicMs()
         val last = lastSeenMs
-        if (last == null || (nowMs - last) >= signalTimeoutMs) {
+        val timeoutMs = effectiveTimeoutMs()
+        if (last == null || (nowMs - last) >= timeoutMs) {
             if (!timedOutCurrently) {
                 timedOutCurrently = true
                 timeoutCount++
             }
+            updateMeasuringDuration(nowMs, FollowIndicatorState.NO_SIGNAL)
             currentIndicator = FollowIndicatorState.NO_SIGNAL
         }
         uiState = buildUiState(nowMs)
         return uiState
+    }
+
+    private fun updateMeasuringDuration(nowMs: Long, nextIndicator: FollowIndicatorState) {
+        if (nextIndicator == FollowIndicatorState.MEASURING) {
+            if (measuringEnteredMs == null) measuringEnteredMs = nowMs
+        } else {
+            val entered = measuringEnteredMs
+            if (entered != null && nowMs >= entered) {
+                accumulatedMeasuringMs += (nowMs - entered)
+            }
+            measuringEnteredMs = null
+        }
     }
 
     private fun evaluateHapticPulse(
@@ -213,8 +280,11 @@ class FollowSignalController(
         hapticsEnabled: Boolean
     ): Boolean {
         if (reduceMotion || !hapticsEnabled) return false
-        // Soğuyor ve Sinyal yok durumlarında titreşim YOK
-        if (indicator == FollowIndicatorState.COOLING || indicator == FollowIndicatorState.NO_SIGNAL) return false
+        // Soğuyor, Ölçülüyor ve Sinyal yok durumlarında titreşim YOK
+        if (indicator == FollowIndicatorState.COOLING ||
+            indicator == FollowIndicatorState.NO_SIGNAL ||
+            indicator == FollowIndicatorState.MEASURING
+        ) return false
 
         val minGapMs = when {
             indicator == FollowIndicatorState.WARMING && level == SignalStrengthLevel.STRONG -> 340L
@@ -235,21 +305,29 @@ class FollowSignalController(
         return true
     }
 
-    private fun buildUiState(nowMs: Long): FollowSignalUiState = FollowSignalUiState(
-        targetKisaIdShort = targetKisaIdShort,
-        targetSummaryLabel = targetSummaryLabel,
-        indicator = currentIndicator,
-        signalLevel = currentLevel,
-        secondsSinceLastSeen = lastSeenMs?.let { ((nowMs - it).coerceAtLeast(0L)) / 1_000L },
-        sampleCount = sampleCount,
-        warmingTransitions = warmingTransitions,
-        coolingTransitions = coolingTransitions,
-        timeoutCount = timeoutCount,
-        avgSampleIntervalMs = if (intervalCount > 0) totalIntervalMs / intervalCount else null
-    )
+    private fun buildUiState(nowMs: Long): FollowSignalUiState {
+        val currentMeasuring = measuringEnteredMs?.let { (nowMs - it).coerceAtLeast(0L) } ?: 0L
+        return FollowSignalUiState(
+            targetKisaIdShort = targetKisaIdShort,
+            targetSummaryLabel = targetSummaryLabel,
+            indicator = currentIndicator,
+            signalLevel = currentLevel,
+            secondsSinceLastSeen = lastSeenMs?.let { ((nowMs - it).coerceAtLeast(0L)) / 1_000L },
+            sampleCount = sampleCount,
+            warmingTransitions = warmingTransitions,
+            coolingTransitions = coolingTransitions,
+            timeoutCount = timeoutCount,
+            avgSampleIntervalMs = if (intervalCount > 0) totalIntervalMs / intervalCount else null,
+            possibleRenewedCallBanner = possibleRenewedCallBanner,
+            effectiveTimeoutSec = (effectiveTimeoutMs() / 1_000L).toInt(),
+            measuringDurationMs = accumulatedMeasuringMs + currentMeasuring
+        )
+    }
 
     companion object {
-        const val DEFAULT_SIGNAL_TIMEOUT_MS: Long = 8_000L
+        const val DEFAULT_MIN_SIGNAL_TIMEOUT_MS: Long = 15_000L
+        const val DEFAULT_MAX_SIGNAL_TIMEOUT_MS: Long = 45_000L
+        const val DEFAULT_RENEWED_CALL_SILENCE_MS: Long = 30_000L
         const val MAX_HAPTIC_PULSES_PER_SECOND: Int = 3
     }
 }

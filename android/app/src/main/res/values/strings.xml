@@ -68,7 +68,9 @@
     <string name="follow_state_warming">Isınıyor</string>
     <string name="follow_state_cooling">Soğuyor</string>
     <string name="follow_state_steady">Aynı</string>
+    <string name="follow_state_measuring">Ölçülüyor</string>
     <string name="follow_state_no_signal">Sinyal yok</string>
+    <string name="follow_renewed_call_banner">Bu çağrı yenilenmiş olabilir. Listeye dönün.</string>
     <string name="follow_walk_hint">Yürüyün; sinyal değişince burada görürsünüz.</string>
     <string name="follow_last_heard">Son duyulma: %1$d sn önce</string>
     <string name="follow_last_heard_none">Son duyulma: henüz yok</string>

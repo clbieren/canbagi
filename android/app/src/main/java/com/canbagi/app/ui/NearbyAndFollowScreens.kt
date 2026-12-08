@@ -520,12 +520,14 @@ fun FollowSignalScreen(
         FollowIndicatorState.WARMING -> colors.success
         FollowIndicatorState.COOLING -> colors.warning
         FollowIndicatorState.STEADY -> colors.textSecondary
+        FollowIndicatorState.MEASURING -> colors.info
         FollowIndicatorState.NO_SIGNAL -> colors.outline
     }
     val indicatorLabel = when (uiState.indicator) {
         FollowIndicatorState.WARMING -> stringResource(R.string.follow_state_warming)
         FollowIndicatorState.COOLING -> stringResource(R.string.follow_state_cooling)
         FollowIndicatorState.STEADY -> stringResource(R.string.follow_state_steady)
+        FollowIndicatorState.MEASURING -> stringResource(R.string.follow_state_measuring)
         FollowIndicatorState.NO_SIGNAL -> stringResource(R.string.follow_state_no_signal)
     }
     val ringWidth = when {
@@ -599,6 +601,35 @@ fun FollowSignalScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.itemGap)
         ) {
+            if (uiState.possibleRenewedCallBanner) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = colors.warningContainer),
+                    shape = CanBagiTokens.Shapes.card,
+                    elevation = CardDefaults.cardElevation(CanBagiTokens.Spacing.elevationNone),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("follow_renewed_banner")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(CanBagiTokens.Spacing.itemGap),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap)
+                    ) {
+                        Icon(
+                            imageVector = CanBagiIcons.Warning,
+                            contentDescription = null,
+                            tint = colors.warning,
+                            modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard)
+                        )
+                        Text(
+                            text = stringResource(R.string.follow_renewed_call_banner),
+                            style = CanBagiTokens.Type.secondaryBold,
+                            color = colors.warning
+                        )
+                    }
+                }
+            }
+
             // Ortada büyük daire gösterge (240dp / kısa ekranda 200dp)
             Box(
                 contentAlignment = Alignment.Center,
