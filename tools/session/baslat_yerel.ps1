@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
 Docker Desktop olmadan yerel CanBagi demo sunucusunu (InMemory) ve AFAD Yetkili Web Panelini (Vite) başlatır.
 Yonetici izni gerektirmez; parola/sir gomulu DEGILDIR, calisma aninda uretilir.

@@ -82,7 +82,9 @@ data class SessionSummary(
     val gattFailureReasons: Map<String, Int> = emptyMap(),
     // Faz 12 G6 guc kademesi sure dagilimi (ms) + G10 sunucu ayarli mi
     val powerTierDurationsMs: Map<String, Long> = emptyMap(),
-    val serverConfigured: Boolean = true
+    val serverConfigured: Boolean = true,
+    // Faz 12.1 G8(b) ilk acilis adimlari
+    val onboardingSteps: List<String> = emptyList()
 ) {
     fun formatText(): String {
         val tiers = when {
@@ -131,6 +133,9 @@ data class SessionSummary(
             appendLine(uploadLine)
             appendLine("Surec baslatma: $processRestartCount")
             appendLine("Guc kademesi dagilimi: $tiers")
+            if (onboardingSteps.isNotEmpty()) {
+                appendLine("Ilk acilis akisi: ${onboardingSteps.joinToString(" -> ")}")
+            }
         }
     }
 }
@@ -231,6 +236,7 @@ class SessionRecorder(
         var batteryChargingSeen = false
         val gattDurationsMs = mutableListOf<Long>()
         val gattFailureReasons = LinkedHashMap<String, Int>()
+        val onboardingSteps = mutableListOf<String>()
 
         for (line in lines) {
             val tMs = extractLongField(line, "tMs") ?: continue
@@ -323,6 +329,11 @@ class SessionRecorder(
                         batteryChargingSeen = true
                     }
                 }
+                SessionEventType.PREREQ_CHANGE.name -> {
+                    extractStringField(line, "step")?.takeIf { it.isNotBlank() }?.let { step ->
+                        onboardingSteps.add("$step@${tMs}ms")
+                    }
+                }
             }
         }
 
@@ -371,7 +382,8 @@ class SessionRecorder(
             gattMaxDurationMs = gattMaxDur,
             gattFailureReasons = gattFailureReasons,
             powerTierDurationsMs = externalTierDurationsMs.entries.associate { it.key.name to it.value },
-            serverConfigured = serverConfigured
+            serverConfigured = serverConfigured,
+            onboardingSteps = onboardingSteps
         )
     }
 

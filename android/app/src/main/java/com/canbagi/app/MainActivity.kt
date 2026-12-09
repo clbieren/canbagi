@@ -1,6 +1,7 @@
 package com.canbagi.app
 
 import android.app.Activity
+import android.bluetooth.BluetoothManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -67,6 +68,7 @@ import com.canbagi.app.domain.FollowSignalUiState
 import com.canbagi.app.domain.ForegroundScanCoordinator
 import com.canbagi.app.domain.NearbyCallItem
 import com.canbagi.app.domain.NearbyCallsRepository
+import com.canbagi.app.domain.OnboardingFlowTracker
 import com.canbagi.app.domain.PermissionSnapshotBuilder
 import com.canbagi.app.domain.PowerRuntimeController
 import com.canbagi.app.domain.PriorityBannerKind
@@ -75,6 +77,7 @@ import com.canbagi.app.domain.ScanBlockReason
 import com.canbagi.app.domain.ScanExperimentRunner
 import com.canbagi.app.domain.ScanOrchestrator
 import com.canbagi.app.domain.ScanPrerequisites
+import com.canbagi.app.domain.ScanPrerequisitesResolver
 import com.canbagi.app.domain.ScanRestartGuard
 import com.canbagi.app.domain.ScanTrigger
 import com.canbagi.app.domain.ServerReachability
@@ -156,8 +159,14 @@ private fun CanBagiAppRoot() {
     var selectedTab by remember { mutableStateOf(0) } // 0=Yardım İste, 1=Çevremde
     var selectedFollowCall by remember { mutableStateOf<NearbyCallItem?>(null) }
     var showDevPanel by remember { mutableStateOf(false) }
+    fun isBluetoothEnabledLive(): Boolean {
+        val btMgr = appCtx.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+        return btMgr?.adapter?.isEnabled == true
+    }
+
     var missingPermissions by remember { mutableStateOf(BlePermissions.missingPermissions(context)) }
     var capabilities by remember { mutableStateOf(BleCapabilityProbe.probe(context)) }
+    var liveBluetoothEnabled by remember { mutableStateOf(isBluetoothEnabledLive()) }
 
     val consentStore = remember { SharedPrefsConsentStore(appCtx) }
     var consentRecord by remember { mutableStateOf(consentStore.load()) }
@@ -179,6 +188,13 @@ private fun CanBagiAppRoot() {
         }
     }
     val powerRuntimeController = remember { PowerRuntimeController(SystemClockImpl(), sessionRecorder) }
+    val onboardingFlowTracker = remember {
+        OnboardingFlowTracker(SystemClockImpl(), sessionRecorder).also { tracker ->
+            if (consentStore.load().accepted) tracker.markConsentAccepted()
+            if (missingPermissions.isEmpty()) tracker.markPermissionsGranted()
+            if (liveBluetoothEnabled) tracker.markBluetoothEnabled()
+        }
+    }
     val sosUiStateStore = remember { SharedPrefsSosUiStateStore(appCtx) }
     val victimController = remember {
         VictimSosController(
@@ -473,13 +489,17 @@ private fun CanBagiAppRoot() {
         }
     }
 
-    fun currentScanPrereqs(): ScanPrerequisites = ScanPrerequisites(
-        consentAccepted = consentRecord.accepted,
-        missingPermissions = missingPermissions,
-        bluetoothEnabled = deviceHealth.bluetoothEnabled && capabilities.bluetoothEnabled,
-        locationEnabled = isLocationEnabled(),
-        locationRequiredForBle = Build.VERSION.SDK_INT < Build.VERSION_CODES.S
-    )
+    fun currentScanPrereqs(): ScanPrerequisites {
+        liveBluetoothEnabled = isBluetoothEnabledLive()
+        return ScanPrerequisitesResolver.resolve(
+            consentAccepted = consentRecord.accepted,
+            missingPermissions = missingPermissions,
+            liveBluetoothEnabled = liveBluetoothEnabled,
+            locationEnabled = isLocationEnabled(),
+            locationRequiredForBle = Build.VERSION.SDK_INT < Build.VERSION_CODES.S,
+            cachedCapabilitiesBtForReportOnly = capabilities.bluetoothEnabled
+        )
+    }
     currentScanPrereqsRef = { currentScanPrereqs() }
 
     val btRecoveryManager = remember {
@@ -491,10 +511,14 @@ private fun CanBagiAppRoot() {
                 victimUiState.protectionModeActive
             },
             restartScanning = {
-                scanOrchestrator.evaluateAndEnsureScanning(ScanTrigger.BLUETOOTH_ON, currentScanPrereqs()).isGreenListening
+                val prereqs = currentScanPrereqs()
+                if (prereqs.bluetoothEnabled) onboardingFlowTracker.markBluetoothEnabled()
+                scanOrchestrator.evaluateAndEnsureScanning(ScanTrigger.BLUETOOTH_ON, prereqs).isGreenListening
             },
             scheduleDelayed = { delayMs, action -> mainHandler.postDelayed(action, delayMs) },
             onStateTransition = { _ ->
+                liveBluetoothEnabled = isBluetoothEnabledLive()
+                if (liveBluetoothEnabled) onboardingFlowTracker.markBluetoothEnabled()
                 deviceHealth = AndroidDeviceHealthChecker.check(appCtx)
                 scanOrchestrator.evaluateAndEnsureScanning(ScanTrigger.BLUETOOTH_ON, currentScanPrereqs())
             }
@@ -528,8 +552,11 @@ private fun CanBagiAppRoot() {
                 }
                 Lifecycle.Event.ON_STOP -> scanCoordinator.onAppForegroundChanged(false)
                 Lifecycle.Event.ON_RESUME -> {
+                    liveBluetoothEnabled = isBluetoothEnabledLive()
+                    if (liveBluetoothEnabled) onboardingFlowTracker.markBluetoothEnabled()
                     deviceHealth = AndroidDeviceHealthChecker.check(appCtx)
                     missingPermissions = BlePermissions.missingPermissions(context)
+                    if (missingPermissions.isEmpty()) onboardingFlowTracker.markPermissionsGranted()
                     capabilities = BleCapabilityProbe.probe(context)
                     val snap = batterySource.current()
                     victimUiState = victimController.updateBattery(snap.percent, snap.isCharging)
@@ -687,7 +714,7 @@ private fun CanBagiAppRoot() {
         if (serverUrl.isNotBlank()) triggerRegistration()
     }
 
-    LaunchedEffect(consentRecord.accepted, missingPermissions, deviceHealth.bluetoothEnabled) {
+    LaunchedEffect(consentRecord.accepted, missingPermissions, liveBluetoothEnabled) {
         scanOrchestrator.evaluateAndEnsureScanning(ScanTrigger.CONSENT_GRANTED, currentScanPrereqs())
     }
 
@@ -716,8 +743,10 @@ private fun CanBagiAppRoot() {
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) {
+        liveBluetoothEnabled = isBluetoothEnabledLive()
         deviceHealth = AndroidDeviceHealthChecker.check(appCtx)
         missingPermissions = BlePermissions.missingPermissions(context)
+        if (missingPermissions.isEmpty()) onboardingFlowTracker.markPermissionsGranted()
         capabilities = BleCapabilityProbe.probe(context)
         scanOrchestrator.evaluateAndEnsureScanning(ScanTrigger.PERMISSION_GRANTED, currentScanPrereqs())
     }
@@ -743,7 +772,8 @@ private fun CanBagiAppRoot() {
                         deviceRegLabel = deviceRegLabel,
                         onConsentChanged = { accepted ->
                             consentRecord = consentStore.saveConsent(accepted, System.currentTimeMillis() / 1000L)
-                            scanCoordinator.setConsentAccepted(accepted)
+                            if (accepted) onboardingFlowTracker.markConsentAccepted()
+                            scanOrchestrator.evaluateAndEnsureScanning(ScanTrigger.CONSENT_GRANTED, currentScanPrereqs())
                             if (!accepted) {
                                 victimUiState = victimController.stopIfConsentRevoked()
                                 volunteerScanActive = false
@@ -776,7 +806,7 @@ private fun CanBagiAppRoot() {
             val warningBanner = WarningBannerSelector.select(
                 consentAccepted = consentRecord.accepted,
                 consentAttemptedWithoutConsent = victimUiState.consentBlockedAttempt,
-                bluetoothEnabled = deviceHealth.bluetoothEnabled && capabilities.bluetoothEnabled,
+                bluetoothEnabled = liveBluetoothEnabled,
                 missingPermissions = missingPermissions,
                 locationEnabled = deviceHealth.locationServiceEnabled,
                 locationRequiredForBle = !SpikeConfig.IS_NEVER_FOR_LOCATION_VARIANT,
@@ -1173,7 +1203,7 @@ private fun CanBagiAppRoot() {
                             isInternetAvailable = isInternetAvailable,
                             pendingCount = outboxPendingCount,
                             consentAccepted = consentRecord.accepted,
-                            bluetoothEnabled = deviceHealth.bluetoothEnabled && capabilities.bluetoothEnabled,
+                            bluetoothEnabled = liveBluetoothEnabled,
                             hasRequiredPermissions = missingPermissions.isEmpty(),
                             serverUrl = serverUrl,
                             serverReachability = serverReachability,
