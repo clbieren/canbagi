@@ -14,10 +14,10 @@
 | `:core` | 9 | **29** | 0 | 0 |
 | `:server` | 7 | **38** | 1 | 0 |
 | `:sim` | 2 | **10** | 0 | 0 |
-| `:app` | 54 | **202** | 0 | 0 |
-| **JVM/Robolectric Toplam** | 80 | **316** | 1 | 0 |
+| `:app` | 61 | **213** | 0 | 0 |
+| **JVM/Robolectric Toplam** | 87 | **327** | 1 | 0 |
 | `/panel` (Vitest) | 1 (`panel.test.tsx`) | **8** | 0 | 0 |
-| **GENEL TOPLAM** | — | **324** | 1 | 0 |
+| **GENEL TOPLAM** | — | **335** | 1 | 0 |
 
 ## Modül: `:protocol` (37 test)
 | Test Sınıfı | Test | Başarısız | Atlanan |
@@ -61,7 +61,7 @@
 | `SimulatorTest` | 2 | 0 | 0 |
 | `SimV2Test` | 8 | 0 | 0 |
 
-## Modül: `:app` (202 test)
+## Modül: `:app` (213 test)
 | Test Sınıfı | Test | Başarısız | Atlanan |
 |---|---:|---:|---:|
 | `AdvertiseFailureCodesTest` | 1 | 0 | 0 |
@@ -69,7 +69,9 @@
 | `BatteryAndPowerIntegrationTest` | 2 | 0 | 0 |
 | `BatteryManifestAndUploadReportTest` | 2 | 0 | 0 |
 | `BluetoothStateRecoveryTest` | 4 | 0 | 0 |
+| `BroadcastLivenessAndRestartTest` | 2 | 0 | 0 |
 | `CallDeduplicationAndFollowRenewalTest` | 3 | 0 | 0 |
+| `CaptureGattIsolationTest` | 1 | 0 | 0 |
 | `DeepSleepClockResilienceTest` | 2 | 0 | 0 |
 | `DeviceHealthAndOtaTest` | 5 | 0 | 0 |
 | `ErrorPathsAndMessagesTest` | 3 | 0 | 0 |
@@ -81,19 +83,24 @@
 | `MiniBeaconAndGattPolicyTest` | 2 | 0 | 0 |
 | `NearbyCallsRepositoryTest` | 2 | 0 | 0 |
 | `NetworkStateTrackerTest` | 2 | 0 | 0 |
+| `OnboardingFlowAndErrorPriorityTest` | 1 | 0 | 0 |
 | `Phase2DomainControllerTest` | 3 | 0 | 0 |
 | `PowerRuntimeControllerTest` | 2 | 0 | 0 |
 | `RawRadioMetricsTest` | 2 | 0 | 0 |
 | `RealPathScenariosTest` | 6 | 0 | 0 |
 | `ScanAndGattResilienceTest` | 5 | 0 | 0 |
+| `ScanBluetoothSingleSourceTest` | 1 | 0 | 0 |
 | `ScanExperimentRunnerTest` | 2 | 0 | 0 |
 | `ScanOrchestratorTest` | 2 | 0 | 0 |
 | `ScanProfileHysteresisTest` | 1 | 0 | 0 |
 | `ServerAndBatteryPolicyTest` | 4 | 0 | 0 |
+| `SessionPersistenceAndDiagnosticsTest` | 2 | 0 | 0 |
 | `SessionRecorderTest` | 5 | 0 | 0 |
+| `SingleAdvModeTimerTest` | 1 | 0 | 0 |
 | `SosLocationAuditTest` | 4 | 0 | 0 |
 | `SosMessageReuseTest` | 1 | 0 | 0 |
 | `StaleLocationRadiusTest` | 5 | 0 | 0 |
+| `TimeAwareFollowEstimatorTest` | 3 | 0 | 0 |
 | `UploadTriggerTest` | 4 | 0 | 0 |
 | `AndroidLocationSourceTest` | 7 | 0 | 0 |
 | `HttpUploadApiTest` | 2 | 0 | 0 |
