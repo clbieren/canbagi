@@ -155,4 +155,100 @@ class ScanExperimentRunnerTest {
         runner.cancelExperiment()
         assertEquals("İptal edince onFinished çağrılmalı", 2, finishCount)
     }
+
+    @Test
+    fun bugfix1_lifecycleTriggersDoNotOverrideActiveExperiment() {
+        var nowMs = 5_000L
+        val clock = object : Clock {
+            override fun monotonicMs() = nowMs
+            override fun epochSecondsHint() = 1_770_000_000L
+        }
+        var startCalls = 0
+        var stopCalls = 0
+        var active = false
+        val scanner = object : BleScanner {
+            override fun startScanning(dutyCyclePercent: Int, onFrame: (ScannedBleFrame) -> Unit): Boolean {
+                startCalls++; active = true; return true
+            }
+            override fun startScanningWithProfile(params: ScanStartParams, onFrame: (ScannedBleFrame) -> Unit): Boolean {
+                startCalls++; active = true; return true
+            }
+            override fun stopScanning() { stopCalls++; active = false }
+            override fun isScanning() = active
+        }
+        val coord = ForegroundScanCoordinator(
+            scanner = scanner,
+            restartGuard = ScanRestartGuard(clock),
+            clock = clock,
+            scheduleDelayed = { _, a -> a() }
+        )
+        val orchestrator = ScanOrchestrator(scanCoordinator = coord, clock = clock)
+        val prereqs = ScanPrerequisites(
+            consentAccepted = true,
+            missingPermissions = emptyList(),
+            bluetoothEnabled = true,
+            locationEnabled = true,
+            locationRequiredForBle = false
+        )
+
+        orchestrator.isExperimentRunning = true
+        for (trigger in listOf(
+            ScanTrigger.ON_RESUME,
+            ScanTrigger.APP_LAUNCH,
+            ScanTrigger.BLUETOOTH_ON,
+            ScanTrigger.LOCATION_ON,
+            ScanTrigger.CONSENT_GRANTED
+        )) {
+            orchestrator.evaluateAndEnsureScanning(trigger, prereqs)
+        }
+        assertEquals("Deney sürerken yaşam döngüsü tetikleri taramayı başlatmamalı", 0, startCalls)
+        assertEquals("Deney sürerken yaşam döngüsü tetikleri taramayı durdurmamalı", 0, stopCalls)
+
+        orchestrator.isExperimentRunning = false
+        val resumed = orchestrator.evaluateAndEnsureScanning(ScanTrigger.ON_RESUME, prereqs)
+        assertEquals("Deney bitince ON_RESUME normal taramayı başlatmalı", 1, startCalls)
+        assertTrue(resumed.isGreenListening)
+    }
+
+    @Test
+    fun bugfix3_scanOrchestratorConcurrentRawActivityIsThreadSafe() {
+        val nowMs = java.util.concurrent.atomic.AtomicLong(10_000L)
+        val clock = object : Clock {
+            override fun monotonicMs() = nowMs.get()
+            override fun epochSecondsHint() = 1_770_000_000L
+        }
+        val scanner = object : BleScanner {
+            var active = false
+            override fun startScanning(dutyCyclePercent: Int, onFrame: (ScannedBleFrame) -> Unit): Boolean { active = true; return true }
+            override fun startScanningWithProfile(params: ScanStartParams, onFrame: (ScannedBleFrame) -> Unit): Boolean { active = true; return true }
+            override fun stopScanning() { active = false }
+            override fun isScanning() = active
+        }
+        val coord = ForegroundScanCoordinator(
+            scanner = scanner,
+            restartGuard = ScanRestartGuard(clock),
+            clock = clock,
+            scheduleDelayed = { _, a -> a() }
+        )
+        val orchestrator = ScanOrchestrator(scanCoordinator = coord, clock = clock)
+        val prereqs = ScanPrerequisites(true, emptyList(), true, true, false)
+        orchestrator.evaluateAndEnsureScanning(ScanTrigger.APP_LAUNCH, prereqs)
+
+        val latch = java.util.concurrent.CountDownLatch(1)
+        val threads = (1..4).map {
+            Thread {
+                latch.await()
+                repeat(250) { idx ->
+                    orchestrator.onRawScanActivity(10_000L + idx)
+                }
+            }.apply { start() }
+        }
+        latch.countDown()
+        var lastState = orchestrator.currentListeningState(prereqs, 10_200L)
+        repeat(100) {
+            lastState = orchestrator.currentListeningState(prereqs, 10_249L)
+        }
+        threads.forEach { it.join(3_000L) }
+        assertTrue("Arka plan thread yazmalarından sonra yeşil dinleme korunmalı", lastState.isGreenListening)
+    }
 }

@@ -361,6 +361,11 @@ class RawRadioMetricsTracker(
             props["validMiniIntervalHistogram"] = validMiniIntervalHistogram.entries.joinToString(",") { "${it.key}:${it.value}" }
             props["sourceHashCounts"] = sourceHashCounts.entries.joinToString(",") { "${it.key}:${it.value}" }
             props["rawIntervals"] = rawIntervalsMs.joinToString(",")
+            val recentPps = packetsPerSecBuckets.entries.toList().takeLast(300)
+            props["packetsPerSecBuckets"] = recentPps.joinToString(",") { "${it.key}:${it.value}" }
+            props["sourceHashIntervals"] = sourceHashIntervals.entries.joinToString(",") { (h, list) ->
+                "$h=${list.takeLast(100).joinToString(";")}"
+            }
             scanSettingsSnapshot?.let {
                 props["scanSnapshot"] = listOf(it.mode, it.reportDelayMs, it.filterKind, it.callbackType, it.matchMode, it.numOfMatches, it.legacyOnly, it.phy).joinToString("|")
             }
@@ -398,6 +403,21 @@ class RawRadioMetricsTracker(
             parseMapInt(props.getProperty("validMiniIntervalHistogram")) { k, v -> validMiniIntervalHistogram[k] = v }
             parseMapInt(props.getProperty("sourceHashCounts")) { k, v -> sourceHashCounts[k] = v }
             props.getProperty("rawIntervals")?.split(",")?.mapNotNull { it.toLongOrNull() }?.let { rawIntervalsMs.addAll(it) }
+            props.getProperty("packetsPerSecBuckets")?.takeIf { it.isNotBlank() }?.split(",")?.forEach { entry ->
+                val parts = entry.split(":", limit = 2)
+                if (parts.size == 2) {
+                    val sec = parts[0].toLongOrNull()
+                    val cnt = parts[1].toIntOrNull()
+                    if (sec != null && cnt != null) packetsPerSecBuckets[sec] = cnt
+                }
+            }
+            props.getProperty("sourceHashIntervals")?.takeIf { it.isNotBlank() }?.split(",")?.forEach { entry ->
+                val parts = entry.split("=", limit = 2)
+                if (parts.size == 2 && parts[0].isNotBlank()) {
+                    val list = parts[1].split(";").mapNotNull { it.toLongOrNull() }.toMutableList()
+                    if (list.isNotEmpty()) sourceHashIntervals[parts[0]] = list
+                }
+            }
             props.getProperty("scanSnapshot")?.split("|")?.takeIf { it.size == 8 }?.let { p ->
                 scanSettingsSnapshot = ScanSettingsSnapshot(
                     mode = p[0],

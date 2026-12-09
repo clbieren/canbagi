@@ -94,4 +94,33 @@ class SessionPersistenceAndDiagnosticsTest {
         assertTrue(summary.contains("SUREC BLOKLARI:"))
         assertTrue(summary.contains("Surec #1") && summary.contains("Surec #2"))
     }
+
+    @Test
+    fun bugfix5_persistsPacketsPerSecBucketsAndSourceHashMedianAcrossRestart() {
+        var nowMs = 1_000L
+        val clock = object : Clock {
+            override fun monotonicMs() = nowMs
+            override fun epochSecondsHint() = 1_770_000_000L
+        }
+        val persistFile = tmp.newFile("radio_metrics_bugfix5.properties")
+        val tracker1 = RawRadioMetricsTracker(clock, persistenceFile = persistFile)
+
+        // Saniye 1: 2 paket; Saniye 2, 3, 4: 1'er paket (sourceHash aynı -> aralıklar: 200, 800, 1000, 1000 -> ortanca 900 ms)
+        tracker1.onRawScanCallback(ScanCallbackKind.SINGLE, 1, nowMs = 1_000L, sourceHash = "ab12cd34")
+        tracker1.onRawScanCallback(ScanCallbackKind.SINGLE, 1, nowMs = 1_200L, sourceHash = "ab12cd34")
+        tracker1.onRawScanCallback(ScanCallbackKind.SINGLE, 1, nowMs = 2_000L, sourceHash = "ab12cd34")
+        tracker1.onRawScanCallback(ScanCallbackKind.SINGLE, 1, nowMs = 3_000L, sourceHash = "ab12cd34")
+        tracker1.onRawScanCallback(ScanCallbackKind.SINGLE, 1, nowMs = 4_000L, sourceHash = "ab12cd34")
+        tracker1.saveToPersistence()
+
+        val snap1 = tracker1.snapshot()
+        val preMedian = snap1.sourceHashStats["ab12"]?.medianIntervalMs
+
+        // Süreç 2: dosyadan yeniden yüklenir
+        val tracker2 = RawRadioMetricsTracker(clock, persistenceFile = persistFile)
+        val snap2 = tracker2.snapshot()
+        assertTrue("Süreç yenilenince saniye başına ham paket ortancası korunmalı", snap2.rawPacketsPerSecMedian > 0.0)
+        assertTrue("Süreç yenilenince saniye başına ham paket P90 korunmalı", snap2.rawPacketsPerSecP90 > 0.0)
+        assertEquals("Süreç yenilenince kaynak hash ortanca aralığı korunmalı", preMedian, snap2.sourceHashStats["ab12"]?.medianIntervalMs)
+    }
 }

@@ -274,6 +274,9 @@ class VictimSosController(
         val full = latestFullPacketBytes ?: return uiState
 
         fun performRestart() {
+            if (lifecycle.state != SosState.ACTIVE && lifecycle.state != SosState.PENDING_SEND) {
+                return
+            }
             val nowMs = clock.monotonicMs()
             val mode = AdvertisingStrategySelector.select(hardwareProfile)
             val profile = powerStateMachine.updateBattery(uiState.batteryPercent ?: 50, isCharging = uiState.isCharging)
@@ -315,6 +318,9 @@ class VictimSosController(
 
         val deadlineMs = clock.monotonicMs() + 8_000L
         fun checkAndRestart() {
+            if (lifecycle.state != SosState.ACTIVE && lifecycle.state != SosState.PENDING_SEND) {
+                return
+            }
             if (!gattServer.hasActiveConnections() || clock.monotonicMs() >= deadlineMs) {
                 performRestart()
             } else {

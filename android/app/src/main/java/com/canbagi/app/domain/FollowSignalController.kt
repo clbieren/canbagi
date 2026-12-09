@@ -330,6 +330,7 @@ class FollowSignalController(
                 val nextHex = newerSamePhone.kisaIdHex.trim().lowercase()
                 normalizedTarget = nextHex
                 knownKisaIdsAtStart.add(nextHex)
+                estimatorRepository?.touch(nextHex, targetSenderDeviceIdHex)
                 autoRenewedNotice = true
                 possibleRenewedCallBanner = false
                 possibleRenewedCandidateKisaId = null

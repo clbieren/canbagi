@@ -333,9 +333,11 @@ private fun CanBagiAppRoot() {
             appCtx,
             useInternalGuard = false,
             rawMetricsTracker = rawMetricsTracker,
-            onRawScanObserved = { rssi ->
-                experimentRunnerRef.onRawFrameObserved(rssi)
+            onRawScanObserved = { _ ->
                 scanOrchestratorRef.onRawScanActivity()
+            },
+            onCompanyMatchedRawObserved = { rssi ->
+                experimentRunnerRef.onRawFrameObserved(rssi)
             },
             captureDispatcher = { r -> captureExecutor.execute(r) }
         )
@@ -430,6 +432,7 @@ private fun CanBagiAppRoot() {
             clock = SystemClockImpl(),
             scheduleDelayed = { delayMs, action -> mainHandler.postDelayed(action, delayMs) },
             setGattSuspended = { suspended ->
+                scanOrchestratorRef.isExperimentRunning = suspended
                 volunteerPipeline.experimentGattSuspended = suspended
                 if (suspended) gattClient.cancelAll()
             },
@@ -465,6 +468,13 @@ private fun CanBagiAppRoot() {
                         kisaIdHex,
                         frame.rssiDbm
                     )
+                    if (!scanCoordinatorRef.isFollowSubscribedTo(kisaIdHex)) {
+                        followEstimatorRepo.recordBackgroundSampleIfTracked(
+                            kisaIdHex = kisaIdHex,
+                            rssiDbm = frame.rssiDbm,
+                            nowMs = SystemClock.elapsedRealtime()
+                        )
+                    }
                 }
                 volunteerPipeline.onBleFrame(frame)
             }
@@ -554,7 +564,11 @@ private fun CanBagiAppRoot() {
                 Lifecycle.Event.ON_START -> {
                     scanOrchestrator.evaluateAndEnsureScanning(ScanTrigger.APP_LAUNCH, currentScanPrereqs())
                 }
-                Lifecycle.Event.ON_STOP -> scanCoordinator.onAppForegroundChanged(false)
+                Lifecycle.Event.ON_STOP -> {
+                    if (!experimentState.isRunning) {
+                        scanCoordinator.onAppForegroundChanged(false)
+                    }
+                }
                 Lifecycle.Event.ON_RESUME -> {
                     liveBluetoothEnabled = isBluetoothEnabledLive()
                     if (liveBluetoothEnabled) onboardingFlowTracker.markBluetoothEnabled()

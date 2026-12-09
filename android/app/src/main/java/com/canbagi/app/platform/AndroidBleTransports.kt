@@ -142,6 +142,7 @@ class AndroidBleScanner(
     private val onGuardRateLimited: (Long) -> Unit = {},
     private val rawMetricsTracker: com.canbagi.app.domain.RawRadioMetricsTracker? = null,
     private val onRawScanObserved: (Int?) -> Unit = {},
+    private val onCompanyMatchedRawObserved: (Int?) -> Unit = {},
     private val captureDispatcher: (Runnable) -> Unit = { r -> Handler(Looper.getMainLooper()).post(r) }
 ) : BleScanner {
     private var callback: ScanCallback? = null
@@ -149,6 +150,13 @@ class AndroidBleScanner(
     private var scanning = false
     private var consecutiveFailures = 0
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    internal fun observeDispatchDecisionForTest(mfgData: ByteArray?, rssiDbm: Int) {
+        rawMetricsTracker?.onCompanyIdDecision(matched = mfgData != null)
+        if (mfgData != null) {
+            onCompanyMatchedRawObserved(rssiDbm)
+        }
+    }
 
     @SuppressLint("MissingPermission")
     override fun startScanning(dutyCyclePercent: Int, onFrame: (ScannedBleFrame) -> Unit): Boolean {
@@ -224,7 +232,7 @@ class AndroidBleScanner(
 
         fun dispatchResult(result: ScanResult) {
             val mfg = result.scanRecord?.getManufacturerSpecificData(SpikeConfig.TEST_COMPANY_ID)
-            rawMetricsTracker?.onCompanyIdDecision(matched = mfg != null)
+            observeDispatchDecisionForTest(mfg, result.rssi)
             if (mfg == null) return
             val hash = sha256ShortHex(result.device.address)
             val phy = when (result.primaryPhy) {

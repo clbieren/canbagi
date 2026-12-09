@@ -149,4 +149,126 @@ class BroadcastLivenessAndRestartTest {
         composeRule.onNodeWithText("Yayın sürüyor · 5 dk").performScrollTo().assertIsDisplayed()
         assertEquals(0, composeRule.onAllNodes(androidx.compose.ui.test.hasText("Son yayın", substring = true)).fetchSemanticsNodes().size)
     }
+
+    @Test
+    fun bugfix2_cancelDuringDeferredGattRestartDoesNotRestartAdvertising() {
+        var nowMs = 10_000L
+        val clock = object : Clock {
+            override fun monotonicMs() = nowMs
+            override fun epochSecondsHint() = 1_770_000_000L
+        }
+        val adv = object : BleAdvertiser {
+            var active = false
+            var starts = 0
+            override fun startAdvertising(miniBeaconBytes: ByteArray, fullPacketBytes: ByteArray?, intervalMs: Long, mode: AdvertisingTransportMode): Boolean {
+                starts++
+                active = true
+                return true
+            }
+            override fun stopAdvertising() { active = false }
+            override fun isAdvertising() = active
+            override fun lastSuccessMonotonicMs(): Long? = if (starts > 0) nowMs else null
+        }
+        var activeGattConn = true
+        val gattSrv = object : GattServerTransport {
+            var running = false
+            override fun startServer(fullPacketProvider: () -> ByteArray?): Boolean { running = true; return true }
+            override fun stopServer() { running = false }
+            override fun isRunning() = running
+            override fun hasActiveConnections() = activeGattConn
+        }
+        val signer = JvmEcdsaP256Signer(JvmEcdsaP256Signer.generateKeyPair())
+        val recorder = SessionRecorder(tmp.newFile("b2_cancel.jsonl"), enabled = true)
+        val ctrl = VictimSosController(
+            deviceKey = ByteArray(32) { 5 },
+            signerProvider = object : SignerProvider { override fun getSigner(): PacketSigner = signer },
+            advertiser = adv,
+            gattServer = gattSrv,
+            locationSource = object : LocationSource { override fun lastKnownLocation(): LocationSnapshot? = null },
+            clock = clock,
+            emergencyDialer = object : EmergencyDialer { override fun open112Dialer() = true },
+            hardwareProfile = BleHardwareProfile(true, false, false, 31),
+            sessionRecorder = recorder
+        )
+
+        ctrl.triggerSos()
+        val delayed = mutableListOf<Pair<Long, () -> Unit>>()
+        ctrl.restartBroadcastWithoutTombstone { d, r -> delayed.add(d to r) }
+        val startsBeforeCancel = adv.starts
+
+        // 8 sn GATT penceresi içindeyken kullanıcı İptal'e basar
+        nowMs += 2_000L
+        ctrl.cancelSosAndStop()
+        assertFalse(adv.isAdvertising())
+
+        // Erteleme zamanlayıcısı 8 sn dolduğunda veya bağlantı kapanınca tetiklenir -> ASLA tekrar başlatmamalı
+        activeGattConn = false
+        nowMs += 9_000L
+        while (delayed.isNotEmpty()) {
+            delayed.removeAt(0).second.invoke()
+        }
+        assertEquals("İptal sonrası ertelenen restart yayın başlatmamalı", startsBeforeCancel, adv.starts)
+        assertFalse("İptal sonrası reklam aktif kalmamalı", adv.isAdvertising())
+        assertFalse(
+            "İptal sonrası restart_broadcast olayı loglanmamalı",
+            recorder.readRawLines().any { it.contains("restart_broadcast") }
+        )
+    }
+
+    @Test
+    fun bugfix2_markSafeDuringDeferredGattRestartDoesNotRestartAdvertising() {
+        var nowMs = 10_000L
+        val clock = object : Clock {
+            override fun monotonicMs() = nowMs
+            override fun epochSecondsHint() = 1_770_000_000L
+        }
+        val adv = object : BleAdvertiser {
+            var active = false
+            var starts = 0
+            override fun startAdvertising(miniBeaconBytes: ByteArray, fullPacketBytes: ByteArray?, intervalMs: Long, mode: AdvertisingTransportMode): Boolean {
+                starts++
+                active = true
+                return true
+            }
+            override fun stopAdvertising() { active = false }
+            override fun isAdvertising() = active
+            override fun lastSuccessMonotonicMs(): Long? = if (starts > 0) nowMs else null
+        }
+        val gattSrv = object : GattServerTransport {
+            var running = false
+            override fun startServer(fullPacketProvider: () -> ByteArray?): Boolean { running = true; return true }
+            override fun stopServer() { running = false }
+            override fun isRunning() = running
+            override fun hasActiveConnections() = true
+        }
+        val signer = JvmEcdsaP256Signer(JvmEcdsaP256Signer.generateKeyPair())
+        val recorder = SessionRecorder(tmp.newFile("b2_safe.jsonl"), enabled = true)
+        val ctrl = VictimSosController(
+            deviceKey = ByteArray(32) { 5 },
+            signerProvider = object : SignerProvider { override fun getSigner(): PacketSigner = signer },
+            advertiser = adv,
+            gattServer = gattSrv,
+            locationSource = object : LocationSource { override fun lastKnownLocation(): LocationSnapshot? = null },
+            clock = clock,
+            emergencyDialer = object : EmergencyDialer { override fun open112Dialer() = true },
+            hardwareProfile = BleHardwareProfile(true, false, false, 31),
+            sessionRecorder = recorder
+        )
+
+        ctrl.triggerSos()
+        val delayed = mutableListOf<Pair<Long, () -> Unit>>()
+        ctrl.restartBroadcastWithoutTombstone { d, r -> delayed.add(d to r) }
+        val startsBeforeSafe = adv.starts
+
+        nowMs += 1_000L
+        ctrl.markSafeAndStop()
+        assertFalse(adv.isAdvertising())
+
+        nowMs += 9_000L
+        while (delayed.isNotEmpty()) {
+            delayed.removeAt(0).second.invoke()
+        }
+        assertEquals("Güvendeyim sonrası ertelenen restart yayın başlatmamalı", startsBeforeSafe, adv.starts)
+        assertFalse(adv.isAdvertising())
+    }
 }

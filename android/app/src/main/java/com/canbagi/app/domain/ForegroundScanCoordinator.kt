@@ -170,6 +170,11 @@ class ForegroundScanCoordinator(
         followListener = listener
     }
 
+    fun isFollowSubscribedTo(kisaIdHex: String): Boolean {
+        val norm = kisaIdHex.trim().lowercase()
+        return followListener != null && followTargetKisaIdHex == norm
+    }
+
     fun unsubscribeFollow() {
         followTargetKisaIdHex = null
         followListener = null

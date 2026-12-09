@@ -151,4 +151,46 @@ class TimeAwareFollowEstimatorTest {
         assertEquals("bbbb22", ctrl2.uiState.targetKisaIdShort)
         assertFalse(ctrl2.uiState.possibleRenewedCallBanner)
     }
+
+    @Test
+    fun bugfix4_backgroundSamplesUpdateTrackedEstimatorWhileFollowClosed() {
+        var nowMs = 1_000L
+        val clock = object : Clock {
+            override fun monotonicMs() = nowMs
+            override fun epochSecondsHint() = 1_770_000_000L
+        }
+        val repo = FollowEstimatorRepository(clock, ttlMs = 60_000L)
+
+        // Kullanıcı Ara ekranını açıp ilk örneği (-55 dBm -> Çok güçlü) alır, sonra Çevremde'ye döner
+        val ctrl1 = FollowSignalController(
+            targetKisaIdHex = "cccc3333",
+            clock = clock,
+            targetSenderDeviceIdHex = "dev1122",
+            estimatorRepository = repo
+        )
+        ctrl1.onSignalSample(-55)
+        assertEquals(SignalBand.VERY_STRONG, ctrl1.uiState.signalBand)
+
+        // Ara ekranı kapalıyken Çevremde / arka plan hattından uzaklaşma örnekleri düşer
+        assertFalse("Takip edilmeyen çağrı arka plan beslemesiyle eklenmemeli", repo.recordBackgroundSampleIfTracked("ffff9999", -60, 4_000L))
+        nowMs = 5_000L
+        assertTrue(repo.recordBackgroundSampleIfTracked("cccc3333", -88, nowMs))
+        nowMs = 9_000L
+        assertTrue(repo.recordBackgroundSampleIfTracked("cccc3333", -94, nowMs))
+        nowMs = 13_000L
+        assertTrue(repo.recordBackgroundSampleIfTracked("cccc3333", -96, nowMs))
+        nowMs = 17_000L
+        assertTrue(repo.recordBackgroundSampleIfTracked("cccc3333", -98, nowMs))
+
+        // Kullanıcı tekrar Ara'yı açtığında eski (-55) yerine güncel Soğuyor + Zayıf/Orta durumu görmeli
+        val ctrl2 = FollowSignalController(
+            targetKisaIdHex = "cccc3333",
+            clock = clock,
+            targetSenderDeviceIdHex = "dev1122",
+            estimatorRepository = repo
+        )
+        assertEquals("Arka planda beslenen uzaklaşma eğilimi Ara açılışında görünmeli", FollowIndicatorState.COOLING, ctrl2.uiState.indicator)
+        assertEquals("Arka planda beslenen zayıflama bandı Ara açılışında Zayıf olmalı", SignalBand.WEAK, ctrl2.uiState.signalBand)
+        assertEquals(0L, ctrl2.uiState.secondsSinceLastSeen)
+    }
 }

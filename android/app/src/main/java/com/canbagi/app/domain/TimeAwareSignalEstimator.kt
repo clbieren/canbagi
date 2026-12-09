@@ -61,11 +61,16 @@ class TimeAwareSignalEstimator(
         FollowIndicatorState.NO_SIGNAL
     }
 
+    @Synchronized
     fun currentBand(): SignalBand = currentBand
+    @Synchronized
     fun currentIndicator(): FollowIndicatorState = lastIndicator
+    @Synchronized
     fun currentEma(): Double? = emaDbm
+    @Synchronized
     fun lastSampleTimestampMs(): Long? = prevSampleMs
 
+    @Synchronized
     fun addSample(nowMs: Long, rssiDbm: Int): EstimatorStepResult {
         val value = rssiDbm.toDouble()
         // 1) Zaman tabanlı EMA: alpha = 1 - exp(-dt / tau)
@@ -155,6 +160,7 @@ class TimeAwareSignalEstimator(
         )
     }
 
+    @Synchronized
     fun markTimedOut() {
         lastIndicator = FollowIndicatorState.NO_SIGNAL
         currentBand = SignalBand.NONE
@@ -217,6 +223,7 @@ class FollowEstimatorRepository(
     )
 
     private val entries = LinkedHashMap<String, Entry>()
+    private val kisaToKey = LinkedHashMap<String, String>()
 
     @Synchronized
     fun getOrCreate(
@@ -226,8 +233,10 @@ class FollowEstimatorRepository(
         config: TimeAwareEstimatorConfig = TimeAwareEstimatorConfig()
     ): TimeAwareSignalEstimator {
         val nowMs = clock.monotonicMs()
-        entries.entries.removeAll { (_, e) -> (nowMs - e.lastTouchedMs) > ttlMs }
-        val key = keyFor(targetKisaIdHex, senderDeviceIdHex)
+        pruneExpiredLocked(nowMs)
+        val normKisa = targetKisaIdHex.trim().lowercase()
+        val key = keyFor(normKisa, senderDeviceIdHex)
+        if (normKisa.isNotEmpty()) kisaToKey[normKisa] = key
         val existing = entries[key]
         if (existing != null) {
             existing.lastTouchedMs = nowMs
@@ -240,8 +249,35 @@ class FollowEstimatorRepository(
 
     @Synchronized
     fun touch(targetKisaIdHex: String, senderDeviceIdHex: String?) {
-        val key = keyFor(targetKisaIdHex, senderDeviceIdHex)
+        val normKisa = targetKisaIdHex.trim().lowercase()
+        val key = keyFor(normKisa, senderDeviceIdHex)
+        if (normKisa.isNotEmpty()) kisaToKey[normKisa] = key
         entries[key]?.lastTouchedMs = clock.monotonicMs()
+    }
+
+    /**
+     * Bugfix #4: Ara ekranı kapalıyken yakalanan paketlerin takip edilen tahmin ediciyi arka planda güncellemesi.
+     * Henüz takip edilmemiş kisa_id'ler için yeni girdi oluşturmaz.
+     */
+    @Synchronized
+    fun recordBackgroundSampleIfTracked(
+        kisaIdHex: String,
+        rssiDbm: Int,
+        nowMs: Long = clock.monotonicMs()
+    ): Boolean {
+        pruneExpiredLocked(nowMs)
+        val normKisa = kisaIdHex.trim().lowercase()
+        if (normKisa.isEmpty()) return false
+        val key = kisaToKey[normKisa] ?: "kisa:$normKisa"
+        val entry = entries[key] ?: return false
+        entry.lastTouchedMs = nowMs
+        entry.estimator.addSample(nowMs, rssiDbm)
+        return true
+    }
+
+    private fun pruneExpiredLocked(nowMs: Long) {
+        entries.entries.removeAll { (_, e) -> (nowMs - e.lastTouchedMs) > ttlMs }
+        kisaToKey.entries.removeAll { (_, k) -> !entries.containsKey(k) }
     }
 
     private fun keyFor(kisaHex: String, devHex: String?): String {

@@ -138,7 +138,13 @@ class ScanOrchestrator(
     private val sessionRecorder: SessionRecorder? = null,
     val greenFreshnessWindowMs: Long = 15_000L
 ) {
+    @Volatile
+    var isExperimentRunning: Boolean = false
+
+    @Volatile
     private var lastRawActivityOrStartConfirmMs: Long? = null
+
+    @Volatile
     private var firstScanRecorded: Boolean = false
     private val _listeningUi = MutableStateFlow(ScanListeningUiState())
     val listeningUi: StateFlow<ScanListeningUiState> = _listeningUi.asStateFlow()
@@ -151,6 +157,7 @@ class ScanOrchestrator(
         trigger: ScanTrigger,
         prereqs: ScanPrerequisites
     ): ScanListeningUiState {
+        if (isExperimentRunning) return _listeningUi.value
         val nowMs = clock.monotonicMs()
         if (!prereqs.consentAccepted) {
             scanCoordinator.setConsentAccepted(false)
