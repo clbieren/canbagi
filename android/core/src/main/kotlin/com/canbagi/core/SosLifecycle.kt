@@ -8,7 +8,12 @@ import com.canbagi.protocol.KisaIdDeriver
 import com.canbagi.protocol.LocationPrivacyMode
 import com.canbagi.protocol.LocationSealer
 import com.canbagi.protocol.PacketSigner
+import com.canbagi.protocol.ProtocolConstants
 import com.canbagi.protocol.SeqWrapHelper
+import com.canbagi.protocol.TlvEntry
+import java.security.KeyFactory
+import java.security.interfaces.ECPublicKey
+import java.security.spec.X509EncodedKeySpec
 
 enum class SosState {
     IDLE,
@@ -48,7 +53,9 @@ class SosLifecycle(
     private val privacyMode: LocationPrivacyMode = LocationPrivacyMode.PRECISE_PLAIN,
     private val locationSealer: LocationSealer? = null,
     private val monotonicMsProvider: () -> Long,
-    private val epochSecHintProvider: () -> Long
+    private val epochSecHintProvider: () -> Long,
+    private val deviceKeyProvider: () -> ByteArray = { deviceKey },
+    private val includeUnregisteredPubKeyTlv: Boolean = true
 ) {
     var state: SosState = SosState.IDLE
         private set
@@ -159,8 +166,22 @@ class SosLifecycle(
         val mid = activeMessageId ?: error("activeMessageId eksik")
         val elapsedMin = ((monotonicMsProvider() - startedMonotonicMs).coerceAtLeast(0L)) / 60_000L
         val ageMin = SeqWrapHelper.saturateAgeMinutes(elapsedMin)
+        val activeKey = deviceKeyProvider()
         val devId = DeviceIdDeriver.derive(signer.publicKeyX509())
-        val kisaId = KisaIdDeriver.derive(deviceKey, mid)
+        val kisaId = KisaIdDeriver.derive(activeKey, mid)
+
+        val tlvs = if (includeUnregisteredPubKeyTlv) {
+            val comp33 = compressP256SpkiOrNull(signer.publicKeyX509())
+            val noteBytesLen = note.toByteArray(Charsets.UTF_8).size
+            val estimatedSealedLen = if (privacyMode == LocationPrivacyMode.COARSE_PLAIN_PRECISE_SEALED && location != null && locationSealer != null) 40 else 0
+            if (comp33 != null && noteBytesLen + estimatedSealedLen + 35 <= ProtocolConstants.FULL_PACKET_MAX_VARIABLE_BYTES) {
+                listOf(TlvEntry(ProtocolConstants.TLV_TYPE_UNREGISTERED_PUBKEY, comp33))
+            } else {
+                emptyList()
+            }
+        } else {
+            emptyList()
+        }
 
         val packet = FullPacket(
             isTest = isTestBuild,
@@ -175,9 +196,10 @@ class SosLifecycle(
             isCoarsePlain = false,
             accuracyMeters = accuracyMeters,
             peopleCount = peopleCount,
-            note = note
+            note = note,
+            tlvs = tlvs
         )
-        val encoded = FullPacketCodec.encode(packet, deviceKey, signer, privacyMode, locationSealer)
+        val encoded = FullPacketCodec.encode(packet, activeKey, signer, privacyMode, locationSealer)
         return SignedSosEmission(
             state = targetState,
             packet = packet,
@@ -185,6 +207,21 @@ class SosLifecycle(
             isTombstone = isTombstone
         )
     }
+
+    private fun compressP256SpkiOrNull(x509Spki: ByteArray): ByteArray? = runCatching {
+        val ecPub = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(x509Spki)) as ECPublicKey
+        val xBytes = ecPub.w.affineX.toByteArray()
+        val x32 = ByteArray(32)
+        if (xBytes.size >= 32) {
+            System.arraycopy(xBytes, xBytes.size - 32, x32, 0, 32)
+        } else {
+            System.arraycopy(xBytes, 0, x32, 32 - xBytes.size, xBytes.size)
+        }
+        val out = ByteArray(33)
+        out[0] = if (ecPub.w.affineY.testBit(0)) 0x03 else 0x02
+        System.arraycopy(x32, 0, out, 1, 32)
+        out
+    }.getOrNull()
 
     companion object {
         const val TOMBSTONE_CANCELLED = "TOMBSTONE:CANCELLED"

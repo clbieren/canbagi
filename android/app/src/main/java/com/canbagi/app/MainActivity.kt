@@ -61,6 +61,7 @@ import com.canbagi.app.domain.BatteryLogThrottle
 import com.canbagi.app.domain.BleErrorTracker
 import com.canbagi.app.domain.BleHardwareProfile
 import com.canbagi.app.domain.BluetoothStateRecoveryManager
+import com.canbagi.app.domain.ConnectivityMonitor
 import com.canbagi.app.domain.ExperimentRunState
 import com.canbagi.app.domain.FollowIndicatorState
 import com.canbagi.app.domain.FollowEstimatorRepository
@@ -69,7 +70,9 @@ import com.canbagi.app.domain.FollowSignalUiState
 import com.canbagi.app.domain.ForegroundScanCoordinator
 import com.canbagi.app.domain.NearbyCallItem
 import com.canbagi.app.domain.NearbyCallsRepository
+import com.canbagi.app.domain.OfflineReconnectSyncCoordinator
 import com.canbagi.app.domain.OnboardingFlowTracker
+import com.canbagi.app.domain.OutboxSyncSummary
 import com.canbagi.app.domain.PermissionSnapshotBuilder
 import com.canbagi.app.domain.PowerRuntimeController
 import com.canbagi.app.domain.PriorityBannerKind
@@ -110,6 +113,7 @@ import com.canbagi.app.platform.AppCryptoProvider
 import com.canbagi.app.platform.AppLocalStoreProvider
 import com.canbagi.app.platform.BatteryOptimizationHelper
 import com.canbagi.app.platform.DeviceRegistrationClient
+import com.canbagi.app.platform.HmacKeyStore
 import com.canbagi.app.platform.HttpUploadApi
 import com.canbagi.app.platform.OutboxSyncWorker
 import com.canbagi.app.platform.ProtectionDesiredStore
@@ -133,6 +137,7 @@ import com.canbagi.app.ui.theme.CanBagiTokens
 import com.canbagi.app.ui.theme.LocalCanBagiColors
 import com.canbagi.core.SosState
 import com.canbagi.core.StoredMessageRecord
+import com.canbagi.core.TrustLevel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -198,10 +203,12 @@ private fun CanBagiAppRoot() {
         }
     }
     val sosUiStateStore = remember { SharedPrefsSosUiStateStore(appCtx) }
+    val sharedSignerProvider = remember { AppCryptoProvider.createSignerProvider(appCtx) }
+    lateinit var onOwnFullPacketEmittedRef: (String, Int, String, Int, Int?, Boolean, ByteArray) -> Unit
     val victimController = remember {
         VictimSosController(
             deviceKey = AppCryptoProvider.loadDeviceKey(appCtx),
-            signerProvider = AppCryptoProvider.createSignerProvider(appCtx),
+            signerProvider = sharedSignerProvider,
             advertiser = AndroidBleAdvertiser(appCtx),
             gattServer = AndroidGattServerTransport(appCtx),
             locationSource = AndroidLocationSource(AndroidLocationManagerGateway(appCtx)),
@@ -215,7 +222,11 @@ private fun CanBagiAppRoot() {
             ),
             isTestBuild = AppCryptoProvider.isTestBuild,
             consentProvider = { consentStore.load().accepted },
-            sessionRecorder = sessionRecorder
+            sessionRecorder = sessionRecorder,
+            deviceKeyProvider = { AppCryptoProvider.loadDeviceKey(appCtx) },
+            onFullPacketEmitted = { msgIdHex, seq, kisaIdHex, ageMin, batPct, isTombstone, encoded ->
+                onOwnFullPacketEmittedRef(msgIdHex, seq, kisaIdHex, ageMin, batPct, isTombstone, encoded)
+            }
         ).also { ctrl ->
             val snap = batterySource.current()
             ctrl.updateBattery(snap.percent, snap.isCharging)
@@ -377,25 +388,111 @@ private fun CanBagiAppRoot() {
     var deviceRegLabel by remember { mutableStateOf("cihaz: kayıtsız (yerel mod)") }
     var demoErrorNote by remember { mutableStateOf<String?>(null) }
     var healthCheckNote by remember { mutableStateOf<String?>(null) }
+    var isAppInForeground by remember { mutableStateOf(true) }
+    val autoSyncInFlight = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+
+    fun effectiveConnectivityMonitor(url: String, confirmedReachable: Boolean = false): ConnectivityMonitor = object : ConnectivityMonitor {
+        override fun isInternetAvailable(): Boolean =
+            confirmedReachable ||
+                connectivityMonitor.isInternetAvailable() ||
+                OfflineReconnectSyncCoordinator.isDebugLoopbackUrl(url, BuildConfig.DEBUG)
+        override fun observeConnectivity(onChanged: (Boolean) -> Unit): () -> Unit =
+            connectivityMonitor.observeConnectivity(onChanged)
+    }
+
+    fun registerDeviceBlocking(url: String): RegistrationResult = runCatching {
+        val client = DeviceRegistrationClient(
+            baseUrl = url,
+            allowInsecureHttpForTest = BuildConfig.DEBUG,
+            requireKeystoreBacked = !BuildConfig.DEBUG
+        )
+        val signer = sharedSignerProvider.getSigner()
+        val ksStore = AndroidKeystoreHmacStore()
+        val hmacStore = object : HmacKeyStore {
+            override fun importDeviceKey(rawKey32: ByteArray) {
+                val copy = rawKey32.copyOf()
+                try {
+                    AppCryptoProvider.saveRegisteredDeviceKey(appCtx, copy)
+                    val ksRes = runCatching { ksStore.importDeviceKey(rawKey32) }
+                    if (!BuildConfig.DEBUG) ksRes.getOrThrow()
+                } finally {
+                    copy.fill(0)
+                }
+            }
+            override fun hasImportedKey(): Boolean = AppCryptoProvider.hasRegisteredDeviceKey(appCtx)
+            override fun isKeystoreBacked(): Boolean = if (BuildConfig.DEBUG) true else ksStore.isKeystoreBacked()
+            override fun computeHmacSha256(data: ByteArray): ByteArray = ksStore.computeHmacSha256(data)
+        }
+        client.register(signer, hmacStore)
+    }.getOrElse { RegistrationResult.NetworkError(it.message ?: "Bağlantı hatası") }
+
+    fun applyRegistrationResultUi(res: RegistrationResult) {
+        when (res) {
+            is RegistrationResult.Registered -> {
+                serverStatusLabel = "sunucu: ulaşılıyor"
+                serverReachability = ServerReachability.REACHABLE
+                deviceRegLabel = "cihaz: kayıtlı (${res.deviceIdHex.take(6)}…)"
+                demoErrorNote = null
+            }
+            is RegistrationResult.RateLimited429 -> {
+                serverStatusLabel = "sunucu: yoğun (429)"
+                serverReachability = ServerReachability.REACHABLE
+                demoErrorNote = "Çok sık deneme yapıldı. Bir dakika bekleyin."
+            }
+            is RegistrationResult.NetworkError -> {
+                serverStatusLabel = "sunucu: ulaşılamıyor"
+                serverReachability = ServerReachability.UNREACHABLE
+                demoErrorNote = "Sunucuya ulaşılamadı; çağrınız telefonda saklanır."
+            }
+            is RegistrationResult.InvalidResponse -> {
+                serverStatusLabel = "sunucu: geçersiz yanıt"
+                serverReachability = ServerReachability.UNREACHABLE
+                demoErrorNote = res.detail
+            }
+        }
+    }
 
     val uploadTrigger = remember {
         UploadTrigger(
-            isProtectionServiceRunning = { ProtectionModeService.state.value.isActive },
-            isInternetAvailable = { connectivityMonitor.isInternetAvailable() },
+            isProtectionServiceRunning = { ProtectionModeService.state.value.isActive || isAppInForeground },
+            isInternetAvailable = {
+                connectivityMonitor.isInternetAvailable() ||
+                    OfflineReconnectSyncCoordinator.isDebugLoopbackUrl(ServerSettingsStore.getServerUrl(appCtx), BuildConfig.DEBUG)
+            },
             runDirectUpload = { onComplete ->
                 scope.launch {
                     val prev = serverReachability
-                    if (serverUrl.isNotBlank()) serverReachability = ServerReachability.UPLOADING
+                    val url = ServerSettingsStore.getServerUrl(appCtx).trim()
+                    if (url.isNotBlank()) serverReachability = ServerReachability.UPLOADING
                     try {
-                        val url = ServerSettingsStore.getServerUrl(appCtx).trim()
                         if (url.isNotBlank() && consentStore.load().accepted) {
-                            val summary = withContext(Dispatchers.IO) {
-                                val api = HttpUploadApi(baseUrl = url, allowInsecureHttpForTest = BuildConfig.DEBUG)
-                                val syncer = VerifiedOutboxSyncer(localStore, api, connectivityMonitor, SystemClockImpl())
-                                syncer.syncOnce() to syncer.lastErrorNote
+                            var lastErr: String? = null
+                            var regRes: RegistrationResult? = null
+                            withContext(Dispatchers.IO) {
+                                val effConn = effectiveConnectivityMonitor(url, confirmedReachable = (serverReachability == ServerReachability.REACHABLE))
+                                OfflineReconnectSyncCoordinator.executeReconnectSync(
+                                    consentAccepted = true,
+                                    serverUrl = url,
+                                    isOnlineOrLoopback = effConn.isInternetAvailable(),
+                                    isDeviceRegistered = { AppCryptoProvider.hasRegisteredDeviceKey(appCtx) },
+                                    store = localStore,
+                                    registerDevice = {
+                                        val r = registerDeviceBlocking(url)
+                                        regRes = r
+                                        r is RegistrationResult.Registered
+                                    },
+                                    syncOutbox = {
+                                        val api = HttpUploadApi(baseUrl = url, allowInsecureHttpForTest = BuildConfig.DEBUG)
+                                        val syncer = VerifiedOutboxSyncer(localStore, api, effConn, SystemClockImpl())
+                                        val s = syncer.syncOnce()
+                                        lastErr = syncer.lastErrorNote
+                                        s
+                                    }
+                                )
                             }
+                            regRes?.let { applyRegistrationResultUi(it) }
                             nearbyRepo.onStoreChanged()
-                            serverReachability = if (summary.second == null) ServerReachability.REACHABLE else ServerReachability.UNREACHABLE
+                            serverReachability = if (lastErr == null) ServerReachability.REACHABLE else ServerReachability.UNREACHABLE
                         } else {
                             serverReachability = if (url.isBlank()) ServerReachability.NOT_CONFIGURED else prev
                         }
@@ -408,10 +505,33 @@ private fun CanBagiAppRoot() {
         )
     }
 
+    onOwnFullPacketEmittedRef = { msgIdHex, seq, kisaIdHex, ageMin, batPct, isTombstone, encoded ->
+        val nowMs = SystemClock.elapsedRealtime()
+        val trust = if (AppCryptoProvider.hasRegisteredDeviceKey(appCtx)) TrustLevel.HIGH_REGISTERED else TrustLevel.LOW_UNREGISTERED
+        localStore.upsert(
+            StoredMessageRecord(
+                key = "self:$msgIdHex:$seq",
+                messageIdHex = msgIdHex,
+                kisaIdHex = kisaIdHex,
+                seq = seq,
+                ageMinutes = ageMin,
+                batteryPercent = batPct,
+                payloadBytes = encoded.copyOf(),
+                trustLevel = trust,
+                isTombstone = isTombstone,
+                firstSeenMs = nowMs,
+                lastUpdatedMs = nowMs
+            ),
+            nowMs
+        )
+        nearbyRepo.onStoreChanged()
+        uploadTrigger.triggerIfOnline()
+    }
+
     val gattExecutor = remember { java.util.concurrent.Executors.newSingleThreadExecutor() }
     val volunteerPipeline = remember {
         VolunteerCapturePipeline(
-            observerSigner = AppCryptoProvider.createSignerProvider(appCtx).getSigner(),
+            observerSigner = sharedSignerProvider.getSigner(),
             store = localStore,
             gattClient = gattClient,
             clock = SystemClockImpl(),
@@ -562,9 +682,11 @@ private fun CanBagiAppRoot() {
         val obs = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> {
+                    isAppInForeground = true
                     scanOrchestrator.evaluateAndEnsureScanning(ScanTrigger.APP_LAUNCH, currentScanPrereqs())
                 }
                 Lifecycle.Event.ON_STOP -> {
+                    isAppInForeground = false
                     if (!experimentState.isRunning) {
                         scanCoordinator.onAppForegroundChanged(false)
                     }
@@ -591,6 +713,69 @@ private fun CanBagiAppRoot() {
         }
     }
 
+    fun triggerOutboxSync() {
+        if (!consentStore.load().accepted) return
+        val url = serverUrl.trim()
+        if (url.isBlank()) {
+            serverReachability = ServerReachability.NOT_CONFIGURED
+            sessionRecorder.record(
+                SystemClock.elapsedRealtime(),
+                SessionEventType.UPLOAD_ATTEMPT,
+                "reason" to "manual",
+                "pending" to outboxPendingCount,
+                "result" to "NOT_CONFIGURED"
+            )
+            return
+        }
+        sessionRecorder.record(
+            SystemClock.elapsedRealtime(),
+            SessionEventType.UPLOAD_ATTEMPT,
+            "reason" to "manual",
+            "pending" to outboxPendingCount,
+            "result" to "STARTED"
+        )
+        scope.launch {
+            serverReachability = ServerReachability.UPLOADING
+            var lastErr: String? = null
+            var regRes: RegistrationResult? = null
+            val effConn = effectiveConnectivityMonitor(url, confirmedReachable = (serverReachability == ServerReachability.REACHABLE))
+            val summary = withContext(Dispatchers.IO) {
+                OfflineReconnectSyncCoordinator.executeReconnectSync(
+                    consentAccepted = true,
+                    serverUrl = url,
+                    isOnlineOrLoopback = effConn.isInternetAvailable(),
+                    isDeviceRegistered = { AppCryptoProvider.hasRegisteredDeviceKey(appCtx) },
+                    store = localStore,
+                    registerDevice = {
+                        val r = registerDeviceBlocking(url)
+                        regRes = r
+                        r is RegistrationResult.Registered
+                    },
+                    syncOutbox = {
+                        val api = HttpUploadApi(baseUrl = url, allowInsecureHttpForTest = BuildConfig.DEBUG)
+                        val syncer = VerifiedOutboxSyncer(localStore, api, effConn, SystemClockImpl())
+                        val res = syncer.syncOnce()
+                        lastErr = syncer.lastErrorNote
+                        res
+                    }
+                )
+            }
+            regRes?.let { applyRegistrationResultUi(it) }
+            nearbyRepo.onStoreChanged()
+            if ((summary?.uploadedCount ?: 0) > 0) {
+                serverReachability = ServerReachability.REACHABLE
+                sessionRecorder.record(SystemClock.elapsedRealtime(), SessionEventType.UPLOAD_RESULT, "ok" to true)
+                demoErrorNote = null
+            } else if (lastErr != null) {
+                serverReachability = ServerReachability.UNREACHABLE
+                sessionRecorder.record(SystemClock.elapsedRealtime(), SessionEventType.UPLOAD_RESULT, "ok" to false, "reason" to lastErr)
+                demoErrorNote = lastErr
+            } else {
+                serverReachability = if (effConn.isInternetAvailable()) ServerReachability.REACHABLE else ServerReachability.UNREACHABLE
+            }
+        }
+    }
+
     fun triggerRegistration() {
         val url = serverUrl.trim()
         if (url.isBlank()) {
@@ -599,39 +784,61 @@ private fun CanBagiAppRoot() {
             return
         }
         scope.launch {
-            val res = withContext(Dispatchers.IO) {
-                runCatching {
-                    val client = DeviceRegistrationClient(
-                        baseUrl = url,
-                        allowInsecureHttpForTest = BuildConfig.DEBUG,
-                        requireKeystoreBacked = !BuildConfig.DEBUG
-                    )
-                    val signer = AppCryptoProvider.createSignerProvider(appCtx).getSigner()
-                    client.register(signer, AndroidKeystoreHmacStore())
-                }.getOrElse { RegistrationResult.NetworkError(it.message ?: "Bağlantı hatası") }
+            if (!AppCryptoProvider.hasRegisteredDeviceKey(appCtx) && OfflineReconnectSyncCoordinator.hasPendingOwnSos(localStore)) {
+                triggerOutboxSync()
+                return@launch
             }
-            when (res) {
-                is RegistrationResult.Registered -> {
-                    serverStatusLabel = "sunucu: ulaşılıyor"
+            val res = withContext(Dispatchers.IO) { registerDeviceBlocking(url) }
+            applyRegistrationResultUi(res)
+            if (res is RegistrationResult.Registered && outboxPendingCount > 0) {
+                triggerOutboxSync()
+            }
+        }
+    }
+
+    fun runAutoReconnectSync(confirmedReachable: Boolean = false) {
+        val url = ServerSettingsStore.getServerUrl(appCtx).trim()
+        if (!consentStore.load().accepted || url.isBlank()) return
+        val effConn = effectiveConnectivityMonitor(url, confirmedReachable = confirmedReachable)
+        if (!effConn.isInternetAvailable()) return
+        if (!autoSyncInFlight.compareAndSet(false, true)) return
+        scope.launch {
+            try {
+                var regRes: RegistrationResult? = null
+                var lastErr: String? = null
+                val summary = withContext(Dispatchers.IO) {
+                    OfflineReconnectSyncCoordinator.executeReconnectSync(
+                        consentAccepted = true,
+                        serverUrl = url,
+                        isOnlineOrLoopback = true,
+                        isDeviceRegistered = { AppCryptoProvider.hasRegisteredDeviceKey(appCtx) },
+                        store = localStore,
+                        registerDevice = {
+                            val r = registerDeviceBlocking(url)
+                            regRes = r
+                            r is RegistrationResult.Registered
+                        },
+                        syncOutbox = {
+                            val api = HttpUploadApi(baseUrl = url, allowInsecureHttpForTest = BuildConfig.DEBUG)
+                            val syncer = VerifiedOutboxSyncer(localStore, api, effConn, SystemClockImpl())
+                            val s = syncer.syncOnce()
+                            lastErr = syncer.lastErrorNote
+                            s
+                        }
+                    )
+                }
+                regRes?.let { applyRegistrationResultUi(it) }
+                nearbyRepo.onStoreChanged()
+                if ((summary?.uploadedCount ?: 0) > 0) {
                     serverReachability = ServerReachability.REACHABLE
-                    deviceRegLabel = "cihaz: kayıtlı (${res.deviceIdHex.take(6)}…)"
+                    sessionRecorder.record(SystemClock.elapsedRealtime(), SessionEventType.UPLOAD_RESULT, "ok" to true)
                     demoErrorNote = null
-                }
-                is RegistrationResult.RateLimited429 -> {
-                    serverStatusLabel = "sunucu: yoğun (429)"
-                    serverReachability = ServerReachability.REACHABLE
-                    demoErrorNote = "Çok sık deneme yapıldı. Bir dakika bekleyin."
-                }
-                is RegistrationResult.NetworkError -> {
-                    serverStatusLabel = "sunucu: ulaşılamıyor"
+                } else if (lastErr != null) {
                     serverReachability = ServerReachability.UNREACHABLE
-                    demoErrorNote = "Sunucuya ulaşılamadı; çağrınız telefonda saklanır."
+                    demoErrorNote = lastErr
                 }
-                is RegistrationResult.InvalidResponse -> {
-                    serverStatusLabel = "sunucu: geçersiz yanıt"
-                    serverReachability = ServerReachability.UNREACHABLE
-                    demoErrorNote = res.detail
-                }
+            } finally {
+                autoSyncInFlight.set(false)
             }
         }
     }
@@ -676,60 +883,19 @@ private fun CanBagiAppRoot() {
                 "reachable" to res.ok,
                 "reason" to res.message.take(60)
             )
-        }
-    }
-
-    fun triggerOutboxSync() {
-        if (!consentStore.load().accepted) return
-        val url = serverUrl.trim()
-        if (url.isBlank()) {
-            serverReachability = ServerReachability.NOT_CONFIGURED
-            sessionRecorder.record(
-                SystemClock.elapsedRealtime(),
-                SessionEventType.UPLOAD_ATTEMPT,
-                "reason" to "manual",
-                "pending" to outboxPendingCount,
-                "result" to "NOT_CONFIGURED"
-            )
-            return
-        }
-        sessionRecorder.record(
-            SystemClock.elapsedRealtime(),
-            SessionEventType.UPLOAD_ATTEMPT,
-            "reason" to "manual",
-            "pending" to outboxPendingCount,
-            "result" to "STARTED"
-        )
-        scope.launch {
-            serverReachability = ServerReachability.UPLOADING
-            val summary = withContext(Dispatchers.IO) {
-                val api = HttpUploadApi(baseUrl = url, allowInsecureHttpForTest = BuildConfig.DEBUG)
-                val syncer = VerifiedOutboxSyncer(
-                    store = localStore,
-                    uploadApi = api,
-                    connectivity = connectivityMonitor,
-                    clock = SystemClockImpl()
-                )
-                syncer.syncOnce() to syncer.lastErrorNote
-            }
-            nearbyRepo.onStoreChanged()
-            if (summary.first.uploadedCount > 0) {
-                serverReachability = ServerReachability.REACHABLE
-                sessionRecorder.record(SystemClock.elapsedRealtime(), SessionEventType.UPLOAD_RESULT, "ok" to true)
-                demoErrorNote = null
-            } else if (summary.second != null) {
-                serverReachability = ServerReachability.UNREACHABLE
-                sessionRecorder.record(SystemClock.elapsedRealtime(), SessionEventType.UPLOAD_RESULT, "ok" to false, "reason" to summary.second)
-                demoErrorNote = summary.second
-            } else {
-                serverReachability = if (connectivityMonitor.isInternetAvailable()) ServerReachability.REACHABLE else ServerReachability.UNREACHABLE
-            }
+            if (res.ok) runAutoReconnectSync(confirmedReachable = true)
         }
     }
 
     LaunchedEffect(Unit) {
         nearbyRepo.onStoreChanged()
-        if (serverUrl.isNotBlank()) triggerRegistration()
+        if (serverUrl.isNotBlank()) runAutoReconnectSync()
+    }
+
+    LaunchedEffect(isInternetAvailable, serverUrl) {
+        if (isInternetAvailable && serverUrl.isNotBlank() && consentRecord.accepted) {
+            runAutoReconnectSync()
+        }
     }
 
     LaunchedEffect(consentRecord.accepted, missingPermissions, liveBluetoothEnabled) {
@@ -749,7 +915,11 @@ private fun CanBagiAppRoot() {
     }
 
     DisposableEffect(Unit) {
-        val unobserve = connectivityMonitor.observeConnectivity { }
+        val unobserve = connectivityMonitor.observeConnectivity { online ->
+            if (online) {
+                mainHandler.post { runAutoReconnectSync() }
+            }
+        }
         onDispose {
             rawMetricsTracker.saveToPersistence()
             throttledBeaconLogger.flush()

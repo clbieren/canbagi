@@ -159,7 +159,17 @@ class VictimSosController(
     private val consentProvider: () -> Boolean = { true },
     private val accuracyConfig: LocationAccuracyConfig = LocationAccuracyConfig(),
     private val sessionRecorder: SessionRecorder? = null,
-    private val reuseMessageIdWindowMs: Long = 30L * 60_000L
+    private val reuseMessageIdWindowMs: Long = 30L * 60_000L,
+    private val deviceKeyProvider: () -> ByteArray = { deviceKey },
+    private val onFullPacketEmitted: (
+        messageIdHex: String,
+        seq: Int,
+        kisaIdHex: String,
+        ageMinutes: Int,
+        batteryPercent: Int?,
+        isTombstone: Boolean,
+        encodedBytes: ByteArray
+    ) -> Unit = { _, _, _, _, _, _, _ -> }
 ) {
     private val random = SecureRandom()
     private val lifecycle = SosLifecycle(
@@ -168,7 +178,8 @@ class VictimSosController(
         isTestBuild = isTestBuild,
         privacyMode = privacyMode,
         monotonicMsProvider = { clock.monotonicMs() },
-        epochSecHintProvider = { clock.epochSecondsHint() }
+        epochSecHintProvider = { clock.epochSecondsHint() },
+        deviceKeyProvider = deviceKeyProvider
     )
 
     var latestFullPacketBytes: ByteArray? = null
@@ -424,6 +435,7 @@ class VictimSosController(
             "seq" to emission.packet.seq
         )
         latestFullPacketBytes = emission.encodedBytes
+        notifyFullPacketEmitted(emission)
 
         val advStarted = startBroadcastForEmission(emission, effectiveAcc)
 
@@ -514,6 +526,7 @@ class VictimSosController(
             note = if (isTestBuild) "TEST-SOS" else ""
         )
         latestFullPacketBytes = emission.encodedBytes
+        notifyFullPacketEmitted(emission)
         val advStarted = startBroadcastForEmission(emission, effectiveAcc)
         val stale = fixAgeSec != null && fixAgeSec > STALE_LOCATION_THRESHOLD_SEC
 
@@ -559,7 +572,7 @@ class VictimSosController(
             location = emission.packet.plainLocation,
             fullPacketAvailable = true
         )
-        val miniBytes = MiniBeaconCodec.encode(miniBeacon, deviceKey, privacyMode)
+        val miniBytes = MiniBeaconCodec.encode(miniBeacon, deviceKeyProvider(), privacyMode)
         latestMiniBytes = miniBytes
         lastEffectiveAccMeters = effectiveAccuracyMeters
         val mode = AdvertisingStrategySelector.select(hardwareProfile)
@@ -690,6 +703,7 @@ class VictimSosController(
             )
             latestFullPacketBytes = tombstone.encodedBytes
             lastTombstoneBytes = tombstone.encodedBytes
+            notifyFullPacketEmitted(tombstone)
             advertiser.stopAdvertising()
             gattServer.stopServer()
             uiState = uiState.copy(
@@ -719,6 +733,7 @@ class VictimSosController(
             )
             latestFullPacketBytes = tombstone.encodedBytes
             lastTombstoneBytes = tombstone.encodedBytes
+            notifyFullPacketEmitted(tombstone)
             advertiser.stopAdvertising()
             gattServer.stopServer()
             uiState = uiState.copy(
@@ -728,6 +743,21 @@ class VictimSosController(
             )
         }
         return uiState
+    }
+
+    private fun notifyFullPacketEmitted(emission: com.canbagi.core.SignedSosEmission) {
+        val pkt = emission.packet
+        val msgIdHex = pkt.messageId.joinToString("") { "%02x".format(it) }
+        val kisaIdHex = pkt.kisaId.joinToString("") { "%02x".format(it) }
+        onFullPacketEmitted(
+            msgIdHex,
+            pkt.seq,
+            kisaIdHex,
+            pkt.ageMinutes,
+            pkt.batteryPercent,
+            emission.isTombstone,
+            emission.encodedBytes
+        )
     }
 
     /**

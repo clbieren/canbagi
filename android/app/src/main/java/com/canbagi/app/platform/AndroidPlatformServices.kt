@@ -203,6 +203,9 @@ class OutboxSyncWorker(
     params: WorkerParameters
 ) : Worker(appContext, params) {
     override fun doWork(): Result {
+        if (!com.canbagi.app.domain.SharedPrefsConsentStore(applicationContext).load().accepted) {
+            return Result.success()
+        }
         val url = ServerSettingsStore.getServerUrl(applicationContext).trim()
         if (url.isBlank()) {
             Log.i(SpikeConfig.LOG_TAG, "OUTBOX_SYNC_SKIP server_url_empty")
@@ -210,10 +213,15 @@ class OutboxSyncWorker(
         }
         val store = AppLocalStoreProvider.get(applicationContext)
         val api = HttpUploadApi(baseUrl = url, allowInsecureHttpForTest = BuildConfig.DEBUG)
+        // WorkManager NetworkType.CONNECTED kısıtı ağı zaten doğrular; dinlenmeyen AndroidConnectivityMonitor hep false dönerdi.
+        val workerConnectivity = object : ConnectivityMonitor {
+            override fun isInternetAvailable(): Boolean = true
+            override fun observeConnectivity(onChanged: (Boolean) -> Unit): () -> Unit = {}
+        }
         val syncer = VerifiedOutboxSyncer(
             store = store,
             uploadApi = api,
-            connectivity = AndroidConnectivityMonitor(applicationContext),
+            connectivity = workerConnectivity,
             clock = SystemClockImpl()
         )
         val summary = syncer.syncOnce()

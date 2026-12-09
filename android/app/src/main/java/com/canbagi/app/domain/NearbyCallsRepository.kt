@@ -47,7 +47,11 @@ class NearbyCallsRepository(
         val rawRecords = store.allRecords()
         val displayable = rawRecords.filter { isDisplayableCallRecord(it) }
 
-        val pendingCount = displayable.count { !it.uploadedToServer && !store.isAcked(it.key) }
+        val pendingCount = rawRecords.count {
+            (isDisplayableCallRecord(it) || it.key.startsWith("self:")) &&
+                !it.uploadedToServer &&
+                !store.isAcked(it.key)
+        }
         val metas = displayable.map { MiniBeaconMetadataExtractor.extract(it.payloadBytes) }
 
         val n = displayable.size
@@ -154,6 +158,6 @@ class NearbyCallsRepository(
 
     companion object {
         fun isDisplayableCallRecord(rec: StoredMessageRecord): Boolean =
-            !rec.key.startsWith("sight:") && !rec.isTombstone
+            !rec.key.startsWith("sight:") && !rec.key.startsWith("self:") && !rec.isTombstone
     }
 }
