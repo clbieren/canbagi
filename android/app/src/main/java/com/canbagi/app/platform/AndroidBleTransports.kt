@@ -55,6 +55,9 @@ class AndroidBleAdvertiser(private val context: Context) : BleAdvertiser {
     var lastFailureCode: Int? = null
         private set
 
+    @Volatile
+    private var stoppedByCallback: Boolean = false
+
     @SuppressLint("MissingPermission")
     override fun startAdvertising(
         miniBeaconBytes: ByteArray,
@@ -66,6 +69,8 @@ class AndroidBleAdvertiser(private val context: Context) : BleAdvertiser {
         val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
         val advertiser = btManager?.adapter?.bluetoothLeAdvertiser ?: return false
         stopAdvertising()
+        lastFailureCode = null
+        stoppedByCallback = false
 
         val advMode = when {
             intervalMs <= 150L -> AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY
@@ -90,11 +95,14 @@ class AndroidBleAdvertiser(private val context: Context) : BleAdvertiser {
         val cb = object : AdvertiseCallback() {
             override fun onStartSuccess(settingsInEffect: AdvertiseSettings?) {
                 active = true
+                lastFailureCode = null
+                stoppedByCallback = false
                 lastSuccessMs = android.os.SystemClock.elapsedRealtime()
             }
             override fun onStartFailure(errorCode: Int) {
                 active = false
                 lastFailureCode = errorCode
+                stoppedByCallback = true
                 BleErrorTracker.recordAdvertiseFailure(errorCode)
                 android.util.Log.w(
                     SpikeConfig.LOG_TAG,
@@ -123,6 +131,8 @@ class AndroidBleAdvertiser(private val context: Context) : BleAdvertiser {
 
     override fun isAdvertising(): Boolean = active
     override fun lastSuccessMonotonicMs(): Long? = lastSuccessMs
+    override fun lastFailureCode(): Int? = lastFailureCode
+    override fun isStoppedByCallback(): Boolean = stoppedByCallback
 }
 
 class AndroidBleScanner(
@@ -330,6 +340,7 @@ class AndroidBleScanner(
 
 class AndroidGattServerTransport(private val context: Context) : GattServerTransport {
     private var server: BluetoothGattServer? = null
+    private val activeDevices = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     @SuppressLint("MissingPermission")
     override fun startServer(fullPacketProvider: () -> ByteArray?): Boolean {
@@ -338,6 +349,15 @@ class AndroidGattServerTransport(private val context: Context) : GattServerTrans
         stopServer()
 
         val cb = object : BluetoothGattServerCallback() {
+            override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) {
+                val addr = device.address ?: return
+                if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
+                    activeDevices.add(addr)
+                } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                    activeDevices.remove(addr)
+                }
+            }
+
             override fun onCharacteristicReadRequest(
                 device: BluetoothDevice,
                 requestId: Int,
@@ -372,10 +392,12 @@ class AndroidGattServerTransport(private val context: Context) : GattServerTrans
     override fun stopServer() {
         val s = server ?: return
         server = null
+        activeDevices.clear()
         runCatching { s.close() }
     }
 
     override fun isRunning(): Boolean = server != null
+    override fun hasActiveConnections(): Boolean = activeDevices.isNotEmpty()
 }
 
 /**

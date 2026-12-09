@@ -17,7 +17,8 @@ import java.security.SecureRandom
 data class BroadcastLiveness(
     val hasEverBroadcast: Boolean,
     val secondsSinceLastSuccess: Long?,
-    val isStalled: Boolean
+    val isStalled: Boolean,
+    val elapsedBroadcastMinutes: Int = 0
 )
 
 enum class PriorityBannerKind {
@@ -229,26 +230,115 @@ class VictimSosController(
     }
 
     /**
-     * Faz 9.3 G2: Gerçek yayın canlılığı. Hiç yayın yapılmadıysa secondsSinceLastSuccess = null döner.
-     * Beklenen aralık × 3 (en az 15 sn) güncellenmezse veya advertiser durduysa isStalled = true.
+     * Faz 12.1 G2(a): Yayın canlılığı ZAMANA DAYALI değildir (Android callback başlangıçta bir kez gelir).
+     * Yalnızca doğrulanabilir işaretlerle durmuş sayılır: Bluetooth kapandı, onStartFailure, geri çağrı durması,
+     * advertiser durması veya Koruma Modu servisinin ölmesi.
      */
-    fun evaluateBroadcastLiveness(nowMs: Long, protectionServiceRunning: Boolean = true): BroadcastLiveness {
+    fun evaluateBroadcastLiveness(
+        nowMs: Long,
+        protectionServiceRunning: Boolean = true,
+        bluetoothEnabled: Boolean = true
+    ): BroadcastLiveness {
         if (!uiState.protectionModeActive) {
-            return BroadcastLiveness(hasEverBroadcast = false, secondsSinceLastSuccess = null, isStalled = false)
+            return BroadcastLiveness(hasEverBroadcast = false, secondsSinceLastSuccess = null, isStalled = false, elapsedBroadcastMinutes = 0)
         }
         val lastMs = advertiser.lastSuccessMonotonicMs() ?: uiState.lastBroadcastMonotonicMs
+        val startMs = uiState.sosStartedMonotonicMs ?: sosStartedMs.takeIf { it > 0L } ?: lastMs ?: nowMs
+        val elapsedMinutes = ((nowMs - startMs).coerceAtLeast(0L) / 60_000L).toInt()
         if (lastMs == null) {
-            return BroadcastLiveness(hasEverBroadcast = false, secondsSinceLastSuccess = null, isStalled = true)
+            return BroadcastLiveness(hasEverBroadcast = false, secondsSinceLastSuccess = null, isStalled = true, elapsedBroadcastMinutes = elapsedMinutes)
         }
         val elapsedMs = (nowMs - lastMs).coerceAtLeast(0L)
-        val profile = powerStateMachine.updateBattery(uiState.batteryPercent ?: 50, isCharging = uiState.isCharging)
-        val stallThresholdMs = maxOf(profile.advIntervalMs * 3L, 15_000L)
         val watchdog = ProtectionWatchdog.evaluate(protectionDesired = true, serviceRunning = protectionServiceRunning)
-        val stalled = elapsedMs >= stallThresholdMs || !advertiser.isAdvertising() || watchdog.stoppedUnexpectedly
+        val advFailure = advertiser.lastFailureCode() != null || advertiser.isStoppedByCallback()
+        val stalled = !bluetoothEnabled || !advertiser.isAdvertising() || advFailure || watchdog.stoppedUnexpectedly
         return BroadcastLiveness(
             hasEverBroadcast = true,
             secondsSinceLastSuccess = elapsedMs / 1_000L,
-            isStalled = stalled
+            isStalled = stalled,
+            elapsedBroadcastMinutes = elapsedMinutes
+        )
+    }
+
+    /**
+     * Faz 12.1 G2(c)(d): İmzalı CANCEL/tombstone ÜRETMEDEN ve seq ARTIRMADAN yalnızca BLE yayınını yeniden başlatır.
+     * Aktif GATT bağlantısı varsa en çok 8 sn erteler ve GATT sunucusunu gereksiz kapatmaz.
+     */
+    fun restartBroadcastWithoutTombstone(
+        scheduleDelayed: (delayMs: Long, action: () -> Unit) -> Unit = { _, a -> a() }
+    ): VictimSosUiState {
+        if (lifecycle.state != SosState.ACTIVE && lifecycle.state != SosState.PENDING_SEND) {
+            return uiState
+        }
+        val mini = latestMiniBytes ?: return uiState
+        val full = latestFullPacketBytes ?: return uiState
+
+        fun performRestart() {
+            val nowMs = clock.monotonicMs()
+            val mode = AdvertisingStrategySelector.select(hardwareProfile)
+            val profile = powerStateMachine.updateBattery(uiState.batteryPercent ?: 50, isCharging = uiState.isCharging)
+            val elapsedMs = (nowMs - sosStartedMs).coerceAtLeast(0L)
+            val intervalMs = if (profile.tier.rank <= PowerTier.TIER_LOW_15_30.rank && elapsedMs >= advModeConfig.fastDiscoveryDurationMs && !isCharging) {
+                profile.advIntervalMs
+            } else {
+                currentAdvModeDecision.mode.approxIntervalMs
+            }
+            val advStarted = advertiser.startAdvertising(
+                miniBeaconBytes = mini,
+                fullPacketBytes = full,
+                intervalMs = intervalMs,
+                mode = mode
+            )
+            if (profile.gattServerEnabled && !gattServer.isRunning()) {
+                gattServer.startServer { latestFullPacketBytes }
+            }
+            val msgHex = lifecycle.activeMessageId?.take(3)?.joinToString("") { "%02x".format(it) } ?: "none"
+            sessionRecorder?.record(
+                nowMs,
+                SessionEventType.SOS_LIFECYCLE,
+                "action" to "restart_broadcast",
+                "msg_id" to msgHex,
+                "seq" to lifecycle.currentSeq
+            )
+            uiState = uiState.copy(
+                protectionModeActive = advStarted,
+                statusNote = if (advStarted) "Çağrınız yayında" else "Yayın başlatılamadı; Bluetooth'u kontrol edin",
+                lastBroadcastMonotonicMs = if (advStarted) (advertiser.lastSuccessMonotonicMs() ?: nowMs) else uiState.lastBroadcastMonotonicMs,
+                broadcastStalled = !advStarted
+            )
+        }
+
+        if (!gattServer.hasActiveConnections()) {
+            performRestart()
+            return uiState
+        }
+
+        val deadlineMs = clock.monotonicMs() + 8_000L
+        fun checkAndRestart() {
+            if (!gattServer.hasActiveConnections() || clock.monotonicMs() >= deadlineMs) {
+                performRestart()
+            } else {
+                scheduleDelayed(500L) { checkAndRestart() }
+            }
+        }
+        scheduleDelayed(500L) { checkAndRestart() }
+        return uiState
+    }
+
+    /**
+     * Faz 12.1 G3: PowerRuntimeController'dan gelen tekil mod kararını reklamcıya uygular (ADV_MODE_CHANGE loglamaz).
+     */
+    fun applyAdvertiseModeDecision(decision: AdvertiseModeDecision, effectiveIntervalMs: Long = decision.mode.approxIntervalMs) {
+        if (!uiState.protectionModeActive) return
+        val mini = latestMiniBytes ?: return
+        val full = latestFullPacketBytes ?: return
+        currentAdvModeDecision = decision
+        val mode = AdvertisingStrategySelector.select(hardwareProfile)
+        advertiser.startAdvertising(
+            miniBeaconBytes = mini,
+            fullPacketBytes = full,
+            intervalMs = effectiveIntervalMs,
+            mode = mode
         )
     }
 

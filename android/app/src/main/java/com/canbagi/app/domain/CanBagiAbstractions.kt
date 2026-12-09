@@ -83,6 +83,9 @@ interface BleAdvertiser {
     fun isAdvertising(): Boolean
     /** Faz 9.3 G2: Son başarılı yayın/yenileme monotonik zamanı (ms). Hiç yayın yapılmadıysa null. */
     fun lastSuccessMonotonicMs(): Long? = null
+    /** Faz 12.1 G2(a): Doğrulanabilir hata kodu / geri çağrı durması. */
+    fun lastFailureCode(): Int? = null
+    fun isStoppedByCallback(): Boolean = false
 }
 
 data class ScannedBleFrame(
@@ -141,6 +144,7 @@ interface GattServerTransport {
     fun startServer(fullPacketProvider: () -> ByteArray?): Boolean
     fun stopServer()
     fun isRunning(): Boolean
+    fun hasActiveConnections(): Boolean = false
 }
 
 interface GattClientTransport {

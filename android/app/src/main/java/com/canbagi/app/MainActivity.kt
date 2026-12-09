@@ -235,16 +235,10 @@ private fun CanBagiAppRoot() {
 
     var sessionSummary by remember { mutableStateOf(sessionRecorder.computeSummary()) }
 
-    fun evaluateAndRecordAdvModeTransition(nowMs: Long) {
-        val advChanged = victimController.evaluateAdvertiseModeTransition(nowMs)
-        if (advChanged != null) {
-            sessionRecorder.record(
-                nowMs,
-                SessionEventType.ADV_MODE_CHANGE,
-                "adv_mode" to advChanged.mode.phaseLabel,
-                "interval_ms" to advChanged.mode.approxIntervalMs,
-                "phase" to advChanged.phase
-            )
+    fun evaluatePowerAndApplyAdv(percent: Int?, charging: Boolean, sosOn: Boolean, nowMs: Long) {
+        val step = powerRuntimeController.evaluateStep(percent, charging, sosActive = sosOn, nowMs = nowMs)
+        if (sosOn && step.advModeChanged) {
+            victimController.applyAdvertiseModeDecision(step.advDecision, step.effectiveAdvIntervalMs)
         }
     }
 
@@ -253,7 +247,7 @@ private fun CanBagiAppRoot() {
             victimUiState = victimController.updateBattery(snap.percent, snap.isCharging)
             val nowMs = SystemClock.elapsedRealtime()
             val sosOn = victimUiState.sosState == SosState.ACTIVE || victimUiState.sosState == SosState.PENDING_SEND
-            powerRuntimeController.evaluateStep(snap.percent, snap.isCharging, sosOn, nowMs)
+            evaluatePowerAndApplyAdv(snap.percent, snap.isCharging, sosOn, nowMs)
             if (batteryLogThrottle.shouldLog(snap.percent, snap.isCharging, nowMs)) {
                 sessionRecorder.record(
                     nowMs,
@@ -266,8 +260,7 @@ private fun CanBagiAppRoot() {
         ProtectionModeService.onServiceTickCallback = { pct, charging, tickMs ->
             val sosOn = victimUiState.sosState == SosState.ACTIVE || victimUiState.sosState == SosState.PENDING_SEND
             if (sosOn) {
-                powerRuntimeController.evaluateStep(pct, charging, sosActive = true, nowMs = tickMs)
-                evaluateAndRecordAdvModeTransition(tickMs)
+                evaluatePowerAndApplyAdv(pct, charging, true, tickMs)
             }
         }
         onDispose {
@@ -283,8 +276,7 @@ private fun CanBagiAppRoot() {
     LaunchedEffect(isSosActive) {
         while (isSosActive) {
             nowMonotonicMs = SystemClock.elapsedRealtime()
-            powerRuntimeController.evaluateStep(victimUiState.batteryPercent, victimUiState.isCharging, sosActive = true, nowMs = nowMonotonicMs)
-            evaluateAndRecordAdvModeTransition(nowMonotonicMs)
+            evaluatePowerAndApplyAdv(victimUiState.batteryPercent, victimUiState.isCharging, true, nowMonotonicMs)
             delay(1_000L)
         }
     }
@@ -506,8 +498,10 @@ private fun CanBagiAppRoot() {
         BluetoothStateRecoveryManager(
             isProtectionActive = { victimUiState.protectionModeActive || protectionState.isActive },
             restartAdvertising = {
-                victimUiState = victimController.cancelSosAndStop()
-                victimUiState = victimController.triggerSos { updated -> victimUiState = updated }
+                victimUiState = victimController.restartBroadcastWithoutTombstone { delayMs, action ->
+                    mainHandler.postDelayed(action, delayMs)
+                }
+                powerRuntimeController.onSosBroadcastRestarted()
                 victimUiState.protectionModeActive
             },
             restartScanning = {
@@ -816,7 +810,8 @@ private fun CanBagiAppRoot() {
             )
             val liveness = victimController.evaluateBroadcastLiveness(
                 nowMs = nowMonotonicMs,
-                protectionServiceRunning = protectionState.isActive || !ProtectionDesiredStore.isDesired(context)
+                protectionServiceRunning = protectionState.isActive || !ProtectionDesiredStore.isDesired(context),
+                bluetoothEnabled = liveBluetoothEnabled
             )
 
             // Faz 11 G1(b): Sekme değişimi yalnızca depo & koordinatör görünümünü bildirir; taramayı ASLA yeniden başlatmaz
@@ -1180,8 +1175,10 @@ private fun CanBagiAppRoot() {
                             onRestartBroadcast = {
                                 ProtectionDesiredStore.setDesired(context, true)
                                 ProtectionModeService.start(context)
-                                victimUiState = victimController.cancelSosAndStop()
-                                victimUiState = victimController.triggerSos { updated -> victimUiState = updated }
+                                victimUiState = victimController.restartBroadcastWithoutTombstone { delayMs, action ->
+                                    mainHandler.postDelayed(action, delayMs)
+                                }
+                                powerRuntimeController.onSosBroadcastRestarted()
                             },
                             liveness = liveness,
                             nowMonotonicMs = nowMonotonicMs,

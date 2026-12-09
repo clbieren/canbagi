@@ -83,8 +83,9 @@ data class SessionSummary(
     // Faz 12 G6 guc kademesi sure dagilimi (ms) + G10 sunucu ayarli mi
     val powerTierDurationsMs: Map<String, Long> = emptyMap(),
     val serverConfigured: Boolean = true,
-    // Faz 12.1 G8(b) ilk acilis adimlari
-    val onboardingSteps: List<String> = emptyList()
+    // Faz 12.1 G8(b) ilk acilis adimlari + G2 yeniden baslatma sayaci
+    val onboardingSteps: List<String> = emptyList(),
+    val sosRestartCount: Int = 0
 ) {
     fun formatText(): String {
         val tiers = when {
@@ -132,6 +133,7 @@ data class SessionSummary(
             }
             appendLine(uploadLine)
             appendLine("Surec baslatma: $processRestartCount")
+            appendLine("Yayin yeniden baslatma (ayni cagri): $sosRestartCount")
             appendLine("Guc kademesi dagilimi: $tiers")
             if (onboardingSteps.isNotEmpty()) {
                 appendLine("Ilk acilis akisi: ${onboardingSteps.joinToString(" -> ")}")
@@ -237,6 +239,7 @@ class SessionRecorder(
         val gattDurationsMs = mutableListOf<Long>()
         val gattFailureReasons = LinkedHashMap<String, Int>()
         val onboardingSteps = mutableListOf<String>()
+        var sosRestartCount = 0
 
         for (line in lines) {
             val tMs = extractLongField(line, "tMs") ?: continue
@@ -334,6 +337,12 @@ class SessionRecorder(
                         onboardingSteps.add("$step@${tMs}ms")
                     }
                 }
+                SessionEventType.SOS_LIFECYCLE.name -> {
+                    val act = extractStringField(line, "action")
+                    if (act == "restart_same_id" || act == "restart_broadcast") {
+                        sosRestartCount++
+                    }
+                }
             }
         }
 
@@ -383,7 +392,8 @@ class SessionRecorder(
             gattFailureReasons = gattFailureReasons,
             powerTierDurationsMs = externalTierDurationsMs.entries.associate { it.key.name to it.value },
             serverConfigured = serverConfigured,
-            onboardingSteps = onboardingSteps
+            onboardingSteps = onboardingSteps,
+            sosRestartCount = sosRestartCount
         )
     }
 

@@ -894,12 +894,12 @@ fun ActiveSosScreen(
                         )
                     }
                     if (detailsExpanded) {
-                        val elapsedMin = state.sosStartedMonotonicMs?.let { ((nowMonotonicMs - it).coerceAtLeast(0L) / 60_000L).toInt() } ?: 0
-                        val lastBroadcastText = if (liveness.hasEverBroadcast && liveness.secondsSinceLastSuccess != null) {
-                            stringResource(R.string.label_last_broadcast, liveness.secondsSinceLastSuccess.toInt())
+                        val elapsedMin = if (liveness.elapsedBroadcastMinutes > 0) {
+                            liveness.elapsedBroadcastMinutes
                         } else {
-                            "Son yayın: henüz yok"
+                            state.sosStartedMonotonicMs?.let { ((nowMonotonicMs - it).coerceAtLeast(0L) / 60_000L).toInt() } ?: 0
                         }
+                        val runningMinutesText = stringResource(R.string.label_broadcast_running_minutes, elapsedMin)
                         val accText = state.locationAccuracyMeters?.let { "Konum doğruluğu: yaklaşık $it m" } ?: "Konum doğruluğu: bilinmiyor"
                         Column(
                             verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap),
@@ -908,7 +908,7 @@ fun ActiveSosScreen(
                             Text(stringResource(R.string.active_power_tip), style = CanBagiTokens.Type.secondary, color = colors.info)
                             Text(stringResource(R.string.label_sos_elapsed, elapsedMin), style = CanBagiTokens.Type.secondary, color = colors.textSecondary)
                             Text("Kişi sayısı: ${state.peopleCount}", style = CanBagiTokens.Type.secondary, color = colors.textSecondary)
-                            Text(lastBroadcastText, style = CanBagiTokens.Type.secondary, color = colors.textSecondary)
+                            Text(runningMinutesText, style = CanBagiTokens.Type.secondary, color = colors.textSecondary)
                             Text(accText, style = CanBagiTokens.Type.secondary, color = colors.textSecondary)
                             Text(stringResource(R.string.details_airplane_tip), style = CanBagiTokens.Type.secondary, color = colors.textSecondary)
                         }

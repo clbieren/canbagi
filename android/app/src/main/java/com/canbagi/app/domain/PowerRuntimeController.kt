@@ -71,6 +71,14 @@ class PowerRuntimeController(
         return evaluateStep(batteryPercent, isCharging, sosActive = true, nowMs = nowMs)
     }
 
+    /**
+     * Faz 12.1 G3: Aynı SOS içinde yayın yeniden başlatıldığında 60 sn hızlı keşif sayacını SIFIRLAMAZ.
+     */
+    @Synchronized
+    fun onSosBroadcastRestarted() {
+        // Kasıtlı olarak sosStartedMs ve lastAdvDecision korunur.
+    }
+
     @Synchronized
     fun evaluateStep(
         batteryPercent: Int?,

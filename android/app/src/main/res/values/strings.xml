@@ -12,7 +12,7 @@
     <string name="sos_state_cancelled">İptal edildi</string>
     <string name="sos_state_closed">Kapatıldı</string>
     <string name="label_sos_elapsed">Çağrı başlayalı: %1$d dk</string>
-    <string name="label_last_broadcast">Son yayın: %1$d sn önce</string>
+    <string name="label_broadcast_running_minutes">Yayın sürüyor · %1$d dk</string>
     <string name="notification_protection_active">CanBağı BLE Koruma Modu Aktif (TEST)</string>
 
     <!-- Faz 9 B: İlk Kurulum Sihirbazı (7 Adım) ve KVKK Taslak Rıza -->

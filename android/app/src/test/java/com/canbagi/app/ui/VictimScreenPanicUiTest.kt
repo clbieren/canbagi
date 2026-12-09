@@ -144,19 +144,19 @@ class VictimScreenPanicUiTest {
         assertFalse("Yayın hiç başlamadan hasEverBroadcast false olmalı", idleLive.hasEverBroadcast)
         assertNull("Yayın başlamadan son yayın süresi null olmalı (sahte '5 sn önce' üretilmemeli)", idleLive.secondsSinceLastSuccess)
 
-        // Yayın başlar (t=10s) -> t=14s'de 4 sn önce, stalled=false
+        // Yayın başlar (t=10s) -> t=14s ve t=30s'de yalnızca doğrulanabilir işaret yoksa stalled=false (Faz 12.1 G2)
         lastSuccess = 10_000L
         ctrl.triggerSos()
         nowMs = 14_000L
         val liveOk = ctrl.evaluateBroadcastLiveness(nowMs)
         assertTrue("Gerçek yayın başladıktan sonra hasEverBroadcast true olmalı", liveOk.hasEverBroadcast)
-        assertEquals("Son yayın saniyesi gerçek zaman farkı (4 sn) olmalı, sabit sahte 5 sn olmamalı", 4L, liveOk.secondsSinceLastSuccess)
+        assertEquals("Yayın süresi farkı gerçek zaman (4 sn) olmalı", 4L, liveOk.secondsSinceLastSuccess)
         assertFalse("4 sn farkında yayın durmuş (stalled) sayılmamalı", liveOk.isStalled)
 
-        // t=30s'de (20 sn > 15 sn eşiği) -> stalled=true
+        // t=30s'de (20 sn sonra) hâlâ aktifken zamana bağlı sahte stall olmamalı; yalnızca BT kapanınca stall olmalı
         nowMs = 30_000L
-        val liveStalled = ctrl.evaluateBroadcastLiveness(nowMs)
-        assertTrue("15 sn'den uzun süredir yenilenmeyen yayın durmuş sayılmalı", liveStalled.isStalled)
+        assertFalse("Aktif yayın zamana bağlı sahte stall üretmemeli", ctrl.evaluateBroadcastLiveness(nowMs, bluetoothEnabled = true).isStalled)
+        assertTrue("Bluetooth kapanınca yayın durmuş sayılmalı", ctrl.evaluateBroadcastLiveness(nowMs, bluetoothEnabled = false).isStalled)
     }
 
     @Test

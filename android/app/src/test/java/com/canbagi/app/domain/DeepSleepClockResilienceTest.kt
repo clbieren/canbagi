@@ -20,6 +20,7 @@ import com.canbagi.protocol.LocationPrivacyMode
 import com.canbagi.protocol.PacketSigner
 import com.canbagi.protocol.SightingTempKey
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -154,13 +155,15 @@ class DeepSleepClockResilienceTest {
         val decoded = FullPacketCodec.decode(updated.encodedBytes, deviceKey, JvmEcdsaP256Verifier, signer.publicKeyX509())
         assertEquals("SosLifecycle 3 saatlik derin uykuda age_min=180 dk hesaplamalı", 180, decoded.ageMinutes)
 
-        // Doğrulama 2: VictimSosController son yayın sayacı >= 10800 sn ve stalled=true
-        val liveness = controller.evaluateBroadcastLiveness(clock.monotonicMs())
+        // Doğrulama 2: VictimSosController derin uyku süresini elapsedRealtime üzerinden doğru ölçer ve
+        // yalnızca doğrulanabilir BT kapanması gibi işaretlerde stalled=true üretir (Faz 12.1 G2)
+        val liveness = controller.evaluateBroadcastLiveness(clock.monotonicMs(), protectionServiceRunning = true, bluetoothEnabled = true)
         assertTrue(
-            "VictimSosController 3 saatlik derin uykuda son yayın süresini >= 10800 sn saymalı (mevcut=${liveness.secondsSinceLastSuccess})",
+            "VictimSosController 3 saatlik derin uykuda yayın süresini >= 10800 sn saymalı (mevcut=${liveness.secondsSinceLastSuccess})",
             (liveness.secondsSinceLastSuccess ?: 0L) >= 10_800L
         )
-        assertTrue("3 saatlik derin uyku sonrası yayın durmuş (stalled) sayılmalı", liveness.isStalled)
+        assertFalse("Yayıncı ve BT açıkken yalnızca süre geçti diye sahte stall üretilmemeli", liveness.isStalled)
+        assertTrue("BT kapanınca stall üretilmeli", controller.evaluateBroadcastLiveness(clock.monotonicMs(), bluetoothEnabled = false).isStalled)
 
         // Doğrulama 3: AndroidLocationSource fix_age >= 10800 sn
         val snap = locationSource.lastKnownLocation()
