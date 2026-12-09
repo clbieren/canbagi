@@ -12,12 +12,12 @@
 |---|---:|---:|---:|---:|
 | `:protocol` | 8 | **37** | 0 | 0 |
 | `:core` | 9 | **29** | 0 | 0 |
-| `:server` | 7 | **38** | 1 | 0 |
+| `:server` | 8 | **40** | 1 | 0 |
 | `:sim` | 2 | **10** | 0 | 0 |
-| `:app` | 61 | **213** | 0 | 0 |
-| **JVM/Robolectric Toplam** | 87 | **327** | 1 | 0 |
+| `:app` | 69 | **235** | 0 | 0 |
+| **JVM/Robolectric Toplam** | 96 | **351** | 1 | 0 |
 | `/panel` (Vitest) | 1 (`panel.test.tsx`) | **8** | 0 | 0 |
-| **GENEL TOPLAM** | — | **335** | 1 | 0 |
+| **GENEL TOPLAM** | — | **359** | 1 | 0 |
 
 ## Modül: `:protocol` (37 test)
 | Test Sınıfı | Test | Başarısız | Atlanan |
@@ -44,7 +44,7 @@
 | `SyncEngineTest` | 9 | 0 | 0 |
 | `AutoTriggerMachineTest` | 2 | 0 | 0 |
 
-## Modül: `:server` (38 test)
+## Modül: `:server` (40 test)
 | Test Sınıfı | Test | Başarısız | Atlanan |
 |---|---:|---:|---:|
 | `EndToEndDemoPipelineTest` | 1 | 0 | 0 |
@@ -52,6 +52,7 @@
 | `Faz4ServerB0Test` | 14 | 0 | 0 |
 | `PostgresPostGisIntegrationTest` | 1 | 1 | 0 |
 | `PythonContractIntegrationTest` | 1 | 0 | 0 |
+| `RealSosUploadEndToEndTest` | 2 | 0 | 0 |
 | `ServerHttpApiTest` | 4 | 0 | 0 |
 | `TrustAndValidationUnitTest` | 8 | 0 | 0 |
 
@@ -61,15 +62,17 @@
 | `SimulatorTest` | 2 | 0 | 0 |
 | `SimV2Test` | 8 | 0 | 0 |
 
-## Modül: `:app` (213 test)
+## Modül: `:app` (235 test)
 | Test Sınıfı | Test | Başarısız | Atlanan |
 |---|---:|---:|---:|
+| `AdvertiseExperimentRunnerTest` | 2 | 0 | 0 |
 | `AdvertiseFailureCodesTest` | 1 | 0 | 0 |
 | `AdvertiseModePolicyTest` | 3 | 0 | 0 |
+| `AdvertiserStrategyTest` | 2 | 0 | 0 |
 | `BatteryAndPowerIntegrationTest` | 2 | 0 | 0 |
 | `BatteryManifestAndUploadReportTest` | 2 | 0 | 0 |
 | `BluetoothStateRecoveryTest` | 4 | 0 | 0 |
-| `BroadcastLivenessAndRestartTest` | 2 | 0 | 0 |
+| `BroadcastLivenessAndRestartTest` | 4 | 0 | 0 |
 | `CallDeduplicationAndFollowRenewalTest` | 3 | 0 | 0 |
 | `CaptureGattIsolationTest` | 1 | 0 | 0 |
 | `DeepSleepClockResilienceTest` | 2 | 0 | 0 |
@@ -86,21 +89,26 @@
 | `OnboardingFlowAndErrorPriorityTest` | 1 | 0 | 0 |
 | `Phase2DomainControllerTest` | 3 | 0 | 0 |
 | `PowerRuntimeControllerTest` | 2 | 0 | 0 |
+| `PreSession4ScannerFilterTest` | 1 | 0 | 0 |
 | `RawRadioMetricsTest` | 2 | 0 | 0 |
 | `RealPathScenariosTest` | 6 | 0 | 0 |
 | `ScanAndGattResilienceTest` | 5 | 0 | 0 |
 | `ScanBluetoothSingleSourceTest` | 1 | 0 | 0 |
-| `ScanExperimentRunnerTest` | 2 | 0 | 0 |
+| `ScanExperimentRunnerTest` | 4 | 0 | 0 |
 | `ScanOrchestratorTest` | 2 | 0 | 0 |
 | `ScanProfileHysteresisTest` | 1 | 0 | 0 |
 | `ServerAndBatteryPolicyTest` | 4 | 0 | 0 |
-| `SessionPersistenceAndDiagnosticsTest` | 2 | 0 | 0 |
+| `Session4GlitchFixesTest` | 4 | 0 | 0 |
+| `SessionPersistenceAndDiagnosticsTest` | 3 | 0 | 0 |
 | `SessionRecorderTest` | 5 | 0 | 0 |
 | `SingleAdvModeTimerTest` | 1 | 0 | 0 |
+| `SosActiveScanPolicyTest` | 1 | 0 | 0 |
 | `SosLocationAuditTest` | 4 | 0 | 0 |
 | `SosMessageReuseTest` | 1 | 0 | 0 |
 | `StaleLocationRadiusTest` | 5 | 0 | 0 |
-| `TimeAwareFollowEstimatorTest` | 3 | 0 | 0 |
+| `TimeAwareFollowEstimatorTest` | 4 | 0 | 0 |
+| `UploadAndOfflineReconnectTest` | 3 | 0 | 0 |
+| `UploadSelfDiagnosticsTest` | 1 | 0 | 0 |
 | `UploadTriggerTest` | 4 | 0 | 0 |
 | `AndroidLocationSourceTest` | 7 | 0 | 0 |
 | `HttpUploadApiTest` | 2 | 0 | 0 |
@@ -119,6 +127,7 @@
 | `AndroidScreenshotsTest` | 25 | 0 | 0 |
 | `CompactScreenScreenshotsTest` | 3 | 0 | 0 |
 | `InsetsAndFollowContrastTest` | 5 | 0 | 0 |
+| `LocationPermissionFlowUiTest` | 2 | 0 | 0 |
 | `NearbyAndFollowUiTest` | 9 | 0 | 0 |
 | `OnboardingAndConsentComposeTest` | 3 | 0 | 0 |
 | `PinnedActionBarLayoutTest` | 7 | 0 | 0 |

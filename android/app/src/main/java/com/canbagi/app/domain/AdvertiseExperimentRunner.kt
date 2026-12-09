@@ -124,10 +124,10 @@ class AdvertiseExperimentRunner(
                 kisaId = byteArrayOf(0x7E.toByte(), 0x57.toByte(), 0x00, (mode.ordinal + 1).toByte()),
                 seq = mode.ordinal,
                 ageMinutes = 0,
-                location = GeoPoint(39.92, 32.85),
+                location = GeoPoint(0.0, 0.0),
                 fullPacketAvailable = mode.connectable
             ),
-            ByteArray(32) { (0x40 + it).toByte() }
+            ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
         )
         phaseStartedOk = advertiser.startWithRequest(
             AdvertiseRequest(
