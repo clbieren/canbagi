@@ -301,7 +301,14 @@ private fun CanBagiAppRoot() {
     }
     val isInternetAvailable by connectivityMonitor.isOnlineFlow.collectAsState()
 
-    val rawMetricsTracker = remember { RawRadioMetricsTracker(SystemClockImpl()) }
+    val rawMetricsTracker = remember {
+        RawRadioMetricsTracker(
+            clock = SystemClockImpl(),
+            persistenceFile = File(appCtx.cacheDir, "session_reports/raw_radio_metrics.properties")
+        )
+    }
+    var sessionUserNote by remember { mutableStateOf("") }
+    val captureExecutor = remember { java.util.concurrent.Executors.newSingleThreadExecutor() }
     val throttledBeaconLogger = remember {
         ThrottledBeaconSummaryLogger(summaryIntervalMs = 1_000L) { tMs, kisaShort, avgRssi, rawCount ->
             sessionRecorder.record(
@@ -327,7 +334,8 @@ private fun CanBagiAppRoot() {
             onRawScanObserved = { rssi ->
                 experimentRunnerRef.onRawFrameObserved(rssi)
                 scanOrchestratorRef.onRawScanActivity()
-            }
+            },
+            captureDispatcher = { r -> captureExecutor.execute(r) }
         )
     }
     val gattClient = remember { AndroidGattClientTransport(appCtx) }
@@ -727,9 +735,12 @@ private fun CanBagiAppRoot() {
     DisposableEffect(Unit) {
         val unobserve = connectivityMonitor.observeConnectivity { }
         onDispose {
+            rawMetricsTracker.saveToPersistence()
+            throttledBeaconLogger.flush()
             unobserve()
             scanCoordinator.stopAll()
             gattClient.cancelAll()
+            captureExecutor.shutdownNow()
             gattExecutor.shutdownNow()
         }
     }
@@ -1049,11 +1060,27 @@ private fun CanBagiAppRoot() {
                             SessionReportSection(
                                 deviceSummaryLine = "${capabilities.manufacturer} ${capabilities.model} (API ${capabilities.apiLevel})",
                                 sessionSummary = sessionSummary,
+                                userNote = sessionUserNote,
+                                onUserNoteChanged = { sessionUserNote = it },
+                                onResetSession = {
+                                    sessionRecorder.clear()
+                                    rawMetricsTracker.resetSession()
+                                    sessionUserNote = ""
+                                    val nowMs = SystemClock.elapsedRealtime()
+                                    sessionRecorder.record(nowMs, SessionEventType.APP_PROCESS_START)
+                                    sessionSummary = sessionRecorder.computeSummary(
+                                        externalIntervalStats = scanCoordinator.intervalTracker.allStats(),
+                                        externalTierDurationsMs = powerRuntimeController.tierDurationsMs(),
+                                        serverConfigured = serverUrl.isNotBlank(),
+                                        userNote = sessionUserNote
+                                    )
+                                },
                                 onRefreshSummary = {
                                     sessionSummary = sessionRecorder.computeSummary(
                                         externalIntervalStats = scanCoordinator.intervalTracker.allStats(),
                                         externalTierDurationsMs = powerRuntimeController.tierDurationsMs(),
-                                        serverConfigured = serverUrl.isNotBlank()
+                                        serverConfigured = serverUrl.isNotBlank(),
+                                        userNote = sessionUserNote
                                     )
                                 },
                                 onShareReport = {
@@ -1086,6 +1113,7 @@ private fun CanBagiAppRoot() {
                                             permissionsSummaryLine = PermissionSnapshotBuilder.formatForReport(Build.VERSION.SDK_INT, grantedSet)
                                         )
                                         throttledBeaconLogger.flush()
+                                        rawMetricsTracker.saveToPersistence()
                                         sessionRecorder.exportReportTxt(
                                             targetFile = reportFile,
                                             deviceCapabilityBlock = block,
@@ -1094,7 +1122,8 @@ private fun CanBagiAppRoot() {
                                             rawRadioLines = rawMetricsTracker.snapshot().formatSummaryLines(),
                                             experimentTableText = experimentState.tableText,
                                             externalTierDurationsMs = powerRuntimeController.tierDurationsMs(),
-                                            serverConfigured = serverUrl.isNotBlank()
+                                            serverConfigured = serverUrl.isNotBlank(),
+                                            userNote = sessionUserNote
                                         )
                                         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", reportFile)
                                         val share = Intent(Intent.ACTION_SEND).apply {

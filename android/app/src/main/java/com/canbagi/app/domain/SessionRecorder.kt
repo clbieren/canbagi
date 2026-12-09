@@ -83,9 +83,12 @@ data class SessionSummary(
     // Faz 12 G6 guc kademesi sure dagilimi (ms) + G10 sunucu ayarli mi
     val powerTierDurationsMs: Map<String, Long> = emptyMap(),
     val serverConfigured: Boolean = true,
-    // Faz 12.1 G8(b) ilk acilis adimlari + G2 yeniden baslatma sayaci
+    // Faz 12.1 G8(b) ilk acilis adimlari + G2 yeniden baslatma sayaci + G5 surec bloklari/pil/not
     val onboardingSteps: List<String> = emptyList(),
-    val sosRestartCount: Int = 0
+    val sosRestartCount: Int = 0,
+    val batteryOptIntentStatus: String = "basilmadi",
+    val processBlocks: List<String> = emptyList(),
+    val userNote: String = ""
 ) {
     fun formatText(): String {
         val tiers = when {
@@ -108,6 +111,9 @@ data class SessionSummary(
         }
         return buildString {
             appendLine("=== CANBAGI SEANS OZETI ===")
+            if (userNote.isNotBlank()) {
+                appendLine("Olcum notu: ${userNote.trim()}")
+            }
             appendLine("Toplam olay: $totalEvents")
             appendLine("Yayin suresi (ms): $advDurationMs")
             appendLine("Yayin modlari: $advModes (gecis=$advModeTransitions)")
@@ -133,10 +139,14 @@ data class SessionSummary(
             }
             appendLine(uploadLine)
             appendLine("Surec baslatma: $processRestartCount")
+            appendLine("Pil ayari intent: $batteryOptIntentStatus")
             appendLine("Yayin yeniden baslatma (ayni cagri): $sosRestartCount")
             appendLine("Guc kademesi dagilimi: $tiers")
             if (onboardingSteps.isNotEmpty()) {
                 appendLine("Ilk acilis akisi: ${onboardingSteps.joinToString(" -> ")}")
+            }
+            if (processBlocks.isNotEmpty()) {
+                appendLine("SUREC BLOKLARI: ${processBlocks.joinToString(" | ")}")
             }
         }
     }
@@ -206,7 +216,8 @@ class SessionRecorder(
     fun computeSummary(
         externalIntervalStats: List<KisaIdIntervalStats> = emptyList(),
         externalTierDurationsMs: Map<com.canbagi.core.PowerTier, Long> = emptyMap(),
-        serverConfigured: Boolean = true
+        serverConfigured: Boolean = true,
+        userNote: String = ""
     ): SessionSummary {
         val lines = readRawLines()
         var advStartMs: Long? = null
@@ -240,14 +251,36 @@ class SessionRecorder(
         val gattFailureReasons = LinkedHashMap<String, Int>()
         val onboardingSteps = mutableListOf<String>()
         var sosRestartCount = 0
+        var batteryOptStatus = "basilmadi"
+        val processBlocks = mutableListOf<String>()
+        var curBlockEvents = 0
+        var curBlockCaptures = 0
+        var curBlockAdvMs = 0L
+        var curBlockAdvStart: Long? = null
+
+        fun closeCurrentBlockIfAny() {
+            if (restarts > 0 || curBlockEvents > 0) {
+                val idx = processBlocks.size + 1
+                processBlocks.add("Surec #$idx(events=$curBlockEvents, yakalama=$curBlockCaptures, yayin=${curBlockAdvMs}ms)")
+            }
+            curBlockEvents = 0
+            curBlockCaptures = 0
+            curBlockAdvMs = 0L
+            curBlockAdvStart = null
+        }
 
         for (line in lines) {
             val tMs = extractLongField(line, "tMs") ?: continue
             val ev = extractStringField(line, "ev") ?: continue
+            if (ev == SessionEventType.APP_PROCESS_START.name && (restarts > 0 || curBlockEvents > 0)) {
+                closeCurrentBlockIfAny()
+            }
+            curBlockEvents++
             when (ev) {
                 SessionEventType.APP_PROCESS_START.name -> restarts++
                 SessionEventType.ADV_START.name -> {
                     if (advStartMs == null) advStartMs = tMs
+                    if (curBlockAdvStart == null) curBlockAdvStart = tMs
                     val mode = extractStringField(line, "adv_mode") ?: extractStringField(line, "mode")
                     if (!mode.isNullOrBlank()) advModesObserved.add(mode)
                 }
@@ -262,6 +295,9 @@ class SessionRecorder(
                         advDurationMs += (tMs - s)
                     }
                     advStartMs = null
+                    val cs = curBlockAdvStart
+                    if (cs != null && tMs >= cs) curBlockAdvMs += (tMs - cs)
+                    curBlockAdvStart = null
                 }
                 SessionEventType.SCAN_START.name -> {
                     val mode = extractStringField(line, "mode")
@@ -273,6 +309,7 @@ class SessionRecorder(
                 SessionEventType.SCAN_GUARD_RATE_LIMITED.name -> scanGuardRejections++
                 SessionEventType.BEACON_CAPTURED.name -> {
                     totalCaptures++
+                    curBlockCaptures++
                     val prev = lastCaptureMs
                     if (prev != null && tMs >= prev) {
                         val gap = tMs - prev
@@ -343,8 +380,12 @@ class SessionRecorder(
                         sosRestartCount++
                     }
                 }
+                SessionEventType.BATTERY_OPT_INTENT.name -> {
+                    batteryOptStatus = if (extractStringField(line, "opened") == "true") "acildi" else "acilamadi"
+                }
             }
         }
+        closeCurrentBlockIfAny()
 
         val avgRssi = if (rssiValues.isEmpty()) null else rssiValues.average().roundToInt()
         val gattPct = if (gattAttempts == 0) 0 else ((gattSuccesses * 100.0) / gattAttempts).roundToInt()
@@ -393,7 +434,10 @@ class SessionRecorder(
             powerTierDurationsMs = externalTierDurationsMs.entries.associate { it.key.name to it.value },
             serverConfigured = serverConfigured,
             onboardingSteps = onboardingSteps,
-            sosRestartCount = sosRestartCount
+            sosRestartCount = sosRestartCount,
+            batteryOptIntentStatus = batteryOptStatus,
+            processBlocks = if (restarts >= 2) processBlocks else emptyList(),
+            userNote = userNote
         )
     }
 
@@ -408,9 +452,10 @@ class SessionRecorder(
         rawRadioLines: List<String> = emptyList(),
         experimentTableText: String = "",
         externalTierDurationsMs: Map<com.canbagi.core.PowerTier, Long> = emptyMap(),
-        serverConfigured: Boolean = true
+        serverConfigured: Boolean = true,
+        userNote: String = ""
     ): File {
-        val summary = computeSummary(externalIntervalStats, externalTierDurationsMs, serverConfigured)
+        val summary = computeSummary(externalIntervalStats, externalTierDurationsMs, serverConfigured, userNote)
         val lines = readRawLines()
         targetFile.parentFile?.mkdirs()
         val content = buildString {

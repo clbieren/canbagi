@@ -306,19 +306,22 @@ class ForegroundScanCoordinator(
         val nowMs = clock.monotonicMs()
         val beacon = runCatching { MiniBeaconCodec.decode(frame.manufacturerData) }.getOrNull()
         val kisaIdHex = beacon?.kisaId?.joinToString("") { "%02x".format(it) }
-        rawMetricsTracker?.onMiniBeaconDecision(kisaIdHex)
         if (kisaIdHex != null) {
+            rawMetricsTracker?.onMiniBeaconDecision(kisaIdHex, nowMs)
             latestRssiMap[kisaIdHex] = frame.rssiDbm
             intervalTracker.recordSample(kisaIdHex, nowMs)
+        } else {
+            rawMetricsTracker?.onMiniBeaconDecision(null, nowMs)
+            rawMetricsTracker?.onDroppedMiniBeaconPayload(frame.manufacturerData, requireTestFlag = true)
         }
         val target = followTargetKisaIdHex
         val listener = followListener
         val matchFollow = target != null && listener != null && kisaIdHex != null &&
             (kisaIdHex == target || kisaIdHex.startsWith(target))
 
-        postToMain {
-            onBeaconFrame(frame, kisaIdHex)
-            if (matchFollow) {
+        onBeaconFrame(frame, kisaIdHex)
+        if (matchFollow) {
+            postToMain {
                 listener?.invoke(frame.rssiDbm)
             }
         }

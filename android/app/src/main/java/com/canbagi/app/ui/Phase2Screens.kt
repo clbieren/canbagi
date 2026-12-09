@@ -36,6 +36,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -1407,7 +1408,10 @@ fun SessionReportSection(
     deviceSummaryLine: String,
     sessionSummary: SessionSummary,
     onRefreshSummary: () -> Unit,
-    onShareReport: () -> Unit
+    onShareReport: () -> Unit,
+    userNote: String = "",
+    onUserNoteChanged: (String) -> Unit = {},
+    onResetSession: (() -> Unit)? = null
 ) {
     val colors = LocalCanBagiColors.current
     Card(
@@ -1429,6 +1433,13 @@ fun SessionReportSection(
                 text = deviceSummaryLine,
                 style = CanBagiTokens.Type.secondary,
                 color = colors.textSecondary
+            )
+            OutlinedTextField(
+                value = userNote,
+                onValueChange = onUserNoteChanged,
+                label = { Text("Ölçüm notu (1-2 cümle)", style = CanBagiTokens.Type.secondary) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
             )
             Text(
                 text = sessionSummary.formatText(),
@@ -1455,6 +1466,16 @@ fun SessionReportSection(
                         .heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
                         .semantics { contentDescription = "Seans raporunu metin dosyası olarak paylaş" }
                 ) { Text("Paylaş (.txt)", style = CanBagiTokens.Type.secondaryBold) }
+            }
+            if (onResetSession != null) {
+                OutlinedButton(
+                    onClick = onResetSession,
+                    shape = CanBagiTokens.Shapes.button,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
+                        .semantics { contentDescription = "Seansı sıfırla" }
+                ) { Text("Seansı sıfırla", style = CanBagiTokens.Type.secondaryBold) }
             }
         }
     }

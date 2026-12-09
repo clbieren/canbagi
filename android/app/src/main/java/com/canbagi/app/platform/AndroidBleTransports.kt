@@ -141,7 +141,8 @@ class AndroidBleScanner(
     private val useInternalGuard: Boolean = true,
     private val onGuardRateLimited: (Long) -> Unit = {},
     private val rawMetricsTracker: com.canbagi.app.domain.RawRadioMetricsTracker? = null,
-    private val onRawScanObserved: (Int?) -> Unit = {}
+    private val onRawScanObserved: (Int?) -> Unit = {},
+    private val captureDispatcher: (Runnable) -> Unit = { r -> Handler(Looper.getMainLooper()).post(r) }
 ) : BleScanner {
     private var callback: ScanCallback? = null
     private var pendingScanIntent: PendingIntent? = null
@@ -203,6 +204,18 @@ class AndroidBleScanner(
         if (params.filterStrategy == com.canbagi.app.domain.ScanFilterStrategy.HARDWARE_COMPANY_ID_MAX_MATCHES) {
             settingsBuilder.setNumOfMatches(ScanSettings.MATCH_NUM_MAX_ADVERTISEMENT)
         }
+        rawMetricsTracker?.recordScanSettingsSnapshot(
+            com.canbagi.app.domain.ScanSettingsSnapshot(
+                mode = if (isRealtime) "LOW_LATENCY" else "LOW_POWER",
+                reportDelayMs = reportDelay,
+                filterKind = params.filterStrategy.name,
+                callbackType = "ALL_MATCHES",
+                matchMode = "AGGRESSIVE",
+                numOfMatches = if (params.filterStrategy == com.canbagi.app.domain.ScanFilterStrategy.HARDWARE_COMPANY_ID_MAX_MATCHES) "MAX_ADVERTISEMENT" else "DEFAULT",
+                legacyOnly = false,
+                phy = "ALL_SUPPORTED"
+            )
+        )
         val settings = settingsBuilder.build()
         val filters = when (params.filterStrategy) {
             com.canbagi.app.domain.ScanFilterStrategy.UNFILTERED_SW_COMPANY_ID -> emptyList()
@@ -230,21 +243,28 @@ class AndroidBleScanner(
                 gattAddress = result.device.address,
                 companyIdMatched = true
             )
-            mainHandler.post { onFrame(frame) }
+            captureDispatcher(Runnable { onFrame(frame) })
         }
 
         val cb = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
-                rawMetricsTracker?.onRawScanCallback(com.canbagi.app.domain.ScanCallbackKind.SINGLE, packetCountInCallback = 1)
+                val srcHash = sha256ShortHex(result.device.address)
+                rawMetricsTracker?.onRawScanCallback(
+                    com.canbagi.app.domain.ScanCallbackKind.SINGLE,
+                    packetCountInCallback = 1,
+                    sourceHash = srcHash
+                )
                 onRawScanObserved(result.rssi)
                 consecutiveFailures = 0
                 dispatchResult(result)
             }
 
             override fun onBatchScanResults(results: MutableList<ScanResult>) {
+                val srcHash = results.firstOrNull()?.device?.address?.let { sha256ShortHex(it) }
                 rawMetricsTracker?.onRawScanCallback(
                     com.canbagi.app.domain.ScanCallbackKind.BATCH,
-                    packetCountInCallback = results.size.coerceAtLeast(1)
+                    packetCountInCallback = results.size.coerceAtLeast(1),
+                    sourceHash = srcHash
                 )
                 onRawScanObserved(results.firstOrNull()?.rssi)
                 consecutiveFailures = 0
