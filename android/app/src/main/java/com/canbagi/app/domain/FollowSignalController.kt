@@ -191,7 +191,8 @@ data class FollowSignalUiState(
     val measuringDurationMs: Long = 0L,
     val autoRenewedNotice: Boolean = false,
     val signalBand: SignalBand = SignalBand.NONE,
-    val medianIntervalSec: Int? = null
+    val medianIntervalSec: Int? = null,
+    val possibleRenewedCandidateKisaId: String? = null
 )
 
 /**
@@ -219,7 +220,8 @@ class FollowSignalController(
     val onAutoTargetSwitched: (newKisaIdHex: String) -> Unit = {},
     initialRssiDbm: Int? = null,
     private val initialMedianIntervalMs: Long? = null,
-    signalBandConfig: SignalBandConfig = SignalBandConfig()
+    signalBandConfig: SignalBandConfig = SignalBandConfig(hysteresisDb = 3.0),
+    private val estimatorRepository: FollowEstimatorRepository? = null
 ) {
     private var normalizedTarget = targetKisaIdHex.trim().lowercase()
     val targetKisaIdShort: String get() = normalizedTarget.take(6)
@@ -230,9 +232,16 @@ class FollowSignalController(
         .toMutableSet()
         .apply { if (normalizedTarget.isNotEmpty()) add(normalizedTarget) }
 
-    private val bandClassifier = SignalBandClassifier(signalBandConfig)
-    private var lastSeenMs: Long? = null
-    private var prevSampleMs: Long? = null
+    private val estimatorConfig = TimeAwareEstimatorConfig(bandConfig = signalBandConfig)
+    private var estimator: TimeAwareSignalEstimator = estimatorRepository?.getOrCreate(
+        targetKisaIdHex = normalizedTarget,
+        senderDeviceIdHex = targetSenderDeviceIdHex,
+        initialRssiDbm = initialRssiDbm,
+        config = estimatorConfig
+    ) ?: TimeAwareSignalEstimator(estimatorConfig, initialRssiDbm)
+
+    private var lastReceivedSampleMs: Long? = estimator.lastSampleTimestampMs()
+    private var prevSampleMs: Long? = estimator.lastSampleTimestampMs()
     private var totalIntervalMs: Long = 0L
     private var intervalCount: Int = 0
     private val recentIntervalsMs = ArrayDeque<Long>()
@@ -240,39 +249,29 @@ class FollowSignalController(
     private var warmingTransitions: Int = 0
     private var coolingTransitions: Int = 0
     private var timeoutCount: Int = 0
-    private var timedOutCurrently: Boolean = true
-    private var currentIndicator: FollowIndicatorState = FollowIndicatorState.NO_SIGNAL
-    private var currentLevel: SignalStrengthLevel = SignalStrengthLevel.WEAK
-    private var currentBand: SignalBand = SignalBand.NONE
+    private var timedOutCurrently: Boolean = false
+    private var currentIndicator: FollowIndicatorState = if (estimator.currentIndicator() != FollowIndicatorState.NO_SIGNAL) {
+        estimator.currentIndicator()
+    } else if (initialRssiDbm != null) {
+        FollowIndicatorState.MEASURING
+    } else {
+        FollowIndicatorState.NO_SIGNAL
+    }
+    private var currentLevel: SignalStrengthLevel = estimator.currentEma()?.let { SignalStrengthLevel.fromRssiDbm(it.toInt()) }
+        ?: initialRssiDbm?.let { SignalStrengthLevel.fromRssiDbm(it) }
+        ?: SignalStrengthLevel.WEAK
+    private var currentBand: SignalBand = estimator.currentBand()
     private var possibleRenewedCallBanner: Boolean = false
+    private var possibleRenewedCandidateKisaId: String? = null
     private var autoRenewedNotice: Boolean = false
-    private var measuringEnteredMs: Long? = null
+    private var measuringEnteredMs: Long? = if (currentIndicator == FollowIndicatorState.MEASURING) createdMs else null
     private var accumulatedMeasuringMs: Long = 0L
 
     // Kayan 1 saniyelik titreşim darbe penceresi (üst sınır: saniyede 3 darbe)
     private val recentHapticMs = ArrayDeque<Long>()
 
-    var uiState: FollowSignalUiState = FollowSignalUiState(
-        targetKisaIdShort = targetKisaIdShort,
-        targetSummaryLabel = targetSummaryLabel,
-        effectiveTimeoutSec = (minSignalTimeoutMs / 1_000L).toInt()
-    )
+    var uiState: FollowSignalUiState = buildUiState(createdMs)
         private set
-
-    init {
-        if (initialRssiDbm != null) {
-            searchEngine.addSample(WalkRssiSample(0.0, 0.0, initialRssiDbm.toDouble()), createdMs)
-            val ema = searchEngine.currentFilteredRssi() ?: initialRssiDbm.toDouble()
-            currentBand = bandClassifier.classify(ema)
-            currentLevel = SignalStrengthLevel.fromRssiDbm(ema.toInt())
-            currentIndicator = FollowIndicatorState.STEADY
-            lastSeenMs = createdMs
-            prevSampleMs = createdMs
-            timedOutCurrently = false
-            sampleCount = 1
-            uiState = buildUiState(createdMs)
-        }
-    }
 
     fun onSignalSample(
         rssiDbm: Int,
@@ -288,31 +287,25 @@ class FollowSignalController(
             if (recentIntervalsMs.size > 20) recentIntervalsMs.removeFirst()
         }
         prevSampleMs = nowMs
-        lastSeenMs = nowMs
+        lastReceivedSampleMs = nowMs
         timedOutCurrently = false
         possibleRenewedCallBanner = false
+        possibleRenewedCandidateKisaId = null
         sampleCount++
+        estimatorRepository?.touch(normalizedTarget, targetSenderDeviceIdHex)
 
-        val trend = searchEngine.addSample(WalkRssiSample(0.0, 0.0, rssiDbm.toDouble()), nowMs)
-        val nextIndicator = when (trend) {
-            SignalTrend.WARMER -> {
-                if (currentIndicator != FollowIndicatorState.WARMING) warmingTransitions++
-                FollowIndicatorState.WARMING
-            }
-            SignalTrend.COLDER -> {
-                if (currentIndicator != FollowIndicatorState.COOLING) coolingTransitions++
-                FollowIndicatorState.COOLING
-            }
-            SignalTrend.MEASURING -> FollowIndicatorState.MEASURING
-            SignalTrend.STEADY -> FollowIndicatorState.STEADY
+        val step = estimator.addSample(nowMs, rssiDbm)
+        if (step.indicator == FollowIndicatorState.WARMING && currentIndicator != FollowIndicatorState.WARMING) {
+            warmingTransitions++
+        } else if (step.indicator == FollowIndicatorState.COOLING && currentIndicator != FollowIndicatorState.COOLING) {
+            coolingTransitions++
         }
-        updateMeasuringDuration(nowMs, nextIndicator)
-        currentIndicator = nextIndicator
-        val ema = searchEngine.currentFilteredRssi() ?: rssiDbm.toDouble()
-        currentLevel = SignalStrengthLevel.fromRssiDbm(ema.toInt())
-        currentBand = bandClassifier.classify(ema)
+        updateMeasuringDuration(nowMs, step.indicator)
+        currentIndicator = step.indicator
+        currentLevel = step.signalLevel
+        currentBand = step.band
 
-        val shouldHaptic = evaluateHapticPulse(nowMs, nextIndicator, currentLevel, reduceMotion, hapticsEnabled)
+        val shouldHaptic = evaluateHapticPulse(nowMs, step.indicator, currentLevel, reduceMotion, hapticsEnabled)
         uiState = buildUiState(nowMs)
         return uiState to shouldHaptic
     }
@@ -339,9 +332,28 @@ class FollowSignalController(
                 knownKisaIdsAtStart.add(nextHex)
                 autoRenewedNotice = true
                 possibleRenewedCallBanner = false
-                lastSeenMs = nowMs
+                possibleRenewedCandidateKisaId = null
+                lastReceivedSampleMs = nowMs
                 timedOutCurrently = false
                 onAutoTargetSwitched(nextHex)
+                uiState = buildUiState(nowMs)
+                return uiState
+            }
+        }
+        val last = lastReceivedSampleMs ?: createdMs
+        val silentMs = (nowMs - last).coerceAtLeast(0L)
+        if (silentMs >= renewedCallSilenceMs) {
+            val candidate = calls.firstOrNull { item ->
+                val norm = item.kisaIdHex.trim().lowercase()
+                val unresolvedOrNew = item.senderDeviceIdHex.isNullOrBlank()
+                val isNew = norm.isNotEmpty() && norm != normalizedTarget && !norm.startsWith(normalizedTarget) && norm !in knownKisaIdsAtStart
+                val candBand = item.rssiDbm?.let { TimeAwareSignalEstimator.rawBand(it.toDouble(), estimatorConfig.bandConfig) } ?: SignalBand.NONE
+                val bandClose = TimeAwareSignalEstimator.bandDistance(candBand, currentBand) <= 1
+                unresolvedOrNew && isNew && bandClose && item.ageMinutes <= 1
+            }
+            if (candidate != null) {
+                possibleRenewedCallBanner = true
+                possibleRenewedCandidateKisaId = candidate.kisaIdHex.trim().lowercase()
                 uiState = buildUiState(nowMs)
                 return uiState
             }
@@ -351,29 +363,55 @@ class FollowSignalController(
 
     fun onNearbyCallsSnapshot(activeKisaIds: Set<String>): FollowSignalUiState {
         val nowMs = clock.monotonicMs()
-        val last = lastSeenMs ?: createdMs
+        val last = lastReceivedSampleMs ?: createdMs
         val silentMs = (nowMs - last).coerceAtLeast(0L)
-        val hasNewExternalKisaId = activeKisaIds.any { raw ->
+        val newId = activeKisaIds.firstOrNull { raw ->
             val norm = raw.trim().lowercase()
             norm.isNotEmpty() && norm != normalizedTarget && !norm.startsWith(normalizedTarget) && norm !in knownKisaIdsAtStart
-        }
-        if (silentMs >= renewedCallSilenceMs && hasNewExternalKisaId) {
+        }?.trim()?.lowercase()
+        if (silentMs >= renewedCallSilenceMs && newId != null) {
             possibleRenewedCallBanner = true
+            possibleRenewedCandidateKisaId = newId
             uiState = buildUiState(nowMs)
         }
         return uiState
     }
 
+    fun switchToCandidateTarget(): FollowSignalUiState {
+        val nextHex = possibleRenewedCandidateKisaId ?: return uiState
+        val nowMs = clock.monotonicMs()
+        normalizedTarget = nextHex
+        knownKisaIdsAtStart.add(nextHex)
+        possibleRenewedCallBanner = false
+        possibleRenewedCandidateKisaId = null
+        autoRenewedNotice = true
+        timedOutCurrently = false
+        estimator = estimatorRepository?.getOrCreate(normalizedTarget, targetSenderDeviceIdHex, null, estimatorConfig)
+            ?: TimeAwareSignalEstimator(estimatorConfig)
+        onAutoTargetSwitched(nextHex)
+        uiState = buildUiState(nowMs)
+        return uiState
+    }
+
     fun tick(): FollowSignalUiState {
         val nowMs = clock.monotonicMs()
-        val last = lastSeenMs
+        val last = lastReceivedSampleMs
         val timeoutMs = effectiveTimeoutMs()
-        if (last == null || (nowMs - last) >= timeoutMs) {
+        if (last == null && currentIndicator == FollowIndicatorState.MEASURING) {
+            // İlk gerçek canlı örnek beklenirken başlangıç timeout'u dolmazsa Ölçülüyor'da kal
+            if ((nowMs - createdMs) >= timeoutMs) {
+                timedOutCurrently = true
+                estimator.markTimedOut()
+                currentIndicator = FollowIndicatorState.NO_SIGNAL
+                currentBand = SignalBand.NONE
+            }
+        } else if (last == null || (nowMs - last) >= timeoutMs) {
             if (!timedOutCurrently) {
                 timedOutCurrently = true
                 timeoutCount++
             }
             updateMeasuringDuration(nowMs, FollowIndicatorState.NO_SIGNAL)
+            estimator.markTimedOut()
             currentIndicator = FollowIndicatorState.NO_SIGNAL
             currentBand = SignalBand.NONE
         }
@@ -442,7 +480,7 @@ class FollowSignalController(
             targetSummaryLabel = targetSummaryLabel,
             indicator = currentIndicator,
             signalLevel = currentLevel,
-            secondsSinceLastSeen = lastSeenMs?.let { ((nowMs - it).coerceAtLeast(0L)) / 1_000L },
+            secondsSinceLastSeen = lastReceivedSampleMs?.let { ((nowMs - it).coerceAtLeast(0L)) / 1_000L },
             sampleCount = sampleCount,
             warmingTransitions = warmingTransitions,
             coolingTransitions = coolingTransitions,
@@ -453,14 +491,15 @@ class FollowSignalController(
             measuringDurationMs = accumulatedMeasuringMs + currentMeasuring,
             autoRenewedNotice = autoRenewedNotice,
             signalBand = band,
-            medianIntervalSec = medianSec
+            medianIntervalSec = medianSec,
+            possibleRenewedCandidateKisaId = possibleRenewedCandidateKisaId
         )
     }
 
     companion object {
         const val DEFAULT_MIN_SIGNAL_TIMEOUT_MS: Long = 15_000L
         const val DEFAULT_MAX_SIGNAL_TIMEOUT_MS: Long = 45_000L
-        const val DEFAULT_RENEWED_CALL_SILENCE_MS: Long = 30_000L
+        const val DEFAULT_RENEWED_CALL_SILENCE_MS: Long = 12_000L
         const val MAX_HAPTIC_PULSES_PER_SECOND: Int = 3
     }
 }

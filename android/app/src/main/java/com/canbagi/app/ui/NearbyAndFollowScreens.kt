@@ -599,7 +599,8 @@ fun FollowSignalScreen(
     onCall112: () -> Unit,
     onBack: () -> Unit,
     onKeepScreenOnChanged: (Boolean) -> Unit = {},
-    topInsets: WindowInsets = WindowInsets.statusBars
+    topInsets: WindowInsets = WindowInsets.statusBars,
+    onSwitchToCandidate: () -> Unit = {}
 ) {
     val colors = LocalCanBagiColors.current
     val screenHeightDp = LocalConfiguration.current.screenHeightDp
@@ -726,6 +727,7 @@ fun FollowSignalScreen(
                     elevation = CardDefaults.cardElevation(CanBagiTokens.Spacing.elevationNone),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .clickable { onSwitchToCandidate() }
                         .testTag("follow_renewed_banner")
                 ) {
                     Row(

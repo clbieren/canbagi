@@ -180,3 +180,35 @@ Beklenen (doğrulanmadı): rozet **"Sunucuya İletildi"**, olay panelde görün�
 9. **Dışarıda GPS konumu:** Açık gökyüzünde SOS başlatıp konum yarıçapı ve süresini gözlemleyin. **Gönder:** Aktif ekran görüntüsü (koordinat gizli kalır).
 10. **Pil testi 1 saat (şarjsız):** 1 saat aktif SOS + dinleme sonrası batarya düşüşünü ölçün (`BATTERY_PCT` yalnızca değişimde ≥30 sn). **Gönder:** Başlangıç/bitiş pil % + `canbagi_seans_raporu.txt`.
 11. **Çoklu çağrı (3. telefon varsa):** 2 ayrı A telefonu aynı anda SOS açtığında Çevremde'de 2 ayrı satır ve yalnızca o sayıya karşılık gelen rozet/başlık göründüğünü doğrulayın. **Gönder:** Çevremde ekran görüntüsü + 2 `kisa_id` raporu.
+
+---
+
+## DÖRDÜNCÜ SEANS (Faz 12.1 Doğrulama)
+
+### Önkoşullar
+- Her iki telefon (Xiaomi `2303CRA44A` + Realme `RMX3710`) **şarjsız** ve **USB kablosu çıkarık** olmalı (yükleme adımı hariç).
+- Pil muafiyeti elle açılır: Kurulum/Ayarlar içindeki **"Pil Ayarını Aç"** düğmesine basın ve OEM ayarından *"Kısıtlama yok"* seçin (`canbagi_seans_raporu.txt` içinde `Pil ayari intent: acildi/acilamadi/basilmadi` kaydedilir).
+- Test sonunda paylaşmadan önce Ayarlar -> Seans Raporu bölümündeki **"Ölçüm notu (1-2 cümle)"** alanına ortamı yazın; yeni ölçüm serisine başlamadan önce **"Seansı sıfırla"** düğmesine basın.
+
+### Sıralı Test Adımları ve Teslim Edilecekler
+1. **nRF Connect ham paket aralığı ölçümü (2 × 5 dk):**
+   - Önce Xiaomi SOS açıkken Realme'de **nRF Connect** ile 5 dk (`0xFFFF`) **"Advertising interval"** ve toplam paket sayısını ölçün; ardından rolleri tersine çevirip Realme SOS açıkken Xiaomi'de 5 dk ölçün.
+   - **Gönder:** İki yönün nRF Connect `Advertising interval` değeri + 5 dk paket sayısı.
+2. **Tarama deneyi A/B/C (iki yönde):**
+   - Ayarlar (dişli) → **"Tarama Deneyi Başlat (A/B/C 3×60 sn)"** (Xiaomi yayın → Realme deney; sonra Realme yayın → Xiaomi deney). Deney bitince normal tarama otomatik devam eder.
+   - **Gönder:** Her iki telefonun `=== A/B/C TARAMA DENEYI SONUCLARI ===` tablosu.
+3. **Çevremde yakalama ve GATT oranı (en az 20 dk, yeniden başlatma yok):**
+   - Xiaomi yayın başlatır, 20 dk boyunca elle yeniden başlatma yapılmaz (sahte uyarının kalktığını ve `seq` gereksiz artmadığını doğrulayın). Realme `Çevremde`'de bekler.
+   - **Gönder:** Her iki telefonun `canbagi_seans_raporu.txt` dosyası (içinde `SUREC BLOKLARI`, `Mini-beacon eleme nedenleri`, `Kaynak kisa hash (4-hex)`, `Ham aralik histogrami`).
+4. **Ara ekranı canlı takip (5 m uzaklaş / yaklaş × 3, ekrandan ÇIKMADAN):**
+   - Realme'de `Ara`'ya girip ekranı kapatmadan/çıkmadan 3 kez 5 m uzaklaşıp geri yaklaşın. Her defasında `Ölçülüyor -> Soğuyor / Isınıyor` ve bant değişim süresini kronometreyle not alın.
+   - **Gönder:** 3 denemenin kronometre yanıt süreleri (sn) + `FOLLOW_SESSION` satırı.
+5. **Mesafe kalibrasyon tablosu:**
+   - [rssi_distance_template.csv](docs/phase0/rssi_distance_template.csv) şablonunu `0,5 / 1 / 2 / 5 / 10 m + duvar` için iki yönde doldurun.
+   - **Gönder:** Doldurulmuş `rssi_distance_template.csv`.
+6. **Ekran kapalı 10 dk:**
+   - İki telefonun ekranı kilitli halde 10 dk bekleyin (`Guc kademesi dagilimi`, `Yayin yeniden baslatma` ve `ADV_MODE_CHANGE` kontrolü).
+   - **Gönder:** `canbagi_seans_raporu.txt`.
+7. **Yerel PC sunucusu + AFAD Paneli yükleme testi:**
+   - PC'de [baslat_sunucu_panel.bat](baslat_sunucu_panel.bat) (veya `powershell -ExecutionPolicy Bypass -File tools\session\baslat_yerel.ps1`) başlatın; çıkan Wi-Fi adresini (veya `adb reverse tcp:8080 tcp:8080` ile `http://127.0.0.1:8080`) iki telefona girin → **"Bağlantıyı dene"** → ardından SOS yayını açıp Realme üzerinden sunucuya yüklenmesini doğrulayın.
+   - **Gönder:** PC panel ekran görüntüsü + `canbagi_seans_raporu.txt` (`SERVER_HEALTH_CHECK` + `UPLOAD_RESULT`).

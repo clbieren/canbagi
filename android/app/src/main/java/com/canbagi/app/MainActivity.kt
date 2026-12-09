@@ -63,6 +63,7 @@ import com.canbagi.app.domain.BleHardwareProfile
 import com.canbagi.app.domain.BluetoothStateRecoveryManager
 import com.canbagi.app.domain.ExperimentRunState
 import com.canbagi.app.domain.FollowIndicatorState
+import com.canbagi.app.domain.FollowEstimatorRepository
 import com.canbagi.app.domain.FollowSignalController
 import com.canbagi.app.domain.FollowSignalUiState
 import com.canbagi.app.domain.ForegroundScanCoordinator
@@ -188,6 +189,7 @@ private fun CanBagiAppRoot() {
         }
     }
     val powerRuntimeController = remember { PowerRuntimeController(SystemClockImpl(), sessionRecorder) }
+    val followEstimatorRepo = remember { FollowEstimatorRepository(SystemClockImpl(), ttlMs = 60_000L) }
     val onboardingFlowTracker = remember {
         OnboardingFlowTracker(SystemClockImpl(), sessionRecorder).also { tracker ->
             if (consentStore.load().accepted) tracker.markConsentAccepted()
@@ -867,7 +869,8 @@ private fun CanBagiAppRoot() {
                             scanCoordinator.subscribeFollow(newKisaHex, followSampleHandler)
                         },
                         initialRssiDbm = followTarget.rssiDbm,
-                        initialMedianIntervalMs = scanCoordinator.intervalTracker.statsFor(followTarget.kisaIdHex)?.medianIntervalMs
+                        initialMedianIntervalMs = scanCoordinator.intervalTracker.statsFor(followTarget.kisaIdHex)?.medianIntervalMs,
+                        estimatorRepository = followEstimatorRepo
                     ).also {
                         followCtrlRef = it
                         followUi = it.uiState
@@ -925,6 +928,9 @@ private fun CanBagiAppRoot() {
                         val win = (context as? Activity)?.window
                         if (keepOn) win?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                         else win?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    },
+                    onSwitchToCandidate = {
+                        followUi = followCtrl.switchToCandidateTarget()
                     }
                 )
             } else {

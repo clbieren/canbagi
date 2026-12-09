@@ -43,28 +43,28 @@ class FollowSignalBandAndDetailsTest {
         assertEquals(FollowIndicatorState.MEASURING, noSeed.uiState.indicator)
         assertEquals(SignalBand.STRONG, noSeed.uiState.signalBand)
 
-        // Bilinen ilk RSSI = -50 -> "Ölçülüyor" OLMADAN STEADY ("Aynı") + "Çok güçlü"
+        // Bilinen ilk RSSI = -50 -> Faz 12.1 G6(c) gereği "Aynı" ile başlamaz; bant "Çok güçlü", eğilim "Ölçülüyor" olur
         val seeded = FollowSignalController(
             targetKisaIdHex = "a1b2c3d4",
             clock = clock,
             initialRssiDbm = -50,
             initialMedianIntervalMs = 2_000L
         )
-        assertEquals(FollowIndicatorState.STEADY, seeded.uiState.indicator)
+        assertEquals(FollowIndicatorState.MEASURING, seeded.uiState.indicator)
         assertEquals(SignalBand.VERY_STRONG, seeded.uiState.signalBand)
         assertEquals(2, seeded.uiState.medianIntervalSec)
 
-        // Bant eşikleri + 5 dB histerezis testi
-        val classifier = SignalBandClassifier(SignalBandConfig())
+        // Bant eşikleri + 3 dB histerezis testi (Faz 12.1 G6b)
+        val classifier = SignalBandClassifier(SignalBandConfig(hysteresisDb = 3.0))
         assertEquals(SignalBand.VERY_STRONG, classifier.classify(-50.0))
-        // -58 -> -55'in 5 dB altında olmadığı (-60 değil) için VERY_STRONG'da tutulmalı
-        assertEquals("5 dB histerezis sınırını koruyup titrememeli", SignalBand.VERY_STRONG, classifier.classify(-58.0))
-        // -61 (< -55 - 5) -> Güçlü
-        assertEquals(SignalBand.STRONG, classifier.classify(-61.0))
-        // -76 (< -70 - 5) -> Orta
-        assertEquals(SignalBand.MEDIUM, classifier.classify(-76.0))
-        // -91 (< -85 - 5) -> Zayıf
-        assertEquals(SignalBand.WEAK, classifier.classify(-91.0))
+        // -57 -> -55'in 3 dB altında olmadığı (-58 altı değil) için VERY_STRONG'da tutulmalı
+        assertEquals("3 dB histerezis sınırını koruyup titrememeli", SignalBand.VERY_STRONG, classifier.classify(-57.0))
+        // -59 (< -55 - 3) -> Güçlü
+        assertEquals(SignalBand.STRONG, classifier.classify(-59.0))
+        // -74 (< -70 - 3) -> Orta
+        assertEquals(SignalBand.MEDIUM, classifier.classify(-74.0))
+        // -89 (< -85 - 3) -> Zayıf
+        assertEquals(SignalBand.WEAK, classifier.classify(-89.0))
     }
 
     @Test
