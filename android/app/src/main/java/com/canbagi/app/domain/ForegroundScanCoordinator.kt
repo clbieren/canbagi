@@ -81,6 +81,14 @@ class KisaIdIntervalTracker(
 }
 
 /**
+ * Faz 13 G2 — SOS aktifken tarama politikası (varsayılan P0 DEĞİŞMEZ).
+ */
+enum class SosActiveScanPolicy(val code: String) {
+    P0_KEEP_LOW_LATENCY("P0"),
+    P1_THROTTLE_AND_STOP_SCREEN_OFF("P1")
+}
+
+/**
  * Faz 11 G1(a)-(f) — Tek sürekli ön plan tarama oturumu + düşük güç arka plan profili koordinatörü.
  * - Sekme değişimi (Hazır / Çevremde / Ara) taramayı DURDURMAZ veya YENİDEN BAŞLATMAZ.
  * - Ara ekranı aynı örnek akışına abone olur.
@@ -114,6 +122,36 @@ class ForegroundScanCoordinator(
     private var guardRejections: Int = 0
     private var bgGraceGeneration: Long = 0L
     private val profileTransitionTimestamps = ArrayDeque<Long>()
+
+    @Volatile
+    private var sosActive: Boolean = false
+
+    @Volatile
+    var sosActiveScanPolicy: SosActiveScanPolicy = SosActiveScanPolicy.P0_KEEP_LOW_LATENCY
+        set(value) {
+            if (field != value) {
+                field = value
+                if (consentAccepted && sosActive) {
+                    applySosPolicyChange()
+                }
+            }
+        }
+
+    fun onSosActiveChanged(active: Boolean) {
+        if (sosActive == active) return
+        sosActive = active
+        if (!consentAccepted) return
+        applySosPolicyChange()
+    }
+
+    private fun applySosPolicyChange() {
+        val policyP1 = sosActive && sosActiveScanPolicy == SosActiveScanPolicy.P1_THROTTLE_AND_STOP_SCREEN_OFF
+        if (policyP1 && !inForeground) {
+            stopScanningWithReason("sos_p1_screen_off")
+        } else {
+            ensureDesiredScanning(forceParamRefresh = true)
+        }
+    }
 
     @Volatile
     private var followTargetKisaIdHex: String? = null
@@ -182,10 +220,10 @@ class ForegroundScanCoordinator(
 
     fun latestRssiSnapshot(): Map<String, Int> = latestRssiMap.toMap()
 
-    fun stopAll() {
+    private fun stopScanningWithReason(reason: String) {
         if (scanner.isScanning() || activeProfile != null) {
             scanner.stopScanning()
-            sessionRecorder?.record(clock.monotonicMs(), SessionEventType.SCAN_STOP, "reason" to "stopAll")
+            sessionRecorder?.record(clock.monotonicMs(), SessionEventType.SCAN_STOP, "reason" to reason)
         }
         desiredProfile = null
         activeProfile = null
@@ -193,13 +231,26 @@ class ForegroundScanCoordinator(
         updateStatus(isScanning = false, profile = null, isRateLimited = false, note = "")
     }
 
-    private fun ensureDesiredScanning(): Boolean {
+    fun stopAll() {
+        stopScanningWithReason("stopAll")
+    }
+
+    private fun ensureDesiredScanning(forceParamRefresh: Boolean = false): Boolean {
         if (!consentAccepted) return false
-        val targetProfile = if (inForeground) ScanProfile.FOREGROUND_REALTIME else ScanProfile.BACKGROUND_LOW_POWER
+        val p1Active = sosActive && sosActiveScanPolicy == SosActiveScanPolicy.P1_THROTTLE_AND_STOP_SCREEN_OFF
+        if (p1Active && !inForeground) {
+            stopScanningWithReason("sos_p1_screen_off")
+            return false
+        }
+        val targetProfile = if (p1Active || !inForeground) {
+            ScanProfile.BACKGROUND_LOW_POWER
+        } else {
+            ScanProfile.FOREGROUND_REALTIME
+        }
         desiredProfile = targetProfile
 
         // Zaten aynı profilde çalışıyorsa veya aynı profil için bekleyen yeniden deneme varsa tekrar başlama
-        if ((scanner.isScanning() && activeProfile == targetProfile) || retryScheduled) {
+        if ((!forceParamRefresh && scanner.isScanning() && activeProfile == targetProfile) || retryScheduled) {
             return scanner.isScanning()
         }
 
@@ -257,6 +308,7 @@ class ForegroundScanCoordinator(
             ScanStartDecision.Allowed -> Unit
         }
 
+        val p1Fg = sosActive && sosActiveScanPolicy == SosActiveScanPolicy.P1_THROTTLE_AND_STOP_SCREEN_OFF && inForeground
         val params = when (profile) {
             ScanProfile.FOREGROUND_REALTIME -> ScanStartParams(
                 profile = ScanProfile.FOREGROUND_REALTIME,
@@ -267,7 +319,7 @@ class ForegroundScanCoordinator(
             ScanProfile.BACKGROUND_LOW_POWER -> ScanStartParams(
                 profile = ScanProfile.BACKGROUND_LOW_POWER,
                 dutyCyclePercent = 20,
-                reportDelayMs = backgroundReportDelayMs.coerceIn(0L, 5_000L),
+                reportDelayMs = if (p1Fg) 0L else backgroundReportDelayMs.coerceIn(0L, 5_000L),
                 filterKind = "COMPANY_ID"
             )
         }

@@ -14,6 +14,9 @@ import android.bluetooth.BluetoothProfile
 import android.bluetooth.le.AdvertiseCallback
 import android.bluetooth.le.AdvertiseData
 import android.bluetooth.le.AdvertiseSettings
+import android.bluetooth.le.AdvertisingSet
+import android.bluetooth.le.AdvertisingSetCallback
+import android.bluetooth.le.AdvertisingSetParameters
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
@@ -23,10 +26,16 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelUuid
+import com.canbagi.app.domain.AdvertiseRequest
+import com.canbagi.app.domain.AdvertiseRuntimeInfo
+import com.canbagi.app.domain.AdvertiserApiStrategy
+import com.canbagi.app.domain.AdvertiserStrategy
+import com.canbagi.app.domain.AdvertisingSetCallbackStateTracker
 import com.canbagi.app.domain.AdvertisingTransportMode
 import com.canbagi.app.domain.BleAdvertiser
 import com.canbagi.app.domain.BleErrorTracker
 import com.canbagi.app.domain.BleScanner
+import com.canbagi.app.domain.DelegatingBleAdvertiser
 import com.canbagi.app.domain.GattAttemptOutcome
 import com.canbagi.app.domain.GattClientTransport
 import com.canbagi.app.domain.GattRetryCoordinator
@@ -34,6 +43,8 @@ import com.canbagi.app.domain.GattServerTransport
 import com.canbagi.app.domain.ScanRestartGuard
 import com.canbagi.app.domain.ScanStartDecision
 import com.canbagi.app.domain.ScannedBleFrame
+import com.canbagi.app.domain.SessionEventType
+import com.canbagi.app.domain.SessionRecorder
 import com.canbagi.app.spike.BlePermissions
 import com.canbagi.app.spike.SpikeConfig
 import com.canbagi.protocol.BlePhyType
@@ -43,66 +54,69 @@ import java.security.MessageDigest
  * Faz 2 B3 — Android yerel BLE taşıyıcı uygulamaları (CİHAZ TESTİ BEKLİYOR).
  * ADR-003 gereği Nordic kütüphanesine geçilmez; arayüzler sayesinde Faz 0 sonrası değiştirilebilir.
  */
-class AndroidBleAdvertiser(private val context: Context) : BleAdvertiser {
+/**
+ * Faz 2 B3 + Faz 13 G3 — M1 (Legacy startAdvertising) stratejisi (CİHAZ TESTİ BEKLİYOR).
+ */
+class AndroidLegacyAdvertiserStrategy(
+    private val context: Context
+) : AdvertiserStrategy {
+    override val strategyKind = AdvertiserApiStrategy.LEGACY_START_ADVERTISING
     private var advCallback: AdvertiseCallback? = null
     private var active = false
+    private var lastReqIntervalMs = 100L
 
     @Volatile
     private var lastSuccessMs: Long? = null
 
-    /** Son onStartFailure kodu (yoksa null). Sorun giderme için; CİHAZ TESTİ BEKLİYOR. */
     @Volatile
-    var lastFailureCode: Int? = null
-        private set
+    private var lastFailureCodeVal: Int? = null
 
     @Volatile
-    private var stoppedByCallback: Boolean = false
+    private var stoppedByCallbackVal: Boolean = false
 
     @SuppressLint("MissingPermission")
-    override fun startAdvertising(
-        miniBeaconBytes: ByteArray,
-        fullPacketBytes: ByteArray?,
-        intervalMs: Long,
-        mode: AdvertisingTransportMode
-    ): Boolean {
+    override fun start(request: AdvertiseRequest): Boolean {
         if (BlePermissions.missingPermissions(context).isNotEmpty()) return false
         val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
         val advertiser = btManager?.adapter?.bluetoothLeAdvertiser ?: return false
-        stopAdvertising()
-        lastFailureCode = null
-        stoppedByCallback = false
+        stop()
+        lastFailureCodeVal = null
+        stoppedByCallbackVal = false
+        lastReqIntervalMs = request.intervalMs
 
         val advMode = when {
-            intervalMs <= 150L -> AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY
-            intervalMs <= 500L -> AdvertiseSettings.ADVERTISE_MODE_BALANCED
+            request.intervalMs <= 150L -> AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY
+            request.intervalMs <= 500L -> AdvertiseSettings.ADVERTISE_MODE_BALANCED
             else -> AdvertiseSettings.ADVERTISE_MODE_LOW_POWER
         }
         val settings = AdvertiseSettings.Builder()
             .setAdvertiseMode(advMode)
             .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH)
-            .setConnectable(true)
+            .setConnectable(request.connectable)
             .setTimeout(0)
             .build()
         val data = AdvertiseData.Builder()
             .setIncludeDeviceName(false)
-            .addManufacturerData(SpikeConfig.TEST_COMPANY_ID, miniBeaconBytes)
+            .addManufacturerData(SpikeConfig.TEST_COMPANY_ID, request.miniBeaconBytes)
             .build()
-        val scanResp = AdvertiseData.Builder()
-            .setIncludeDeviceName(false)
-            .addServiceUuid(ParcelUuid(SpikeConfig.TEST_SERVICE_UUID))
-            .build()
+        val scanResp = if (request.includeScanResponse) {
+            AdvertiseData.Builder()
+                .setIncludeDeviceName(false)
+                .addServiceUuid(ParcelUuid(SpikeConfig.TEST_SERVICE_UUID))
+                .build()
+        } else null
 
         val cb = object : AdvertiseCallback() {
             override fun onStartSuccess(settingsInEffect: AdvertiseSettings?) {
                 active = true
-                lastFailureCode = null
-                stoppedByCallback = false
+                lastFailureCodeVal = null
+                stoppedByCallbackVal = false
                 lastSuccessMs = android.os.SystemClock.elapsedRealtime()
             }
             override fun onStartFailure(errorCode: Int) {
                 active = false
-                lastFailureCode = errorCode
-                stoppedByCallback = true
+                lastFailureCodeVal = errorCode
+                stoppedByCallbackVal = true
                 BleErrorTracker.recordAdvertiseFailure(errorCode)
                 android.util.Log.w(
                     SpikeConfig.LOG_TAG,
@@ -112,7 +126,11 @@ class AndroidBleAdvertiser(private val context: Context) : BleAdvertiser {
         }
         advCallback = cb
         return runCatching {
-            advertiser.startAdvertising(settings, data, scanResp, cb)
+            if (scanResp != null) {
+                advertiser.startAdvertising(settings, data, scanResp, cb)
+            } else {
+                advertiser.startAdvertising(settings, data, cb)
+            }
             active = true
             lastSuccessMs = android.os.SystemClock.elapsedRealtime()
             true
@@ -120,7 +138,7 @@ class AndroidBleAdvertiser(private val context: Context) : BleAdvertiser {
     }
 
     @SuppressLint("MissingPermission")
-    override fun stopAdvertising() {
+    override fun stop() {
         val cb = advCallback ?: return
         advCallback = null
         active = false
@@ -131,8 +149,159 @@ class AndroidBleAdvertiser(private val context: Context) : BleAdvertiser {
 
     override fun isAdvertising(): Boolean = active
     override fun lastSuccessMonotonicMs(): Long? = lastSuccessMs
-    override fun lastFailureCode(): Int? = lastFailureCode
-    override fun isStoppedByCallback(): Boolean = stoppedByCallback
+    override fun lastFailureCode(): Int? = lastFailureCodeVal
+    override fun isStoppedByCallback(): Boolean = stoppedByCallbackVal
+    override fun runtimeInfo(): AdvertiseRuntimeInfo = AdvertiseRuntimeInfo(
+        apiUsed = strategyKind.name,
+        requestedIntervalMs = lastReqIntervalMs,
+        failureCode = lastFailureCodeVal
+    )
+}
+
+/**
+ * Faz 13 G3 — M2/M3/M5 (API 26+ startAdvertisingSet) stratejisi (CİHAZ TESTİ BEKLİYOR).
+ * Tüm 6 AdvertisingSetCallback olayını AdvertisingSetCallbackStateTracker'a bağlar.
+ */
+class AndroidAdvertisingSetStrategy(
+    private val context: Context,
+    private val sessionRecorder: SessionRecorder? = null
+) : AdvertiserStrategy {
+    override val strategyKind = AdvertiserApiStrategy.ADVERTISING_SET_API26
+    private var advSetCallback: AdvertisingSetCallback? = null
+    private var lastReqIntervalMs = 100L
+    private val tracker = AdvertisingSetCallbackStateTracker(
+        monotonicNow = { android.os.SystemClock.elapsedRealtime() },
+        onEventLogged = { evName, details ->
+            android.util.Log.i(SpikeConfig.LOG_TAG, "ADV_SET_CB $evName $details")
+            if (details["status"] != null && details["status"] != "0") {
+                sessionRecorder?.record(
+                    android.os.SystemClock.elapsedRealtime(),
+                    SessionEventType.ADV_FAILURE,
+                    "cb" to evName,
+                    "status" to details["status"]
+                )
+            }
+        }
+    )
+
+    @SuppressLint("MissingPermission")
+    override fun start(request: AdvertiseRequest): Boolean {
+        if (BlePermissions.missingPermissions(context).isNotEmpty()) return false
+        val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+        val advertiser = btManager?.adapter?.bluetoothLeAdvertiser ?: return false
+        stop()
+        lastReqIntervalMs = request.intervalMs
+
+        val intervalUnits = when {
+            request.intervalMs <= 150L -> AdvertisingSetParameters.INTERVAL_LOW
+            request.intervalMs <= 500L -> AdvertisingSetParameters.INTERVAL_MEDIUM
+            else -> AdvertisingSetParameters.INTERVAL_HIGH
+        }
+        tracker.resetBeforeStart(requestedIntervalUnits = intervalUnits)
+
+        val params = AdvertisingSetParameters.Builder()
+            .setLegacyMode(true)
+            .setConnectable(request.connectable)
+            .setScannable(request.scannable)
+            .setInterval(intervalUnits)
+            .setTxPowerLevel(AdvertisingSetParameters.TX_POWER_HIGH)
+            .build()
+        val data = AdvertiseData.Builder()
+            .setIncludeDeviceName(false)
+            .addManufacturerData(SpikeConfig.TEST_COMPANY_ID, request.miniBeaconBytes)
+            .build()
+        val scanResp = if (request.includeScanResponse) {
+            AdvertiseData.Builder()
+                .setIncludeDeviceName(false)
+                .addServiceUuid(ParcelUuid(SpikeConfig.TEST_SERVICE_UUID))
+                .build()
+        } else null
+
+        val cb = object : AdvertisingSetCallback() {
+            override fun onAdvertisingSetStarted(advertisingSet: AdvertisingSet?, txPower: Int, status: Int) {
+                tracker.onAdvertisingSetStarted(status, txPower)
+            }
+            override fun onAdvertisingSetStopped(advertisingSet: AdvertisingSet?) {
+                tracker.onAdvertisingSetStopped()
+            }
+            override fun onAdvertisingDataSet(advertisingSet: AdvertisingSet?, status: Int) {
+                tracker.onAdvertisingDataSet(status)
+            }
+            override fun onScanResponseDataSet(advertisingSet: AdvertisingSet?, status: Int) {
+                tracker.onScanResponseDataSet(status)
+            }
+            override fun onAdvertisingEnabled(advertisingSet: AdvertisingSet?, enabled: Boolean, status: Int) {
+                tracker.onAdvertisingEnabled(enabled, status)
+            }
+            override fun onAdvertisingParametersUpdated(advertisingSet: AdvertisingSet?, txPower: Int, status: Int) {
+                tracker.onAdvertisingParametersUpdated(status, txPower, intervalUnits)
+            }
+        }
+        advSetCallback = cb
+        return runCatching {
+            advertiser.startAdvertisingSet(params, data, scanResp, null, null, cb)
+            true
+        }.getOrDefault(false)
+    }
+
+    @SuppressLint("MissingPermission")
+    override fun stop() {
+        val cb = advSetCallback ?: return
+        advSetCallback = null
+        tracker.markStoppedLocally()
+        val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+        runCatching { btManager?.adapter?.bluetoothLeAdvertiser?.stopAdvertisingSet(cb) }
+    }
+
+    override fun isAdvertising(): Boolean = tracker.isActive
+    override fun lastSuccessMonotonicMs(): Long? = tracker.lastSuccessMs
+    override fun lastFailureCode(): Int? = tracker.lastFailureCode
+    override fun isStoppedByCallback(): Boolean = tracker.isStoppedByCallback
+    override fun runtimeInfo(): AdvertiseRuntimeInfo = AdvertiseRuntimeInfo(
+        apiUsed = strategyKind.name,
+        requestedIntervalMs = lastReqIntervalMs,
+        grantedTxPowerDbm = tracker.grantedTxPowerDbm,
+        grantedIntervalUnits = tracker.grantedIntervalUnits,
+        callbackEvents = tracker.callbackEvents,
+        failureCode = tracker.lastFailureCode
+    )
+}
+
+/**
+ * Faz 2 B3 + Faz 13 G3 — Tek aktif set garantili Android BLE yayıncısı (CİHAZ TESTİ BEKLİYOR).
+ */
+class AndroidBleAdvertiser(
+    context: Context,
+    sessionRecorder: SessionRecorder? = null,
+    defaultStrategy: AdvertiserApiStrategy = AdvertiserApiStrategy.LEGACY_START_ADVERTISING
+) : BleAdvertiser {
+    private val delegate = DelegatingBleAdvertiser(
+        configuredStrategy = defaultStrategy,
+        legacyStrategy = AndroidLegacyAdvertiserStrategy(context),
+        advSetStrategy = AndroidAdvertisingSetStrategy(context, sessionRecorder)
+    )
+
+    var configuredStrategy: AdvertiserApiStrategy
+        get() = delegate.configuredStrategy
+        set(value) { delegate.configuredStrategy = value }
+
+    val delegatingAdvertiser: DelegatingBleAdvertiser get() = delegate
+
+    val lastFailureCode: Int? get() = delegate.lastFailureCode()
+
+    override fun startAdvertising(
+        miniBeaconBytes: ByteArray,
+        fullPacketBytes: ByteArray?,
+        intervalMs: Long,
+        mode: AdvertisingTransportMode
+    ): Boolean = delegate.startAdvertising(miniBeaconBytes, fullPacketBytes, intervalMs, mode)
+
+    override fun stopAdvertising() = delegate.stopAdvertising()
+    override fun isAdvertising(): Boolean = delegate.isAdvertising()
+    override fun lastSuccessMonotonicMs(): Long? = delegate.lastSuccessMonotonicMs()
+    override fun lastFailureCode(): Int? = delegate.lastFailureCode()
+    override fun isStoppedByCallback(): Boolean = delegate.isStoppedByCallback()
+    fun runtimeInfo(): AdvertiseRuntimeInfo? = delegate.runtimeInfo()
 }
 
 class AndroidBleScanner(

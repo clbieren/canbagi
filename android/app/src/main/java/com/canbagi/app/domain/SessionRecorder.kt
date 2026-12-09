@@ -9,6 +9,7 @@ enum class SessionEventType {
     ADV_STOP,
     ADV_FAILURE,
     ADV_MODE_CHANGE,
+    ADV_EXPERIMENT,
     SCAN_START,
     SCAN_STOP,
     SCAN_START_BLOCKED,
@@ -88,7 +89,8 @@ data class SessionSummary(
     val sosRestartCount: Int = 0,
     val batteryOptIntentStatus: String = "basilmadi",
     val processBlocks: List<String> = emptyList(),
-    val userNote: String = ""
+    val userNote: String = "",
+    val sosScanPolicyCode: String = "P0"
 ) {
     fun formatText(): String {
         val tiers = when {
@@ -141,6 +143,7 @@ data class SessionSummary(
             appendLine("Surec baslatma: $processRestartCount")
             appendLine("Pil ayari intent: $batteryOptIntentStatus")
             appendLine("Yayin yeniden baslatma (ayni cagri): $sosRestartCount")
+            appendLine("Sos aktif tarama politikasi: $sosScanPolicyCode")
             appendLine("Guc kademesi dagilimi: $tiers")
             if (onboardingSteps.isNotEmpty()) {
                 appendLine("Ilk acilis akisi: ${onboardingSteps.joinToString(" -> ")}")
@@ -217,7 +220,8 @@ class SessionRecorder(
         externalIntervalStats: List<KisaIdIntervalStats> = emptyList(),
         externalTierDurationsMs: Map<com.canbagi.core.PowerTier, Long> = emptyMap(),
         serverConfigured: Boolean = true,
-        userNote: String = ""
+        userNote: String = "",
+        sosScanPolicyCode: String = "P0"
     ): SessionSummary {
         val lines = readRawLines()
         var advStartMs: Long? = null
@@ -437,7 +441,8 @@ class SessionRecorder(
             sosRestartCount = sosRestartCount,
             batteryOptIntentStatus = batteryOptStatus,
             processBlocks = if (restarts >= 2) processBlocks else emptyList(),
-            userNote = userNote
+            userNote = userNote,
+            sosScanPolicyCode = sosScanPolicyCode
         )
     }
 
