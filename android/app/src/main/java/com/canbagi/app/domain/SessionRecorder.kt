@@ -96,7 +96,13 @@ data class SessionSummary(
     val sessionRangeMeters: String = "",
     val isNeverForLocationVariant: Boolean = false,
     val scanStartedWithoutLocationPerm: Boolean = false,
-    val previousProcessHintLine: String = ""
+    val previousProcessHintLine: String = "",
+    // Faz 13 G6 yükleme öz-teşhis metrikleri
+    val outboxPendingCount: Int = 0,
+    val outboxOldestAgeSec: Long? = null,
+    val lastReconnectUploadDelayMs: Long? = null,
+    val reconnectDelayExceededReason: String? = null,
+    val uploadFailureReasonCounts: Map<String, Int> = emptyMap()
 ) {
     fun formatText(): String {
         val tiers = when {
@@ -152,8 +158,19 @@ data class SessionSummary(
                 "Yukleme: basarili=$uploadSuccessCount, hatali=$uploadFailureCount"
             }
             appendLine(uploadLine)
+            appendLine("Outbox durumu: bekleyen=$outboxPendingCount, en_eski_yas_sn=${outboxOldestAgeSec ?: "NA"}")
+            if (lastReconnectUploadDelayMs != null) {
+                val slowSuffix = if (!reconnectDelayExceededReason.isNullOrBlank()) " (neden=$reconnectDelayExceededReason)" else ""
+                appendLine("Ag donusu yukleme gecikmesi (ms): $lastReconnectUploadDelayMs$slowSuffix")
+            }
+            if (uploadFailureReasonCounts.isNotEmpty()) {
+                appendLine("Yukleme hata nedenleri: ${uploadFailureReasonCounts.entries.joinToString(", ") { "${it.key}=${it.value}" }}")
+            }
             appendLine("Surec baslatma: $processRestartCount")
             appendLine("Pil ayari intent: $batteryOptIntentStatus")
+            if (batteryOptIntentStatus != "acildi") {
+                appendLine("Pil muafiyeti uyarisi: Pil ayari acilmadi; pil muafiyetli uzun seans icin gecersiz uyarisi")
+            }
             appendLine("Yayin yeniden baslatma (ayni cagri): $sosRestartCount")
             appendLine("Sos aktif tarama politikasi: $sosScanPolicyCode")
             val variantLine = if (isNeverForLocationVariant) {
@@ -247,7 +264,9 @@ class SessionRecorder(
         sessionRangeMeters: String = "",
         isNeverForLocationVariant: Boolean = false,
         scanStartedWithoutLocationPerm: Boolean = false,
-        previousProcessHintLine: String = ""
+        previousProcessHintLine: String = "",
+        outboxPendingCount: Int = 0,
+        outboxOldestAgeSec: Long? = null
     ): SessionSummary {
         val lines = readRawLines()
         var advStartMs: Long? = null
@@ -287,6 +306,9 @@ class SessionRecorder(
         var curBlockCaptures = 0
         var curBlockAdvMs = 0L
         var curBlockAdvStart: Long? = null
+        val uploadFailureReasons = LinkedHashMap<String, Int>()
+        var lastReconnectDelayMs: Long? = null
+        var lastSlowReason: String? = null
 
         fun closeCurrentBlockIfAny() {
             if (restarts > 0 || curBlockEvents > 0) {
@@ -371,8 +393,24 @@ class SessionRecorder(
                         gattFailureReasons[reason] = (gattFailureReasons[reason] ?: 0) + 1
                     }
                 }
+                SessionEventType.UPLOAD_ATTEMPT.name -> {
+                    extractStringField(line, "reconnect_delay_ms")?.toLongOrNull()?.let { d ->
+                        lastReconnectDelayMs = d
+                    }
+                    extractStringField(line, "slow_reason")?.takeIf { it.isNotBlank() }?.let { r ->
+                        lastSlowReason = r
+                    }
+                }
                 SessionEventType.UPLOAD_RESULT.name -> {
-                    if (extractStringField(line, "ok") == "true") uploadOk++ else uploadFail++
+                    if (extractStringField(line, "ok") == "true") {
+                        uploadOk++
+                    } else {
+                        uploadFail++
+                        val code = extractStringField(line, "reason_code")
+                            ?: extractStringField(line, "reason")
+                            ?: "OTHER"
+                        uploadFailureReasons[code] = (uploadFailureReasons[code] ?: 0) + 1
+                    }
                 }
                 SessionEventType.POWER_TIER.name -> {
                     val tier = extractStringField(line, "tier") ?: "UNKNOWN"
@@ -473,7 +511,12 @@ class SessionRecorder(
             sessionRangeMeters = sessionRangeMeters,
             isNeverForLocationVariant = isNeverForLocationVariant,
             scanStartedWithoutLocationPerm = scanStartedWithoutLocationPerm,
-            previousProcessHintLine = previousProcessHintLine
+            previousProcessHintLine = previousProcessHintLine,
+            outboxPendingCount = outboxPendingCount,
+            outboxOldestAgeSec = outboxOldestAgeSec,
+            lastReconnectUploadDelayMs = lastReconnectDelayMs,
+            reconnectDelayExceededReason = lastSlowReason,
+            uploadFailureReasonCounts = uploadFailureReasons
         )
     }
 
@@ -495,7 +538,10 @@ class SessionRecorder(
         sessionRangeMeters: String = "",
         isNeverForLocationVariant: Boolean = false,
         scanStartedWithoutLocationPerm: Boolean = false,
-        previousProcessHintLine: String = ""
+        previousProcessHintLine: String = "",
+        outboxPendingCount: Int = 0,
+        outboxOldestAgeSec: Long? = null,
+        advExperimentTableText: String = ""
     ): File {
         val summary = computeSummary(
             externalIntervalStats = externalIntervalStats,
@@ -507,7 +553,9 @@ class SessionRecorder(
             sessionRangeMeters = sessionRangeMeters,
             isNeverForLocationVariant = isNeverForLocationVariant,
             scanStartedWithoutLocationPerm = scanStartedWithoutLocationPerm,
-            previousProcessHintLine = previousProcessHintLine
+            previousProcessHintLine = previousProcessHintLine,
+            outboxPendingCount = outboxPendingCount,
+            outboxOldestAgeSec = outboxOldestAgeSec
         )
         val lines = readRawLines()
         targetFile.parentFile?.mkdirs()
@@ -520,6 +568,10 @@ class SessionRecorder(
             }
             if (experimentTableText.isNotBlank()) {
                 appendLine(experimentTableText.trim())
+                appendLine()
+            }
+            if (advExperimentTableText.isNotBlank()) {
+                appendLine(advExperimentTableText.trim())
                 appendLine()
             }
             if (diagnosticsBlock.isNotBlank()) {

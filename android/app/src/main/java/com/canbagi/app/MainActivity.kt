@@ -57,6 +57,10 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.canbagi.app.domain.AdvExperimentMode
+import com.canbagi.app.domain.AdvExperimentState
+import com.canbagi.app.domain.AdvertiseExperimentRunner
+import com.canbagi.app.domain.AdvertiserApiStrategy
 import com.canbagi.app.domain.BatteryLogThrottle
 import com.canbagi.app.domain.BleErrorTracker
 import com.canbagi.app.domain.BleHardwareProfile
@@ -76,7 +80,9 @@ import com.canbagi.app.domain.OutboxSyncSummary
 import com.canbagi.app.domain.PermissionSnapshotBuilder
 import com.canbagi.app.domain.PowerRuntimeController
 import com.canbagi.app.domain.PriorityBannerKind
+import com.canbagi.app.domain.ProcessDeathHintStore
 import com.canbagi.app.domain.RawRadioMetricsTracker
+import com.canbagi.app.domain.ReconnectUploadLatencyTracker
 import com.canbagi.app.domain.ScanBlockReason
 import com.canbagi.app.domain.ScanExperimentRunner
 import com.canbagi.app.domain.ScanOrchestrator
@@ -90,8 +96,12 @@ import com.canbagi.app.domain.SessionEventType
 import com.canbagi.app.domain.SessionRecorder
 import com.canbagi.app.domain.SharedPrefsConsentStore
 import com.canbagi.app.domain.SharedPrefsSosUiStateStore
+import com.canbagi.app.domain.SosActiveScanPolicy
 import com.canbagi.app.domain.SystemChangeDetector
 import com.canbagi.app.domain.ThrottledBeaconSummaryLogger
+import com.canbagi.app.domain.UploadDiagnosticsCoordinator
+import com.canbagi.app.domain.UploadErrorClassifier
+import com.canbagi.app.domain.UploadFailureReason
 import com.canbagi.app.domain.UploadTrigger
 import com.canbagi.app.domain.VerifiedOutboxSyncer
 import com.canbagi.app.domain.VictimSosController
@@ -180,23 +190,46 @@ private fun CanBagiAppRoot() {
 
     val batterySource = remember { AndroidBatterySource(appCtx) }
     val batteryLogThrottle = remember { BatteryLogThrottle(minIntervalMs = 30_000L) }
+    val processDeathHintStore = remember {
+        ProcessDeathHintStore(File(appCtx.cacheDir, "session_reports/process_state.properties"))
+    }
+    val previousProcessHint = remember {
+        processDeathHintStore.readPreviousHintAndMarkStarting(
+            screenOn = true,
+            inForeground = true,
+            fgsActive = ProtectionModeService.state.value.isActive
+        )
+    }
     val sessionRecorder = remember {
         SessionRecorder(
             logFile = File(appCtx.cacheDir, "session_reports/session_events.jsonl"),
             enabled = BuildConfig.DEBUG
         ).also {
             val nowMs = SystemClock.elapsedRealtime()
-            it.record(nowMs, SessionEventType.APP_PROCESS_START)
+            it.record(
+                nowMs,
+                SessionEventType.APP_PROCESS_START,
+                "death_hint" to previousProcessHint.hintCode.name,
+                "prev_screen" to (previousProcessHint.prevScreenOn?.toString() ?: "NA"),
+                "prev_fg" to (previousProcessHint.prevInForeground?.toString() ?: "NA"),
+                "prev_fgs" to (previousProcessHint.prevFgsActive?.toString() ?: "NA")
+            )
             val snap = batterySource.current()
             if (batteryLogThrottle.shouldLog(snap.percent, snap.isCharging, nowMs)) {
                 it.record(nowMs, SessionEventType.BATTERY_PCT, "pct" to snap.percent, "charging" to snap.isCharging)
             }
         }
     }
+    val uploadDiagnostics = remember { UploadDiagnosticsCoordinator(SystemClockImpl(), sessionRecorder) }
+    val reconnectLatencyTracker = remember { ReconnectUploadLatencyTracker(SystemClockImpl(), targetMaxDelayMs = 15_000L) }
     val powerRuntimeController = remember { PowerRuntimeController(SystemClockImpl(), sessionRecorder) }
     val followEstimatorRepo = remember { FollowEstimatorRepository(SystemClockImpl(), ttlMs = 60_000L) }
     val onboardingFlowTracker = remember {
-        OnboardingFlowTracker(SystemClockImpl(), sessionRecorder).also { tracker ->
+        OnboardingFlowTracker(
+            SystemClockImpl(),
+            sessionRecorder,
+            persistenceFile = File(appCtx.cacheDir, "session_reports/onboarding_steps.txt")
+        ).also { tracker ->
             if (consentStore.load().accepted) tracker.markConsentAccepted()
             if (missingPermissions.isEmpty()) tracker.markPermissionsGranted()
             if (liveBluetoothEnabled) tracker.markBluetoothEnabled()
@@ -204,12 +237,13 @@ private fun CanBagiAppRoot() {
     }
     val sosUiStateStore = remember { SharedPrefsSosUiStateStore(appCtx) }
     val sharedSignerProvider = remember { AppCryptoProvider.createSignerProvider(appCtx) }
+    val bleAdvertiser = remember { AndroidBleAdvertiser(appCtx, sessionRecorder = sessionRecorder) }
     lateinit var onOwnFullPacketEmittedRef: (String, Int, String, Int, Int?, Boolean, ByteArray) -> Unit
     val victimController = remember {
         VictimSosController(
             deviceKey = AppCryptoProvider.loadDeviceKey(appCtx),
             signerProvider = sharedSignerProvider,
-            advertiser = AndroidBleAdvertiser(appCtx),
+            advertiser = bleAdvertiser,
             gattServer = AndroidGattServerTransport(appCtx),
             locationSource = AndroidLocationSource(AndroidLocationManagerGateway(appCtx)),
             clock = SystemClockImpl(),
@@ -321,6 +355,12 @@ private fun CanBagiAppRoot() {
         )
     }
     var sessionUserNote by remember { mutableStateOf("") }
+    var sessionRole by remember { mutableStateOf("") }
+    var sessionRangeMeters by remember { mutableStateOf("") }
+    var lastUploadDiagLine by remember { mutableStateOf("Son yükleme: henüz yapılmadı") }
+    var advExperimentState by remember { mutableStateOf(AdvExperimentState()) }
+    var configuredAdvStrategy by remember { mutableStateOf(bleAdvertiser.configuredStrategy) }
+    var configuredSosScanPolicy by remember { mutableStateOf(SosActiveScanPolicy.P0_KEEP_LOW_LATENCY) }
     val captureExecutor = remember { java.util.concurrent.Executors.newSingleThreadExecutor() }
     val throttledBeaconLogger = remember {
         ThrottledBeaconSummaryLogger(summaryIntervalMs = 1_000L) { tMs, kisaShort, avgRssi, rawCount ->
@@ -607,6 +647,27 @@ private fun CanBagiAppRoot() {
             sessionRecorder = sessionRecorder
         ).also { scanOrchestratorRef = it }
     }
+    val advExperimentRunner = remember {
+        AdvertiseExperimentRunner(
+            advertiser = bleAdvertiser.delegatingAdvertiser,
+            clock = SystemClockImpl(),
+            scheduleDelayed = { delayMs, action -> mainHandler.postDelayed(action, delayMs) },
+            consentProvider = { consentStore.load().accepted },
+            isRealSosActive = {
+                victimUiState.sosState == SosState.ACTIVE || victimUiState.sosState == SosState.PENDING_SEND
+            },
+            pauseOwnScan = {
+                scanOrchestrator.isExperimentRunning = true
+                scanCoordinator.stopAll()
+            },
+            resumeOwnScan = {
+                scanOrchestrator.isExperimentRunning = false
+                scanOrchestrator.evaluateAndEnsureScanning(ScanTrigger.ON_RESUME, currentScanPrereqsRef())
+            },
+            sessionRecorder = sessionRecorder,
+            onStateUpdated = { st -> advExperimentState = st }
+        )
+    }
     val scanUiStatus by scanCoordinator.uiStatus.collectAsState()
     val scanListeningUi by scanOrchestrator.listeningUi.collectAsState()
 
@@ -683,11 +744,13 @@ private fun CanBagiAppRoot() {
             when (event) {
                 Lifecycle.Event.ON_START -> {
                     isAppInForeground = true
+                    processDeathHintStore.updateState(true, true, ProtectionModeService.state.value.isActive)
                     scanOrchestrator.evaluateAndEnsureScanning(ScanTrigger.APP_LAUNCH, currentScanPrereqs())
                 }
                 Lifecycle.Event.ON_STOP -> {
                     isAppInForeground = false
-                    if (!experimentState.isRunning) {
+                    processDeathHintStore.updateState(false, false, ProtectionModeService.state.value.isActive)
+                    if (!experimentState.isRunning && !advExperimentState.isRunning) {
                         scanCoordinator.onAppForegroundChanged(false)
                     }
                 }
@@ -727,17 +790,23 @@ private fun CanBagiAppRoot() {
             )
             return
         }
-        sessionRecorder.record(
-            SystemClock.elapsedRealtime(),
-            SessionEventType.UPLOAD_ATTEMPT,
-            "reason" to "manual",
-            "pending" to outboxPendingCount,
-            "result" to "STARTED"
+        val api = HttpUploadApi(baseUrl = url, allowInsecureHttpForTest = BuildConfig.DEBUG)
+        val outboxBefore = uploadDiagnostics.snapshotOutbox(localStore)
+        val latency = reconnectLatencyTracker.onUploadStarted()
+        uploadDiagnostics.recordUploadAttempt(
+            trigger = "manual",
+            pendingCount = outboxBefore.pendingCount,
+            reconnectDelayMs = latency?.delayMs,
+            exceeded15s = latency?.exceededTarget == true,
+            slowReason = latency?.slowReason
         )
         scope.launch {
             serverReachability = ServerReachability.UPLOADING
             var lastErr: String? = null
             var regRes: RegistrationResult? = null
+            var lastHttpCode: Int? = null
+            var lastDurMs = 0L
+            var failReason = UploadFailureReason.NONE
             val effConn = effectiveConnectivityMonitor(url, confirmedReachable = (serverReachability == ServerReachability.REACHABLE))
             val summary = withContext(Dispatchers.IO) {
                 OfflineReconnectSyncCoordinator.executeReconnectSync(
@@ -752,10 +821,12 @@ private fun CanBagiAppRoot() {
                         r is RegistrationResult.Registered
                     },
                     syncOutbox = {
-                        val api = HttpUploadApi(baseUrl = url, allowInsecureHttpForTest = BuildConfig.DEBUG)
                         val syncer = VerifiedOutboxSyncer(localStore, api, effConn, SystemClockImpl())
                         val res = syncer.syncOnce()
                         lastErr = syncer.lastErrorNote
+                        lastHttpCode = api.lastHttpCode
+                        lastDurMs = api.lastDurationMs
+                        failReason = if (api.lastFailureReason != UploadFailureReason.NONE) api.lastFailureReason else UploadErrorClassifier.fromSyncErrorNote(lastErr)
                         res
                     }
                 )
@@ -764,14 +835,17 @@ private fun CanBagiAppRoot() {
             nearbyRepo.onStoreChanged()
             if ((summary?.uploadedCount ?: 0) > 0) {
                 serverReachability = ServerReachability.REACHABLE
-                sessionRecorder.record(SystemClock.elapsedRealtime(), SessionEventType.UPLOAD_RESULT, "ok" to true)
+                uploadDiagnostics.recordUploadResult(true, lastHttpCode, lastDurMs, UploadFailureReason.NONE, summary?.uploadedCount ?: 0, "Tamam")
+                lastUploadDiagLine = "Son yükleme: Başarılı (${summary?.uploadedCount ?: 0} kayıt, HTTP ${lastHttpCode ?: 200}, ${lastDurMs} ms)"
                 demoErrorNote = null
             } else if (lastErr != null) {
                 serverReachability = ServerReachability.UNREACHABLE
-                sessionRecorder.record(SystemClock.elapsedRealtime(), SessionEventType.UPLOAD_RESULT, "ok" to false, "reason" to lastErr)
+                uploadDiagnostics.recordUploadResult(false, lastHttpCode, lastDurMs, failReason, 0, lastErr)
+                lastUploadDiagLine = "Son yükleme hatası: ${failReason.shortTr} (HTTP ${lastHttpCode ?: "-"}, ${lastDurMs} ms)"
                 demoErrorNote = lastErr
             } else {
                 serverReachability = if (effConn.isInternetAvailable()) ServerReachability.REACHABLE else ServerReachability.UNREACHABLE
+                lastUploadDiagLine = "Son yükleme: bekleyen kayıt yok (${lastDurMs} ms)"
             }
         }
     }
@@ -806,6 +880,19 @@ private fun CanBagiAppRoot() {
             try {
                 var regRes: RegistrationResult? = null
                 var lastErr: String? = null
+                val api = HttpUploadApi(baseUrl = url, allowInsecureHttpForTest = BuildConfig.DEBUG)
+                val outboxBefore = uploadDiagnostics.snapshotOutbox(localStore)
+                val lat = reconnectLatencyTracker.onUploadStarted()
+                uploadDiagnostics.recordUploadAttempt(
+                    trigger = "reconnect",
+                    pendingCount = outboxBefore.pendingCount,
+                    reconnectDelayMs = lat?.delayMs,
+                    exceeded15s = lat?.exceededTarget == true,
+                    slowReason = lat?.slowReason
+                )
+                var lastHttpCode: Int? = null
+                var lastDurMs = 0L
+                var failReason = UploadFailureReason.NONE
                 val summary = withContext(Dispatchers.IO) {
                     OfflineReconnectSyncCoordinator.executeReconnectSync(
                         consentAccepted = true,
@@ -819,10 +906,12 @@ private fun CanBagiAppRoot() {
                             r is RegistrationResult.Registered
                         },
                         syncOutbox = {
-                            val api = HttpUploadApi(baseUrl = url, allowInsecureHttpForTest = BuildConfig.DEBUG)
                             val syncer = VerifiedOutboxSyncer(localStore, api, effConn, SystemClockImpl())
                             val s = syncer.syncOnce()
                             lastErr = syncer.lastErrorNote
+                            lastHttpCode = api.lastHttpCode
+                            lastDurMs = api.lastDurationMs
+                            failReason = if (api.lastFailureReason != UploadFailureReason.NONE) api.lastFailureReason else UploadErrorClassifier.fromSyncErrorNote(lastErr)
                             s
                         }
                     )
@@ -831,10 +920,13 @@ private fun CanBagiAppRoot() {
                 nearbyRepo.onStoreChanged()
                 if ((summary?.uploadedCount ?: 0) > 0) {
                     serverReachability = ServerReachability.REACHABLE
-                    sessionRecorder.record(SystemClock.elapsedRealtime(), SessionEventType.UPLOAD_RESULT, "ok" to true)
+                    uploadDiagnostics.recordUploadResult(true, lastHttpCode, lastDurMs, UploadFailureReason.NONE, summary?.uploadedCount ?: 0, "Tamam")
+                    lastUploadDiagLine = "Son yükleme: Başarılı (${summary?.uploadedCount ?: 0} kayıt, HTTP ${lastHttpCode ?: 200}, ${lastDurMs} ms)"
                     demoErrorNote = null
                 } else if (lastErr != null) {
                     serverReachability = ServerReachability.UNREACHABLE
+                    uploadDiagnostics.recordUploadResult(false, lastHttpCode, lastDurMs, failReason, 0, lastErr)
+                    lastUploadDiagLine = "Son yükleme hatası: ${failReason.shortTr} (HTTP ${lastHttpCode ?: "-"}, ${lastDurMs} ms)"
                     demoErrorNote = lastErr
                 }
             } finally {
@@ -876,12 +968,13 @@ private fun CanBagiAppRoot() {
             }
             serverReachability = if (res.ok) ServerReachability.REACHABLE else ServerReachability.UNREACHABLE
             healthCheckNote = res.message
-            sessionRecorder.record(
-                SystemClock.elapsedRealtime(),
-                SessionEventType.SERVER_HEALTH_CHECK,
-                "url_set" to true,
-                "reachable" to res.ok,
-                "reason" to res.message.take(60)
+            uploadDiagnostics.recordHealthCheck(
+                urlSet = true,
+                ok = res.ok,
+                httpCode = res.httpCode,
+                durationMs = res.durationMs,
+                reason = res.reason,
+                detail = res.message
             )
             if (res.ok) runAutoReconnectSync(confirmedReachable = true)
         }
@@ -893,6 +986,11 @@ private fun CanBagiAppRoot() {
     }
 
     LaunchedEffect(isInternetAvailable, serverUrl) {
+        if (isInternetAvailable) {
+            reconnectLatencyTracker.onNetworkBecameOnline(outboxPendingCount)
+        } else {
+            reconnectLatencyTracker.clear()
+        }
         if (isInternetAvailable && serverUrl.isNotBlank() && consentRecord.accepted) {
             runAutoReconnectSync()
         }
@@ -917,10 +1015,16 @@ private fun CanBagiAppRoot() {
     DisposableEffect(Unit) {
         val unobserve = connectivityMonitor.observeConnectivity { online ->
             if (online) {
+                reconnectLatencyTracker.onNetworkBecameOnline(outboxPendingCount)
                 mainHandler.post { runAutoReconnectSync() }
             }
         }
         onDispose {
+            processDeathHintStore.markCleanStop(
+                screenOn = false,
+                inForeground = false,
+                fgsActive = ProtectionModeService.state.value.isActive
+            )
             rawMetricsTracker.saveToPersistence()
             throttledBeaconLogger.flush()
             unobserve()
@@ -1217,6 +1321,83 @@ private fun CanBagiAppRoot() {
                                 shape = CanBagiTokens.Shapes.button,
                                 modifier = Modifier.fillMaxWidth().heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
                             ) { Text("Pil Ayarını Aç", style = CanBagiTokens.Type.secondaryBold) }
+
+                            // Faz 13 G6(a): Sunucu Testi öz-teşhis özeti
+                            val outboxDiag = uploadDiagnostics.snapshotOutbox(localStore)
+                            Text(
+                                "Sunucu Testi · Durum: ${healthCheckNote ?: "denenmedi"}\n" +
+                                    "Kayıt: $deviceRegLabel\n" +
+                                    "Outbox: ${outboxDiag.pendingCount} bekleyen (en eski: ${outboxDiag.oldestPendingAgeSec ?: "-"} sn)\n" +
+                                    lastUploadDiagLine,
+                                style = CanBagiTokens.Type.secondary,
+                                color = colors.textPrimary
+                            )
+
+                            // Faz 13 G2 + G3: Yapılandırılabilir SOS Tarama Politikası ve Yayın API Stratejisi
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.itemGap)) {
+                                OutlinedButton(
+                                    onClick = {
+                                        val next = if (configuredSosScanPolicy == SosActiveScanPolicy.P0_KEEP_LOW_LATENCY) {
+                                            SosActiveScanPolicy.P1_THROTTLE_AND_STOP_SCREEN_OFF
+                                        } else {
+                                            SosActiveScanPolicy.P0_KEEP_LOW_LATENCY
+                                        }
+                                        configuredSosScanPolicy = next
+                                        scanCoordinator.sosActiveScanPolicy = next
+                                    },
+                                    shape = CanBagiTokens.Shapes.button,
+                                    modifier = Modifier.weight(1f).heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
+                                ) { Text("SOS Tarama: ${configuredSosScanPolicy.code}", style = CanBagiTokens.Type.secondaryBold) }
+                                OutlinedButton(
+                                    onClick = {
+                                        val next = if (configuredAdvStrategy == AdvertiserApiStrategy.LEGACY_START_ADVERTISING) {
+                                            AdvertiserApiStrategy.ADVERTISING_SET_API26
+                                        } else {
+                                            AdvertiserApiStrategy.LEGACY_START_ADVERTISING
+                                        }
+                                        configuredAdvStrategy = next
+                                        bleAdvertiser.configuredStrategy = next
+                                    },
+                                    shape = CanBagiTokens.Shapes.button,
+                                    modifier = Modifier.weight(1f).heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
+                                ) {
+                                    val lbl = if (configuredAdvStrategy == AdvertiserApiStrategy.LEGACY_START_ADVERTISING) "M1 Legacy" else "M2 AdvSet"
+                                    Text("Yayın API: $lbl", style = CanBagiTokens.Type.secondaryBold)
+                                }
+                            }
+
+                            // Faz 13 G1: Yayın Deneyi M1..M5 (sıralı veya tekil)
+                            OutlinedButton(
+                                onClick = {
+                                    if (advExperimentState.isRunning) advExperimentRunner.cancelExperiment()
+                                    else advExperimentRunner.startSequentialAll()
+                                },
+                                shape = CanBagiTokens.Shapes.button,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
+                            ) {
+                                Text(
+                                    if (advExperimentState.isRunning) {
+                                        "Yayın Deneyini Durdur (${advExperimentState.activeMode?.code ?: ""})"
+                                    } else {
+                                        "Yayın Deneyi Başlat (M1..M5 5×60 sn)"
+                                    },
+                                    style = CanBagiTokens.Type.secondaryBold
+                                )
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap)) {
+                                for (m in AdvExperimentMode.entries) {
+                                    OutlinedButton(
+                                        onClick = { advExperimentRunner.startSingleMode(m) },
+                                        enabled = !advExperimentState.isRunning,
+                                        shape = CanBagiTokens.Shapes.button,
+                                        modifier = Modifier.weight(1f).heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
+                                    ) { Text(m.code, style = CanBagiTokens.Type.secondaryBold) }
+                                }
+                            }
+                            advExperimentState.errorNote?.let { Text(it, style = CanBagiTokens.Type.secondaryBold, color = colors.error) }
+                            if (advExperimentState.tableText.isNotBlank()) {
+                                Text(advExperimentState.tableText, style = CanBagiTokens.Type.secondary, color = colors.textPrimary)
+                            }
                             OutlinedButton(
                                 onClick = {
                                     if (experimentState.isRunning) {
@@ -1247,30 +1428,55 @@ private fun CanBagiAppRoot() {
                                 modifier = Modifier.fillMaxWidth().heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
                             ) { Text("Kurulum Sihirbazını Aç", style = CanBagiTokens.Type.secondaryBold) }
 
+                            val outboxForSummary = uploadDiagnostics.snapshotOutbox(localStore)
                             SessionReportSection(
                                 deviceSummaryLine = "${capabilities.manufacturer} ${capabilities.model} (API ${capabilities.apiLevel})",
                                 sessionSummary = sessionSummary,
                                 userNote = sessionUserNote,
                                 onUserNoteChanged = { sessionUserNote = it },
+                                sessionRole = sessionRole,
+                                onSessionRoleChanged = { sessionRole = it },
+                                sessionRangeMeters = sessionRangeMeters,
+                                onSessionRangeMetersChanged = { sessionRangeMeters = it },
                                 onResetSession = {
                                     sessionRecorder.clear()
                                     rawMetricsTracker.resetSession()
+                                    onboardingFlowTracker.reset()
                                     sessionUserNote = ""
+                                    sessionRole = ""
+                                    sessionRangeMeters = ""
                                     val nowMs = SystemClock.elapsedRealtime()
                                     sessionRecorder.record(nowMs, SessionEventType.APP_PROCESS_START)
                                     sessionSummary = sessionRecorder.computeSummary(
                                         externalIntervalStats = scanCoordinator.intervalTracker.allStats(),
                                         externalTierDurationsMs = powerRuntimeController.tierDurationsMs(),
                                         serverConfigured = serverUrl.isNotBlank(),
-                                        userNote = sessionUserNote
+                                        userNote = sessionUserNote,
+                                        sosScanPolicyCode = configuredSosScanPolicy.code,
+                                        sessionRole = sessionRole,
+                                        sessionRangeMeters = sessionRangeMeters,
+                                        isNeverForLocationVariant = SpikeConfig.IS_NEVER_FOR_LOCATION_VARIANT,
+                                        scanStartedWithoutLocationPerm = SpikeConfig.IS_NEVER_FOR_LOCATION_VARIANT && scanUiStatus.isScanning,
+                                        previousProcessHintLine = previousProcessHint.formatLine(),
+                                        outboxPendingCount = outboxForSummary.pendingCount,
+                                        outboxOldestAgeSec = outboxForSummary.oldestPendingAgeSec
                                     )
                                 },
                                 onRefreshSummary = {
+                                    val ob = uploadDiagnostics.snapshotOutbox(localStore)
                                     sessionSummary = sessionRecorder.computeSummary(
                                         externalIntervalStats = scanCoordinator.intervalTracker.allStats(),
                                         externalTierDurationsMs = powerRuntimeController.tierDurationsMs(),
                                         serverConfigured = serverUrl.isNotBlank(),
-                                        userNote = sessionUserNote
+                                        userNote = sessionUserNote,
+                                        sosScanPolicyCode = configuredSosScanPolicy.code,
+                                        sessionRole = sessionRole,
+                                        sessionRangeMeters = sessionRangeMeters,
+                                        isNeverForLocationVariant = SpikeConfig.IS_NEVER_FOR_LOCATION_VARIANT,
+                                        scanStartedWithoutLocationPerm = SpikeConfig.IS_NEVER_FOR_LOCATION_VARIANT && scanUiStatus.isScanning,
+                                        previousProcessHintLine = previousProcessHint.formatLine(),
+                                        outboxPendingCount = ob.pendingCount,
+                                        outboxOldestAgeSec = ob.oldestPendingAgeSec
                                     )
                                 },
                                 onShareReport = {
@@ -1304,6 +1510,7 @@ private fun CanBagiAppRoot() {
                                         )
                                         throttledBeaconLogger.flush()
                                         rawMetricsTracker.saveToPersistence()
+                                        val ob = uploadDiagnostics.snapshotOutbox(localStore)
                                         sessionRecorder.exportReportTxt(
                                             targetFile = reportFile,
                                             deviceCapabilityBlock = block,
@@ -1313,7 +1520,16 @@ private fun CanBagiAppRoot() {
                                             experimentTableText = experimentState.tableText,
                                             externalTierDurationsMs = powerRuntimeController.tierDurationsMs(),
                                             serverConfigured = serverUrl.isNotBlank(),
-                                            userNote = sessionUserNote
+                                            userNote = sessionUserNote,
+                                            sosScanPolicyCode = configuredSosScanPolicy.code,
+                                            sessionRole = sessionRole,
+                                            sessionRangeMeters = sessionRangeMeters,
+                                            isNeverForLocationVariant = SpikeConfig.IS_NEVER_FOR_LOCATION_VARIANT,
+                                            scanStartedWithoutLocationPerm = SpikeConfig.IS_NEVER_FOR_LOCATION_VARIANT && scanUiStatus.isScanning,
+                                            previousProcessHintLine = previousProcessHint.formatLine(),
+                                            outboxPendingCount = ob.pendingCount,
+                                            outboxOldestAgeSec = ob.oldestPendingAgeSec,
+                                            advExperimentTableText = advExperimentState.tableText
                                         )
                                         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", reportFile)
                                         val share = Intent(Intent.ACTION_SEND).apply {
@@ -1334,12 +1550,14 @@ private fun CanBagiAppRoot() {
                             state = victimUiState,
                             onSelectPeople = { victimUiState = victimController.selectPeopleCount(it) },
                             onTriggerSos = {
+                                if (advExperimentState.isRunning) advExperimentRunner.cancelExperiment()
                                 if (consentStore.load().accepted) {
                                     ProtectionDesiredStore.setDesired(context, true)
                                     ProtectionModeService.start(context)
                                 }
                                 victimUiState = victimController.triggerSos { updated -> victimUiState = updated }
                                 if (victimUiState.protectionModeActive) {
+                                    scanCoordinator.onSosActiveChanged(true)
                                     powerRuntimeController.onSosStarted(victimUiState.batteryPercent, victimUiState.isCharging)
                                     val dec = victimController.currentAdvModeDecision
                                     sessionRecorder.record(
@@ -1354,6 +1572,7 @@ private fun CanBagiAppRoot() {
                             },
                             onCall112 = { victimUiState = victimController.open112Dialer() },
                             onCancelSos = {
+                                scanCoordinator.onSosActiveChanged(false)
                                 powerRuntimeController.onSosStopped()
                                 victimUiState = victimController.cancelSosAndStop()
                                 sessionRecorder.record(SystemClock.elapsedRealtime(), SessionEventType.ADV_STOP, "reason" to "cancel")
@@ -1362,6 +1581,7 @@ private fun CanBagiAppRoot() {
                                 stoppedFeedbackVisible = true
                             },
                             onMarkSafe = {
+                                scanCoordinator.onSosActiveChanged(false)
                                 powerRuntimeController.onSosStopped()
                                 victimUiState = victimController.markSafeAndStop()
                                 sessionRecorder.record(SystemClock.elapsedRealtime(), SessionEventType.ADV_STOP, "reason" to "safe")

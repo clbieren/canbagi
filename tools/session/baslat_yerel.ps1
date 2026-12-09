@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Docker Desktop olmadan yerel CanBagi demo sunucusunu (InMemory) ve AFAD Yetkili Web Panelini (Vite) başlatır.
 Yonetici izni gerektirmez; parola/sir gomulu DEGILDIR, calisma aninda uretilir.
@@ -271,6 +271,27 @@ try {
         }
     } else {
         Write-Host "  Telefona Yazilacak Adres  : http://<PC-IP>:$Port" -ForegroundColor Yellow
+    }
+    $listenerConn = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($null -ne $listenerConn) {
+        $procInfo = Get-Process -Id $listenerConn.OwningProcess -ErrorAction SilentlyContinue
+        $procName = if ($null -ne $procInfo) { $procInfo.ProcessName } else { "bilinmiyor" }
+        Write-Host "  Port $Port Dinleyen Surec  : PID $($listenerConn.OwningProcess) ($procName)" -ForegroundColor Gray
+    } else {
+        Write-Host "  [UYARI] Port $Port uzerinde dinleyen TCP sureci gorunmuyor!" -ForegroundColor Red
+    }
+    $fwAllow = Get-NetFirewallRule -Enabled True -Direction Inbound -Action Allow -ErrorAction SilentlyContinue |
+        Where-Object {
+            $pf = $_ | Get-NetFirewallPortFilter -ErrorAction SilentlyContinue
+            $null -ne $pf -and ($pf.Protocol -eq "TCP" -or $pf.Protocol -eq "Any") -and ($pf.LocalPort -contains "$Port" -or $pf.LocalPort -eq "Any")
+        } | Select-Object -First 1
+    if ($null -eq $fwAllow) {
+        Write-Host "----------------------------------------------------------------" -ForegroundColor DarkGray
+        Write-Host "  [UYARI] Windows Guvenlik Duvari TCP $Port gelen izni bulunamadi!" -ForegroundColor Yellow
+        Write-Host "  Telefonlar ayni Wi-Fi/Hotspot'ta baglanamazsa Yonetici PowerShell'de calistirin:" -ForegroundColor Yellow
+        Write-Host "  New-NetFirewallRule -DisplayName `"CanBagi $Port`" -Direction Inbound -LocalPort $Port -Protocol TCP -Action Allow -Profile Any" -ForegroundColor Cyan
+    } else {
+        Write-Host "  Guvenlik Duvari ($Port)    : Izinli ($($fwAllow.DisplayName))" -ForegroundColor Green
     }
     Write-Host "----------------------------------------------------------------" -ForegroundColor DarkGray
     Write-Host "  Panel Kullanici Adi       : $AdminUser" -ForegroundColor Cyan

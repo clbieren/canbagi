@@ -212,3 +212,43 @@ Beklenen (doğrulanmadı): rozet **"Sunucuya İletildi"**, olay panelde görün�
 7. **Yerel PC sunucusu + AFAD Paneli yükleme testi:**
    - PC'de [baslat_sunucu_panel.bat](baslat_sunucu_panel.bat) (veya `powershell -ExecutionPolicy Bypass -File tools\session\baslat_yerel.ps1`) başlatın; çıkan Wi-Fi adresini (veya `adb reverse tcp:8080 tcp:8080` ile `http://127.0.0.1:8080`) iki telefona girin → **"Bağlantıyı dene"** → ardından SOS yayını açıp Realme üzerinden sunucuya yüklenmesini doğrulayın.
    - **Gönder:** PC panel ekran görüntüsü + `canbagi_seans_raporu.txt` (`SERVER_HEALTH_CHECK` + `UPLOAD_RESULT`).
+
+---
+
+## BEŞİNCİ SEANS (Faz 13 Doğrulama)
+
+> **Durum:** Gerçek BLE/Pil/Hotspot ölçümleri `CİHAZ TESTİ BEKLİYOR` statüsündedir. Pil muafiyeti verilmeden yapılan uzun süreli sonuçlar **geçersiz** sayılır (`Pil ayari intent: acildi` ve `ignoringBatteryOpt=true` zorunlu önkoşuldur).
+
+### Zorunlu Önkoşul
+1. İki telefonda da kurulum sihirbazı 4. perdeden veya Ayarlar'dan **"Pil Ayarını Aç"** düğmesine basın ve sistem/OEM ayarından *"Kısıtlama yok"* + Otomatik başlatma verin.
+2. Paylaşmadan önce `canbagi_seans_raporu.txt` içinde **`Pil ayari intent: acildi`** ve **`ignoringBatteryOpt: true`** göründüğünü doğrulayın *(aksi halde seans geçersizdir uyarı bandı verilir)*.
+3. Her ölçüm serisi başında **"Seansı sıfırla"** düğmesine basın ve Ayarlar → **"Rol"** (`Yayıncı` / `Alıcı`), **"Aralık (m)"** (`0,5..32`) ve **"Ölçüm notu"** alanlarını doldurun.
+
+### Sıralı Test Adımları ve Teslim Edilecekler
+1. **Yayın Deneyi `M1..M5` (1 m, her biri 60 sn, iki alıcıyla):**
+   - Xiaomi (`2303CRA44A`) telefonunda **Ayarlar → Yayın Deneyi (`M1..M5`)** çalıştırın (önce Xiaomi → Realme alıcı, ardından Xiaomi → Samsung alıcı; gerçek SOS kapalıyken).
+   - **Gönder:** Xiaomi'den `ADV_EXPERIMENT` tablosu içeren `canbagi_seans_raporu.txt` ve aynı zaman aralığındaki Realme / Samsung alıcı `canbagi_seans_raporu.txt` dosyaları.
+2. **nRF Connect bağımsız X1–X3 karşılaştırması:**
+   - M1/M2/M3 sırasındaki `M1..M5` verisini nRF Connect X1–X3 ile kıyaslayın (Xiaomi 2,02 sn katları kırılıyor mu?).
+   - **Gönder:** nRF Connect ortalama aralık (ms) ve kopma sayısı notu.
+3. **Xiaomi tarama durdurulmuş yayın (`M4`/`M5`) ile GATT oranı:**
+   - Xiaomi'de M4 ve M5 açılınca kendi taraması deney boyunca durur; Realme ve Samsung'da **GATT başarı oranı** ve **`duration_ms`** değerini ölçün.
+   - **Gönder:** Alıcı `canbagi_seans_raporu.txt` (`GATT:` ve `GATT sure dagilimi`).
+4. **Yerel Sunucu + Hotspot Yükleme & Öz-Teşhis (`localhost:5173`):**
+   - Hotspot açıp PC + telefonları bağladıktan sonra PC'de `powershell -ExecutionPolicy Bypass -File tools\session\baslat_yerel.ps1` çalıştırın. Çıktıda güvenlik duvarı uyarısı görürseniz Yönetici PowerShell'de şu komutu çalıştırın:
+     ```powershell
+     New-NetFirewallRule -DisplayName "CanBagi 8080" -Direction Inbound -LocalPort 8080 -Protocol TCP -Action Allow -Profile Any
+     ```
+   - Telefonda URL'yi kaydedin → **"Sunucu testi"** kartında **`GET /health`** + **"Şimdi Yükle"** sonucunu kontrol edin.
+   - Sonra bir telefonun Wi-Fi'sını kapatıp SOS/yakalama yapın, ardından Wi-Fi'yı açın ve olayın `http://localhost:5173` **"Açık Olaylar"** listesine düşme süresini ölçün.
+   - **Gönder:** PC panel ekran görüntüsü + `canbagi_seans_raporu.txt` (`Outbox durumu`, `Ag donusu yukleme gecikmesi (ms)` ≤15.000 ms).
+5. **`nflTest` varyantı izin karşılaştırması (Samsung ve Realme):**
+   - `app-nflTest-debug.apk` kurup konum izni vermeden taramanın başlayıp başlamadığını gözlemleyin.
+   - **Gönder:** Raporun `Varyant (neverForLocation): nflTest` satırı ve Samsung izin ekranı görüntüsü.
+6. **Ekran kapalı 10 dk (pil muafiyeti açık):**
+   - `ignoringBatteryOpt=true` iken iki telefon 10 dk ekran kilitli bekleyin.
+   - **Gönder:** `canbagi_seans_raporu.txt` (`Surec baslatma` sayısı ve `Onceki surec ipucu`).
+7. **Açık alan mesafe tablosu (`0,5 / 1 / 2 / 5 / 10 / 20 / 32 m`, HER İKİ YÖNDE):**
+   - [rssi_distance_template.csv](docs/phase0/rssi_distance_template.csv) şablonunu hem **Realme → Xiaomi** hem **Xiaomi → Realme** için doldurun.
+   - **Gönder:** Doldurulmuş `rssi_distance_template.csv`.
+

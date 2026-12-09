@@ -2,6 +2,8 @@ package com.canbagi.app.platform
 
 import com.canbagi.app.domain.ServerAckEnvelope
 import com.canbagi.app.domain.UploadApi
+import com.canbagi.app.domain.UploadErrorClassifier
+import com.canbagi.app.domain.UploadFailureReason
 import com.canbagi.app.domain.VerifiedUploadApi
 import com.canbagi.app.domain.VerifiedUploadOutcome
 import com.canbagi.protocol.ProtocolConstants
@@ -25,6 +27,18 @@ class HttpUploadApi(
     private val readTimeoutMs: Int = 10_000,
     private val sleepFn: (Long) -> Unit = { Thread.sleep(it) }
 ) : UploadApi, VerifiedUploadApi {
+
+    @Volatile
+    var lastHttpCode: Int? = null
+        private set
+
+    @Volatile
+    var lastDurationMs: Long = 0L
+        private set
+
+    @Volatile
+    var lastFailureReason: UploadFailureReason = UploadFailureReason.NONE
+        private set
 
     init {
         val normalized = baseUrl.trim().lowercase()
@@ -81,6 +95,7 @@ class HttpUploadApi(
     }
 
     override fun uploadWithAck(itemKey: String, payloadBytes: ByteArray): VerifiedUploadOutcome {
+        val startMs = System.nanoTime()
         val kind = inferKind(payloadBytes)
         val b64 = Base64.getEncoder().encodeToString(payloadBytes)
         val jsonBody = """{"records":[{"kind":"$kind","payload_b64":"$b64"}]}"""
@@ -88,6 +103,8 @@ class HttpUploadApi(
 
         val endpoint = baseUrl.trimEnd('/') + "/v1/uploads"
         var backoffMs = initialBackoffMs
+        lastHttpCode = null
+        lastFailureReason = UploadFailureReason.NONE
 
         for (attempt in 1..maxRetries) {
             try {
@@ -102,19 +119,28 @@ class HttpUploadApi(
                 try {
                     conn.outputStream.use { it.write(gzipped) }
                     val code = conn.responseCode
+                    lastHttpCode = code
+                    lastDurationMs = (System.nanoTime() - startMs) / 1_000_000L
                     if (code in 200..299) {
                         val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                         if (body.contains("\"duplicate\"")) return VerifiedUploadOutcome.Duplicate
                         if (body.contains("\"rejected\"")) {
                             val reason = Regex(""""reason_code"\s*:\s*"([^"]+)"""").find(body)?.groupValues?.get(1) ?: "REJECTED"
+                            lastFailureReason = if (reason.contains("CRYPTO", ignoreCase = true) || reason.contains("SIG", ignoreCase = true)) {
+                                UploadFailureReason.SIGNATURE_REJECTED
+                            } else {
+                                UploadFailureReason.HTTP_4XX
+                            }
                             return VerifiedUploadOutcome.PermanentRejected(reason)
                         }
                         if (body.contains("\"accepted\"")) {
                             val ack = fetchLatestAckFor(itemKey)
                             return VerifiedUploadOutcome.Accepted(ack)
                         }
+                        lastFailureReason = UploadFailureReason.OTHER
                         return VerifiedUploadOutcome.TransientError("Beklenmeyen sunucu yanıtı")
                     }
+                    lastFailureReason = UploadErrorClassifier.fromHttpCode(code)
                     if (code in 400..499 && code != 429) {
                         return VerifiedUploadOutcome.PermanentRejected("HTTP_$code")
                     }
@@ -122,6 +148,8 @@ class HttpUploadApi(
                     conn.disconnect()
                 }
             } catch (e: Exception) {
+                lastDurationMs = (System.nanoTime() - startMs) / 1_000_000L
+                lastFailureReason = UploadErrorClassifier.fromException(e, urlBlank = false)
                 if (attempt == maxRetries) return VerifiedUploadOutcome.TransientError(e.message ?: "Ağ hatası")
             }
 
@@ -130,6 +158,7 @@ class HttpUploadApi(
                 backoffMs *= 2L
             }
         }
+        lastDurationMs = (System.nanoTime() - startMs) / 1_000_000L
         return VerifiedUploadOutcome.TransientError("Yükleme denemeleri tükendi")
     }
 
@@ -175,11 +204,17 @@ class HttpUploadApi(
         return baos.toByteArray()
     }
 
-    data class HealthCheckResult(val ok: Boolean, val message: String)
+    data class HealthCheckResult(
+        val ok: Boolean,
+        val message: String,
+        val httpCode: Int? = null,
+        val durationMs: Long = 0L,
+        val reason: UploadFailureReason = UploadFailureReason.NONE
+    )
 
     companion object {
         /**
-         * Faz 11 G9(c) — "Bağlantıyı dene" için GET /health kontrolü ve anlaşılır Türkçe sonuç.
+         * Faz 11 G9(c) + Faz 13 G6 — "Bağlantıyı dene" için GET /health kontrolü ve sınıflı Türkçe sonuç.
          */
         fun checkHealth(
             baseUrl: String,
@@ -187,11 +222,14 @@ class HttpUploadApi(
             connectTimeoutMs: Int = 3_000
         ): HealthCheckResult {
             val trimmed = baseUrl.trim().trimEnd('/')
-            if (trimmed.isBlank()) return HealthCheckResult(false, "Sunucu adresi boş")
+            if (trimmed.isBlank()) {
+                return HealthCheckResult(false, "Sunucu adresi boş", reason = UploadFailureReason.URL_NOT_CONFIGURED)
+            }
             val lower = trimmed.lowercase()
             if (!lower.startsWith("https://") && !(allowInsecureHttpForTest && lower.startsWith("http://"))) {
-                return HealthCheckResult(false, "Geçersiz adres şeması (yalnızca HTTPS veya debug HTTP)")
+                return HealthCheckResult(false, "Geçersiz adres şeması (yalnızca HTTPS veya debug HTTP)", reason = UploadFailureReason.OTHER)
             }
+            val t0 = System.nanoTime()
             return try {
                 val conn = (URL("$trimmed/health").openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
@@ -200,20 +238,24 @@ class HttpUploadApi(
                 }
                 try {
                     val code = conn.responseCode
+                    val elapsedMs = (System.nanoTime() - t0) / 1_000_000L
                     if (code in 200..299) {
-                        HealthCheckResult(true, "Tamam: sunucu yanıt veriyor (HTTP $code)")
+                        HealthCheckResult(true, "Tamam: sunucu yanıt veriyor (HTTP $code, ${elapsedMs} ms)", code, elapsedMs, UploadFailureReason.NONE)
                     } else {
-                        HealthCheckResult(false, "Sunucu hata döndürdü: HTTP $code")
+                        HealthCheckResult(false, "Sunucu hata döndürdü: HTTP $code", code, elapsedMs, UploadErrorClassifier.fromHttpCode(code))
                     }
                 } finally {
                     conn.disconnect()
                 }
             } catch (e: java.net.SocketTimeoutException) {
-                HealthCheckResult(false, "Zaman aşımı: sunucu yanıt vermedi (güvenlik duvarı / port 8080 kontrol edin)")
+                val elapsedMs = (System.nanoTime() - t0) / 1_000_000L
+                HealthCheckResult(false, "Zaman aşımı (${elapsedMs} ms): güvenlik duvarı / port 8080 kontrol edin", null, elapsedMs, UploadFailureReason.TIMEOUT)
             } catch (e: java.net.ConnectException) {
-                HealthCheckResult(false, "Bağlantı reddedildi: sunucu kapalı veya IP adresi erişilemez")
+                val elapsedMs = (System.nanoTime() - t0) / 1_000_000L
+                HealthCheckResult(false, "Bağlantı reddedildi: sunucu kapalı veya IP erişilemez", null, elapsedMs, UploadFailureReason.DNS_OR_CONNECT_REFUSED)
             } catch (e: Exception) {
-                HealthCheckResult(false, "Bağlantı hatası: ${e.message ?: e.javaClass.simpleName}")
+                val elapsedMs = (System.nanoTime() - t0) / 1_000_000L
+                HealthCheckResult(false, "Bağlantı hatası: ${e.message ?: e.javaClass.simpleName}", null, elapsedMs, UploadErrorClassifier.fromException(e, false))
             }
         }
     }
