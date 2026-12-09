@@ -90,7 +90,13 @@ data class SessionSummary(
     val batteryOptIntentStatus: String = "basilmadi",
     val processBlocks: List<String> = emptyList(),
     val userNote: String = "",
-    val sosScanPolicyCode: String = "P0"
+    val sosScanPolicyCode: String = "P0",
+    // Faz 13 G4(d)(e) + G5(nflTest)
+    val sessionRole: String = "",
+    val sessionRangeMeters: String = "",
+    val isNeverForLocationVariant: Boolean = false,
+    val scanStartedWithoutLocationPerm: Boolean = false,
+    val previousProcessHintLine: String = ""
 ) {
     fun formatText(): String {
         val tiers = when {
@@ -113,6 +119,12 @@ data class SessionSummary(
         }
         return buildString {
             appendLine("=== CANBAGI SEANS OZETI ===")
+            if (sessionRole.isNotBlank()) {
+                appendLine("Rol: ${sessionRole.trim()}")
+            }
+            if (sessionRangeMeters.isNotBlank()) {
+                appendLine("Test araligi (m): ${sessionRangeMeters.trim()}")
+            }
             if (userNote.isNotBlank()) {
                 appendLine("Olcum notu: ${userNote.trim()}")
             }
@@ -144,6 +156,15 @@ data class SessionSummary(
             appendLine("Pil ayari intent: $batteryOptIntentStatus")
             appendLine("Yayin yeniden baslatma (ayni cagri): $sosRestartCount")
             appendLine("Sos aktif tarama politikasi: $sosScanPolicyCode")
+            val variantLine = if (isNeverForLocationVariant) {
+                "Varyant (neverForLocation): nflTest (konumsuz_tarama=$scanStartedWithoutLocationPerm)"
+            } else {
+                "Varyant (neverForLocation): standard"
+            }
+            appendLine(variantLine)
+            if (previousProcessHintLine.isNotBlank()) {
+                appendLine("Onceki surec ipucu: $previousProcessHintLine")
+            }
             appendLine("Guc kademesi dagilimi: $tiers")
             if (onboardingSteps.isNotEmpty()) {
                 appendLine("Ilk acilis akisi: ${onboardingSteps.joinToString(" -> ")}")
@@ -221,7 +242,12 @@ class SessionRecorder(
         externalTierDurationsMs: Map<com.canbagi.core.PowerTier, Long> = emptyMap(),
         serverConfigured: Boolean = true,
         userNote: String = "",
-        sosScanPolicyCode: String = "P0"
+        sosScanPolicyCode: String = "P0",
+        sessionRole: String = "",
+        sessionRangeMeters: String = "",
+        isNeverForLocationVariant: Boolean = false,
+        scanStartedWithoutLocationPerm: Boolean = false,
+        previousProcessHintLine: String = ""
     ): SessionSummary {
         val lines = readRawLines()
         var advStartMs: Long? = null
@@ -442,7 +468,12 @@ class SessionRecorder(
             batteryOptIntentStatus = batteryOptStatus,
             processBlocks = if (restarts >= 2) processBlocks else emptyList(),
             userNote = userNote,
-            sosScanPolicyCode = sosScanPolicyCode
+            sosScanPolicyCode = sosScanPolicyCode,
+            sessionRole = sessionRole,
+            sessionRangeMeters = sessionRangeMeters,
+            isNeverForLocationVariant = isNeverForLocationVariant,
+            scanStartedWithoutLocationPerm = scanStartedWithoutLocationPerm,
+            previousProcessHintLine = previousProcessHintLine
         )
     }
 
@@ -458,9 +489,26 @@ class SessionRecorder(
         experimentTableText: String = "",
         externalTierDurationsMs: Map<com.canbagi.core.PowerTier, Long> = emptyMap(),
         serverConfigured: Boolean = true,
-        userNote: String = ""
+        userNote: String = "",
+        sosScanPolicyCode: String = "P0",
+        sessionRole: String = "",
+        sessionRangeMeters: String = "",
+        isNeverForLocationVariant: Boolean = false,
+        scanStartedWithoutLocationPerm: Boolean = false,
+        previousProcessHintLine: String = ""
     ): File {
-        val summary = computeSummary(externalIntervalStats, externalTierDurationsMs, serverConfigured, userNote)
+        val summary = computeSummary(
+            externalIntervalStats = externalIntervalStats,
+            externalTierDurationsMs = externalTierDurationsMs,
+            serverConfigured = serverConfigured,
+            userNote = userNote,
+            sosScanPolicyCode = sosScanPolicyCode,
+            sessionRole = sessionRole,
+            sessionRangeMeters = sessionRangeMeters,
+            isNeverForLocationVariant = isNeverForLocationVariant,
+            scanStartedWithoutLocationPerm = scanStartedWithoutLocationPerm,
+            previousProcessHintLine = previousProcessHintLine
+        )
         val lines = readRawLines()
         targetFile.parentFile?.mkdirs()
         val content = buildString {

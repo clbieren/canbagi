@@ -1,5 +1,6 @@
 package com.canbagi.app.ui
 
+import android.Manifest
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -39,6 +40,7 @@ import androidx.compose.ui.semantics.semantics
 import com.canbagi.app.R
 import com.canbagi.app.domain.ConsentRecord
 import com.canbagi.app.domain.OemBatteryGuidance
+import com.canbagi.app.spike.BlePermissions
 import com.canbagi.app.ui.theme.CanBagiIcons
 import com.canbagi.app.ui.theme.CanBagiTokens
 import com.canbagi.app.ui.theme.LocalCanBagiColors
@@ -54,6 +56,7 @@ fun OnboardingWizardScreen(
     manufacturer: String,
     deviceRegLabel: String = "",
     initialStep: Int = 1,
+    requiredPermissions: List<String> = BlePermissions.requiredPermissions(),
     onConsentChanged: (Boolean) -> Unit,
     onRequestPermissions: () -> Unit,
     onOpenAppSettings: () -> Unit,
@@ -205,6 +208,74 @@ fun OnboardingWizardScreen(
                 WizardItemRow(CanBagiIcons.Bluetooth, colors.info, stringResource(R.string.wiz4_step3_item1))
                 WizardItemRow(CanBagiIcons.LocationOn, colors.info, stringResource(R.string.wiz4_step3_item2))
                 WizardItemRow(CanBagiIcons.Info, colors.info, stringResource(R.string.wiz4_step3_item3))
+
+                // Faz 13 G5: Her izin ayrı satır ve Verildi/Eksik durumuyla
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = colors.surface),
+                    shape = CanBagiTokens.Shapes.card,
+                    elevation = CardDefaults.cardElevation(CanBagiTokens.Spacing.elevationNone),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(CanBagiTokens.Spacing.itemGap),
+                        verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap)
+                    ) {
+                        val missingSet = missingPermissions.toSet()
+                        for (perm in requiredPermissions) {
+                            val granted = perm !in missingSet
+                            val label = when (perm) {
+                                Manifest.permission.BLUETOOTH_SCAN -> "Bluetooth tarama"
+                                Manifest.permission.BLUETOOTH_ADVERTISE -> "Bluetooth yayın"
+                                Manifest.permission.BLUETOOTH_CONNECT -> "Bluetooth bağlantı"
+                                Manifest.permission.ACCESS_FINE_LOCATION -> "Konum izni"
+                                Manifest.permission.POST_NOTIFICATIONS -> "Bildirim izni"
+                                else -> perm.substringAfterLast('.')
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(label, style = CanBagiTokens.Type.secondary, color = colors.textPrimary)
+                                Text(
+                                    text = if (granted) "Verildi" else "Eksik",
+                                    style = CanBagiTokens.Type.secondaryBold,
+                                    color = if (granted) colors.success else colors.warning
+                                )
+                            }
+                        }
+                    }
+                }
+
+                val locationMissing = Manifest.permission.ACCESS_FINE_LOCATION in missingPermissions
+                if (locationMissing) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = colors.warningContainer),
+                        shape = CanBagiTokens.Shapes.card,
+                        elevation = CardDefaults.cardElevation(CanBagiTokens.Spacing.elevationNone),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(CanBagiTokens.Spacing.itemGap),
+                            verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap)
+                        ) {
+                            Text(
+                                text = "Çevremdekileri duymak için konum izni gerekli. Konum bilginiz yalnızca çağrı bildirirken kullanılır.",
+                                style = CanBagiTokens.Type.body,
+                                color = colors.warning
+                            )
+                            OutlinedButton(
+                                onClick = onRequestPermissions,
+                                shape = CanBagiTokens.Shapes.button,
+                                border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.warning),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
+                                    .semantics { contentDescription = "Konum izni ver" }
+                            ) { Text("İzin ver", style = CanBagiTokens.Type.bodyBold, color = colors.warning) }
+                        }
+                    }
+                }
 
                 if (missingPermissions.isNotEmpty()) {
                     Card(

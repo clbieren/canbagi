@@ -401,7 +401,11 @@ class FollowSignalController(
         if (last == null && currentIndicator == FollowIndicatorState.MEASURING) {
             // İlk gerçek canlı örnek beklenirken başlangıç timeout'u dolmazsa Ölçülüyor'da kal
             if ((nowMs - createdMs) >= timeoutMs) {
-                timedOutCurrently = true
+                if (!timedOutCurrently) {
+                    timedOutCurrently = true
+                    timeoutCount++
+                }
+                updateMeasuringDuration(nowMs, FollowIndicatorState.NO_SIGNAL)
                 estimator.markTimedOut()
                 currentIndicator = FollowIndicatorState.NO_SIGNAL
                 currentBand = SignalBand.NONE

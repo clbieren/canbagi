@@ -3,6 +3,7 @@ package com.canbagi.app.domain
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.io.File
 
 enum class ScanTrigger {
     APP_LAUNCH,
@@ -53,13 +54,19 @@ object ScanPrerequisitesResolver {
 }
 
 /**
- * Faz 12.1 G8(b) — İlk açılış akışı adımlarını (rıza -> izin -> BT -> ilk tarama) tekil ve damgalı kaydeder.
+ * Faz 12.1 G8(b) + Faz 13 G4(c) — İlk açılış akışı adımlarını (rıza -> izin -> BT -> ilk tarama)
+ * tekil, kalıcı ve damgalı kaydeder (süreç yeniden başlayınca tekrar basmaz).
  */
 class OnboardingFlowTracker(
     private val clock: Clock,
-    private val sessionRecorder: SessionRecorder? = null
+    private val sessionRecorder: SessionRecorder? = null,
+    private val persistenceFile: File? = null
 ) {
     private val recordedSteps = LinkedHashSet<String>()
+
+    init {
+        loadFromDisk()
+    }
 
     @Synchronized
     fun markConsentAccepted() {
@@ -76,13 +83,41 @@ class OnboardingFlowTracker(
         recordStep("BLUETOOTH_ENABLED")
     }
 
+    @Synchronized
+    fun reset() {
+        recordedSteps.clear()
+        runCatching {
+            if (persistenceFile?.exists() == true) persistenceFile.delete()
+        }
+    }
+
     private fun recordStep(step: String) {
         if (!recordedSteps.add(step)) return
+        saveToDisk()
         sessionRecorder?.record(
             clock.monotonicMs(),
             SessionEventType.PREREQ_CHANGE,
             "step" to step
         )
+    }
+
+    private fun loadFromDisk() {
+        val f = persistenceFile ?: return
+        if (!f.exists() || f.length() == 0L) return
+        runCatching {
+            f.readLines(Charsets.UTF_8)
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .forEach { recordedSteps.add(it) }
+        }
+    }
+
+    private fun saveToDisk() {
+        val f = persistenceFile ?: return
+        runCatching {
+            f.parentFile?.mkdirs()
+            f.writeText(recordedSteps.joinToString("\n"), Charsets.UTF_8)
+        }
     }
 }
 

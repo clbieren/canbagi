@@ -231,7 +231,11 @@ class RawRadioMetricsTracker(
 
     fun onListedCount(count: Int) {
         synchronized(lock) {
-            listedCount = count.coerceAtLeast(0)
+            val safe = count.coerceAtLeast(0)
+            if (safe > listedCount) {
+                listedCount = safe
+                maybeAutoPersistLocked(clock.monotonicMs())
+            }
         }
     }
 

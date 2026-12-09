@@ -73,9 +73,15 @@ object WarningBannerSelector {
             )
         }
         if (missingPermissions.isNotEmpty()) {
+            val missingLoc = missingPermissions.any { it.endsWith("ACCESS_FINE_LOCATION") }
+            val msg = if (missingLoc) {
+                "Tarama için konum izni gerekli"
+            } else {
+                "İzinler eksik. Çağrı başlatılamaz."
+            }
             return PriorityWarningBanner(
                 PriorityBannerKind.MISSING_PERMISSIONS,
-                "İzinler eksik. Çağrı başlatılamaz.",
+                msg,
                 "İzinleri Ver",
                 isBlocking = true
             )
@@ -83,7 +89,7 @@ object WarningBannerSelector {
         if (locationRequiredForBle && !locationEnabled) {
             return PriorityWarningBanner(
                 PriorityBannerKind.LOCATION_OFF,
-                "Konum kapalı. Yakın çağrılar duyulamaz.",
+                "Konum kapalı. Çevredeki çağrılar duyulamaz.",
                 "Konumu Aç",
                 isBlocking = true
             )

@@ -1411,7 +1411,11 @@ fun SessionReportSection(
     onShareReport: () -> Unit,
     userNote: String = "",
     onUserNoteChanged: (String) -> Unit = {},
-    onResetSession: (() -> Unit)? = null
+    onResetSession: (() -> Unit)? = null,
+    sessionRole: String = "",
+    onSessionRoleChanged: (String) -> Unit = {},
+    sessionRangeMeters: String = "",
+    onSessionRangeMetersChanged: (String) -> Unit = {}
 ) {
     val colors = LocalCanBagiColors.current
     Card(
@@ -1434,6 +1438,25 @@ fun SessionReportSection(
                 style = CanBagiTokens.Type.secondary,
                 color = colors.textSecondary
             )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.itemGap)
+            ) {
+                OutlinedTextField(
+                    value = sessionRole,
+                    onValueChange = onSessionRoleChanged,
+                    label = { Text("Rol (Yayıncı / Alıcı)", style = CanBagiTokens.Type.secondary) },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = sessionRangeMeters,
+                    onValueChange = onSessionRangeMetersChanged,
+                    label = { Text("Aralık (m)", style = CanBagiTokens.Type.secondary) },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+            }
             OutlinedTextField(
                 value = userNote,
                 onValueChange = onUserNoteChanged,
