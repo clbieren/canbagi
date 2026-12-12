@@ -312,7 +312,8 @@ class AndroidBleScanner(
     private val rawMetricsTracker: com.canbagi.app.domain.RawRadioMetricsTracker? = null,
     private val onRawScanObserved: (Int?) -> Unit = {},
     private val onCompanyMatchedRawObserved: (Int?) -> Unit = {},
-    private val captureDispatcher: (Runnable) -> Unit = { r -> Handler(Looper.getMainLooper()).post(r) }
+    private val captureDispatcher: (Runnable) -> Unit = { r -> Handler(Looper.getMainLooper()).post(r) },
+    private val onSyncCarrierDiscovered: (peerAddressHash4: String, peerHandle: String) -> Unit = { _, _ -> }
 ) : BleScanner {
     private var callback: ScanCallback? = null
     private var pendingScanIntent: PendingIntent? = null
@@ -370,6 +371,9 @@ class AndroidBleScanner(
         val filter = ScanFilter.Builder()
             .setManufacturerData(SpikeConfig.TEST_COMPANY_ID, byteArrayOf())
             .build()
+        val syncFilter = ScanFilter.Builder()
+            .setServiceUuid(ParcelUuid(SpikeConfig.SYNC_SERVICE_UUID))
+            .build()
         val isRealtime = params.profile == com.canbagi.app.domain.ScanProfile.FOREGROUND_REALTIME
         val mode = if (isRealtime) ScanSettings.SCAN_MODE_LOW_LATENCY else ScanSettings.SCAN_MODE_LOW_POWER
         val reportDelay = if (isRealtime) 0L else params.reportDelayMs.coerceIn(0L, 5_000L)
@@ -396,14 +400,20 @@ class AndroidBleScanner(
         val settings = settingsBuilder.build()
         val filters = when (params.filterStrategy) {
             com.canbagi.app.domain.ScanFilterStrategy.UNFILTERED_SW_COMPANY_ID -> emptyList()
-            else -> listOf(filter)
+            else -> listOf(filter, syncFilter)
         }
 
         fun dispatchResult(result: ScanResult) {
             val mfg = result.scanRecord?.getManufacturerSpecificData(SpikeConfig.TEST_COMPANY_ID)
+            val hasSyncCarrier = result.scanRecord?.serviceUuids?.any { it.uuid == SpikeConfig.SYNC_SERVICE_UUID } == true
+            val hash = sha256ShortHex(result.device.address)
+            if (mfg == null && hasSyncCarrier) {
+                rawMetricsTracker?.onSyncServiceCallback(hash)
+                captureDispatcher(Runnable { onSyncCarrierDiscovered(hash.take(4), result.device.address) })
+                return
+            }
             observeDispatchDecisionForTest(mfg, result.rssi)
             if (mfg == null) return
-            val hash = sha256ShortHex(result.device.address)
             val phy = when (result.primaryPhy) {
                 BluetoothDevice.PHY_LE_1M -> BlePhyType.LE_1M
                 BluetoothDevice.PHY_LE_2M -> BlePhyType.LE_2M
@@ -896,5 +906,183 @@ class AndroidGattClientTransport(private val context: Context) : GattClientTrans
         activeGatt = null
         runCatching { g?.disconnect() }
         runCatching { g?.close() }
+    }
+}
+
+/**
+ * Faz 14 G4 — Gerçek Android BLE SYNC GATT istemcisi (CİHAZ TESTİ BEKLİYOR).
+ * MTU 247 + parça başlığı üzerinden SUMMARY yazma, TRANSFER okuma ve opsiyonel ACK yazma.
+ */
+class AndroidRelayGattClientTransport(
+    private val context: Context
+) : com.canbagi.app.domain.RelayGattClientTransport {
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val sessionSeq = java.util.concurrent.atomic.AtomicInteger(1)
+
+    @SuppressLint("MissingPermission")
+    override fun exchangeWithCarrier(
+        peerHandle: String,
+        clientSummaryBytes: ByteArray,
+        pendingServerAcksFrameBytes: ByteArray?,
+        timeoutMs: Long,
+        onResult: (Result<com.canbagi.app.domain.RelayExchangeOutput>) -> Unit
+    ) {
+        if (BlePermissions.missingPermissions(context).isNotEmpty()) {
+            onResult(Result.failure(IllegalStateException("MISSING_PERMISSIONS")))
+            return
+        }
+        val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+        val device = runCatching { btManager?.adapter?.getRemoteDevice(peerHandle) }.getOrNull()
+        if (device == null) {
+            onResult(Result.failure(IllegalStateException("PEER_NOT_FOUND")))
+            return
+        }
+
+        mainHandler.post {
+            val cappedMs = timeoutMs.coerceIn(1_000L, 6_000L)
+            var finished = false
+            var gattRef: BluetoothGatt? = null
+            var effectiveMaxChunk = 20
+
+            val timeoutRunnable = Runnable {
+                if (!finished) {
+                    finished = true
+                    runCatching { gattRef?.disconnect(); gattRef?.close() }
+                    onResult(Result.failure(IllegalStateException("RELAY_GATT_TIMEOUT")))
+                }
+            }
+            mainHandler.postDelayed(timeoutRunnable, cappedMs)
+
+            fun finish(res: Result<com.canbagi.app.domain.RelayExchangeOutput>) {
+                mainHandler.post {
+                    if (finished) return@post
+                    finished = true
+                    mainHandler.removeCallbacks(timeoutRunnable)
+                    runCatching { gattRef?.disconnect(); gattRef?.close() }
+                    onResult(res)
+                }
+            }
+
+            var writeQueue: MutableList<ByteArray> = mutableListOf()
+            var ackQueue: MutableList<ByteArray> = mutableListOf()
+            val reassembler = com.canbagi.app.domain.RelayChunkReassembler()
+            var readTransferChar: BluetoothGattCharacteristic? = null
+            var ackChar: BluetoothGattCharacteristic? = null
+            var capturedTransfer: ByteArray? = null
+            var writingSummary = true
+
+            @Suppress("DEPRECATION")
+            fun writeNextChunk(gatt: BluetoothGatt, ch: BluetoothGattCharacteristic, chunk: ByteArray) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    gatt.writeCharacteristic(ch, chunk, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT)
+                } else {
+                    ch.value = chunk
+                    gatt.writeCharacteristic(ch)
+                }
+            }
+
+            val cb = object : BluetoothGattCallback() {
+                override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
+                    if (status != BluetoothGatt.GATT_SUCCESS) {
+                        finish(Result.failure(IllegalStateException("CONN_STATUS_$status")))
+                    } else if (newState == BluetoothProfile.STATE_CONNECTED) {
+                        gatt.requestMtu(247)
+                    } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                        finish(Result.failure(IllegalStateException("DISCONNECTED")))
+                    }
+                }
+
+                override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
+                    effectiveMaxChunk = (mtu - 3).coerceIn(
+                        com.canbagi.app.domain.RelayTransportChunker.MIN_CHUNK_BYTES,
+                        com.canbagi.app.domain.RelayTransportChunker.DEFAULT_MAX_CHUNK_BYTES
+                    )
+                    gatt.discoverServices()
+                }
+
+                override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
+                    if (status != BluetoothGatt.GATT_SUCCESS) {
+                        finish(Result.failure(IllegalStateException("DISCOVER_$status")))
+                        return
+                    }
+                    val svc = gatt.getService(SpikeConfig.SYNC_SERVICE_UUID)
+                    val xfer = svc?.getCharacteristic(SpikeConfig.SYNC_TRANSFER_CHAR_UUID)
+                    if (xfer == null) {
+                        finish(Result.failure(IllegalStateException("NO_SYNC_SERVICE")))
+                        return
+                    }
+                    readTransferChar = xfer
+                    ackChar = svc.getCharacteristic(SpikeConfig.SYNC_ACK_CHAR_UUID)
+                    val sid1 = (sessionSeq.getAndIncrement() and 0xFFFF).coerceAtLeast(1)
+                    writeQueue = com.canbagi.app.domain.RelayTransportChunker.split(
+                        clientSummaryBytes, sid1, effectiveMaxChunk
+                    ).toMutableList()
+                    if (pendingServerAcksFrameBytes != null && pendingServerAcksFrameBytes.isNotEmpty() && ackChar != null) {
+                        val sid2 = (sessionSeq.getAndIncrement() and 0xFFFF).coerceAtLeast(1)
+                        ackQueue = com.canbagi.app.domain.RelayTransportChunker.split(
+                            pendingServerAcksFrameBytes, sid2, effectiveMaxChunk
+                        ).toMutableList()
+                    }
+                    writingSummary = true
+                    writeNextChunk(gatt, xfer, writeQueue.removeAt(0))
+                }
+
+                override fun onCharacteristicWrite(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
+                    if (status != BluetoothGatt.GATT_SUCCESS) {
+                        finish(Result.failure(IllegalStateException("WRITE_ERR_$status")))
+                        return
+                    }
+                    if (writingSummary) {
+                        if (writeQueue.isNotEmpty()) {
+                            writeNextChunk(gatt, characteristic, writeQueue.removeAt(0))
+                        } else {
+                            writingSummary = false
+                            readTransferChar?.let { gatt.readCharacteristic(it) }
+                                ?: finish(Result.failure(IllegalStateException("NO_XFER_CHAR")))
+                        }
+                    } else {
+                        if (ackQueue.isNotEmpty()) {
+                            writeNextChunk(gatt, characteristic, ackQueue.removeAt(0))
+                        } else {
+                            finish(Result.success(com.canbagi.app.domain.RelayExchangeOutput(capturedTransfer ?: ByteArray(0), ackSent = true)))
+                        }
+                    }
+                }
+
+                override fun onCharacteristicRead(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray, status: Int) {
+                    handleRead(gatt, value, status)
+                }
+
+                @Deprecated("Deprecated in API 33")
+                override fun onCharacteristicRead(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                        @Suppress("DEPRECATION")
+                        handleRead(gatt, characteristic.value ?: ByteArray(0), status)
+                    }
+                }
+
+                private fun handleRead(gatt: BluetoothGatt, value: ByteArray, status: Int) {
+                    if (status != BluetoothGatt.GATT_SUCCESS) {
+                        finish(Result.failure(IllegalStateException("READ_ERR_$status")))
+                        return
+                    }
+                    val assembled = runCatching { reassembler.acceptChunk(value) }.getOrElse {
+                        finish(Result.failure(it))
+                        return
+                    }
+                    if (assembled == null) {
+                        readTransferChar?.let { gatt.readCharacteristic(it) }
+                        return
+                    }
+                    capturedTransfer = assembled
+                    if (ackQueue.isNotEmpty() && ackChar != null) {
+                        writeNextChunk(gatt, ackChar!!, ackQueue.removeAt(0))
+                    } else {
+                        finish(Result.success(com.canbagi.app.domain.RelayExchangeOutput(assembled, ackSent = false)))
+                    }
+                }
+            }
+            gattRef = device.connectGatt(context, false, cb, BluetoothDevice.TRANSPORT_LE)
+        }
     }
 }

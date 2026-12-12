@@ -63,7 +63,8 @@ data class RawRadioSnapshot(
     val sourceHashStats: Map<String, SourceHashStat> = emptyMap(),
     val rawIntervalHistogram: Map<String, Int> = emptyMap(),
     val validMiniIntervalHistogram: Map<String, Int> = emptyMap(),
-    val scanSettingsSnapshot: ScanSettingsSnapshot? = null
+    val scanSettingsSnapshot: ScanSettingsSnapshot? = null,
+    val syncServicePacketCount: Int = 0
 ) {
     fun formatSummaryLines(): List<String> {
         val cbKindLabel = "tekil=$singleCallbackCount, toplu=$batchCallbackCount (toplam_geri_cagri=$totalRawCallbacks)"
@@ -85,6 +86,7 @@ data class RawRadioSnapshot(
             add("Elenen payload uzunluk dagilimi: $lenStr | ilk2Bayt: $headStr")
             add("Kaynak kisa hash (4-hex): $srcStr")
             add("Ham aralik histogrami: $rawHistStr | Gecerli mini-beacon aralik: $miniHistStr")
+            add("SYNC servisi (tasiyici varlik): paket=$syncServicePacketCount")
         }
     }
 
@@ -135,9 +137,21 @@ class RawRadioMetricsTracker(
     private val sourceHashIntervals = LinkedHashMap<String, MutableList<Long>>()
     private var scanSettingsSnapshot: ScanSettingsSnapshot? = null
     private var lastSavedMs: Long = 0L
+    private var syncServicePacketCount: Int = 0
 
     init {
         loadFromPersistence()
+    }
+
+    fun onSyncServiceCallback(sourceHash: String? = null) {
+        synchronized(lock) {
+            syncServicePacketCount++
+            if (!sourceHash.isNullOrBlank()) {
+                val short4 = sourceHash.trim().lowercase().take(4)
+                sourceHashCounts[short4] = (sourceHashCounts[short4] ?: 0) + 1
+            }
+            maybeAutoPersistLocked(clock.monotonicMs())
+        }
     }
 
     fun recordScanSettingsSnapshot(snapshot: ScanSettingsSnapshot) {
@@ -278,6 +292,7 @@ class RawRadioMetricsTracker(
             sourceHashLastMs.clear()
             sourceHashCounts.clear()
             sourceHashIntervals.clear()
+            syncServicePacketCount = 0
             lastSavedMs = 0L
             persistenceFile?.let { if (it.exists()) it.delete() }
         }
@@ -328,7 +343,8 @@ class RawRadioMetricsTracker(
             sourceHashStats = srcStats,
             rawIntervalHistogram = rawIntervalHistogram.toMap(),
             validMiniIntervalHistogram = validMiniIntervalHistogram.toMap(),
-            scanSettingsSnapshot = scanSettingsSnapshot
+            scanSettingsSnapshot = scanSettingsSnapshot,
+            syncServicePacketCount = syncServicePacketCount
         )
     }
 
@@ -373,6 +389,7 @@ class RawRadioMetricsTracker(
             scanSettingsSnapshot?.let {
                 props["scanSnapshot"] = listOf(it.mode, it.reportDelayMs, it.filterKind, it.callbackType, it.matchMode, it.numOfMatches, it.legacyOnly, it.phy).joinToString("|")
             }
+            props["syncServicePacketCount"] = syncServicePacketCount.toString()
             f.outputStream().use { props.store(it, "canbagi-radio-metrics") }
         }
     }
@@ -434,6 +451,7 @@ class RawRadioMetricsTracker(
                     phy = p[7]
                 )
             }
+            syncServicePacketCount = props.getProperty("syncServicePacketCount")?.toIntOrNull() ?: 0
         }
     }
 

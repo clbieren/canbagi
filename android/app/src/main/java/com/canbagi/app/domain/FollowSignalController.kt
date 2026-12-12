@@ -38,7 +38,9 @@ data class NearbyCallItem(
     val uploadedToServer: Boolean = false,
     val senderDeviceIdHex: String? = null,
     val isNotHeard: Boolean = false,
-    val isRenewed: Boolean = false
+    val isRenewed: Boolean = false,
+    val isRelayed: Boolean = false,
+    val carrierIdHash: String? = null
 ) {
     val isStale: Boolean get() = ageMinutes >= STALE_THRESHOLD_MINUTES
     val signalLevel: SignalStrengthLevel get() = SignalStrengthLevel.fromRssiDbm(rssiDbm)
@@ -48,19 +50,22 @@ data class NearbyCallItem(
         if (peopleCount != null && peopleCount > 0) "$ageMinutes dk önce duyuldu · $peopleCount kişi"
         else "$ageMinutes dk önce duyuldu"
 
+    fun relayedSummaryLabel(): String = "Aktarılan · $ageMinutes dk önce"
+
     companion object {
         const val STALE_THRESHOLD_MINUTES: Int = 30
     }
 }
 
 /**
- * Faz 10 G3 — "Çevremde" liste sıralaması: güncel ve en güçlü sinyal ÜSTTE, eski (30 dk+) altta.
- * RSSI yalnızca SIRA ölçütüdür, mesafe hesabı YAPILMAZ.
+ * Faz 10 G3 + Faz 14 K6 — "Çevremde" liste sıralaması:
+ * Doğrudan duyulanlar HER ZAMAN üstte, aktarılanlar altta; kendi içinde güncel ve en güçlü sinyal üstte.
  */
 object NearbyCallSorter {
     fun sort(items: List<NearbyCallItem>): List<NearbyCallItem> =
         items.sortedWith(
-            compareBy<NearbyCallItem> { it.isStale }
+            compareBy<NearbyCallItem> { it.isRelayed }
+                .thenBy { it.isStale }
                 .thenByDescending { it.rssiDbm ?: Int.MIN_VALUE }
                 .thenBy { it.ageMinutes }
         )

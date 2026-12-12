@@ -32,7 +32,10 @@ data class MessageEntity(
     val firstSeenMs: Long,
     val lastUpdatedMs: Long,
     val sightingCount: Int,
-    val uploadedToServer: Boolean
+    val uploadedToServer: Boolean,
+    val hopCount: Int = 0,
+    val carrierIdHash: String? = null,
+    val relayedReceivedMs: Long? = null
 )
 
 @Entity(tableName = "sightings")
@@ -87,7 +90,7 @@ interface CanBagiDao {
 
 @Database(
     entities = [MessageEntity::class, SightingEntity::class, OutboxEntity::class, AckEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = true
 )
 abstract class CanBagiDatabase : RoomDatabase() {
@@ -96,11 +99,20 @@ abstract class CanBagiDatabase : RoomDatabase() {
     companion object {
         const val DB_NAME = "canbagi_encrypted.db"
 
+        val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE messages ADD COLUMN hopCount INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE messages ADD COLUMN carrierIdHash TEXT")
+                db.execSQL("ALTER TABLE messages ADD COLUMN relayedReceivedMs INTEGER")
+            }
+        }
+
         fun openEncrypted(context: Context): CanBagiDatabase {
             System.loadLibrary("sqlcipher")
             val passphrase = KeystoreDbKeyWrapper.getOrCreatePassphrase(context)
             val factory = SupportOpenHelperFactory(passphrase)
             return Room.databaseBuilder(context.applicationContext, CanBagiDatabase::class.java, DB_NAME)
+                .addMigrations(MIGRATION_1_2)
                 .openHelperFactory(factory)
                 .build()
         }
@@ -136,7 +148,10 @@ class RoomSqlCipherLocalStore(
                     firstSeenMs = e.firstSeenMs,
                     lastUpdatedMs = e.lastUpdatedMs,
                     sightingCount = e.sightingCount,
-                    uploadedToServer = e.uploadedToServer
+                    uploadedToServer = e.uploadedToServer,
+                    hopCount = e.hopCount,
+                    carrierIdHash = e.carrierIdHash,
+                    relayedReceivedMs = e.relayedReceivedMs
                 ),
                 nowMs = e.lastUpdatedMs
             )
@@ -208,6 +223,9 @@ class RoomSqlCipherLocalStore(
         firstSeenMs = firstSeenMs,
         lastUpdatedMs = lastUpdatedMs,
         sightingCount = sightingCount,
-        uploadedToServer = uploadedToServer
+        uploadedToServer = uploadedToServer,
+        hopCount = hopCount,
+        carrierIdHash = carrierIdHash,
+        relayedReceivedMs = relayedReceivedMs
     )
 }

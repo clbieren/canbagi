@@ -76,6 +76,59 @@ class SyncEngine(
     fun findRecord(messageIdHex: String): StoredMessageRecord? =
         store.findByKey(InMemoryMessageStore.keyForMessageId(messageIdHex))
 
+    fun relayableRecordCount(): Int {
+        val maxHop = config.effectiveMaxHop()
+        return store.allRecords().count { rec ->
+            val hex = rec.messageIdHex ?: return@count false
+            val meta = recordMeta[hex] ?: return@count false
+            !rec.uploadedToServer &&
+                !verifiedServerAcks.containsKey(hex) &&
+                meta.hopCount < maxHop
+        }
+    }
+
+    fun exportServerAcks(): List<SignedServerAck> =
+        verifiedServerAcks.values.sortedBy { it.messageIdHex() }
+
+    fun ingestDirectFullPacketUnverified(
+        sourcePayload: ByteArray,
+        batteryPercent: Int?,
+        isTombstone: Boolean,
+        nowMs: Long,
+        trustLevel: TrustLevel = TrustLevel.LOW_UNREGISTERED
+    ): UpsertResult {
+        val decoded = FullPacketCodec.decode(sourcePayload)
+        val msgIdHex = decoded.messageId.toHex()
+        val key = InMemoryMessageStore.keyForMessageId(msgIdHex)
+        val stored = StoredMessageRecord(
+            key = key,
+            messageIdHex = msgIdHex,
+            kisaIdHex = decoded.kisaId.toHex(),
+            seq = decoded.seq,
+            ageMinutes = decoded.ageMinutes,
+            batteryPercent = batteryPercent,
+            payloadBytes = sourcePayload.copyOf(),
+            trustLevel = trustLevel,
+            isTombstone = isTombstone,
+            firstSeenMs = nowMs,
+            lastUpdatedMs = nowMs,
+            sightingCount = 1,
+            uploadedToServer = verifiedServerAcks.containsKey(msgIdHex),
+            hopCount = 0
+        )
+        val result = store.upsert(stored, nowMs)
+        if (result == UpsertResult.INSERTED || result == UpsertResult.UPDATED_NEWER_SEQ) {
+            recordMeta[msgIdHex] = SyncRecordMeta(
+                messageId = decoded.messageId.copyOf(),
+                sourceDeviceId = decoded.deviceId.copyOf(),
+                lastCarrierDeviceId = localDeviceId.copyOf(),
+                hopCount = 0,
+                seenCarriers = linkedSetOf(localDeviceIdHex)
+            )
+        }
+        return result
+    }
+
     /**
      * Yerel cihazda olusturulan veya dogrudan afetzededen (hop=0) alinan gecerli tam paketi depolar.
      */
@@ -295,7 +348,8 @@ class SyncEngine(
         frameBytes: ByteArray,
         nowMs: Long,
         resolveSourcePublicKey: (deviceIdHex: String) -> ByteArray?,
-        resolveCarrierPublicKey: (carrierDeviceIdHex: String) -> ByteArray?
+        resolveCarrierPublicKey: (carrierDeviceIdHex: String) -> ByteArray?,
+        allowUnverifiedSource: Boolean = false
     ): SyncReceiveReport {
         val frame = SyncCodec.decodeTransfer(
             bytes = frameBytes,
@@ -335,20 +389,26 @@ class SyncEngine(
                 continue
             }
             val carrierPub = resolveCarrierPublicKey(carrierHex)
-            if (carrierPub == null || !DeviceIdDeriver.matches(carrierPub, rec.carrierDeviceId)) {
+            if (carrierPub != null) {
+                if (!DeviceIdDeriver.matches(carrierPub, rec.carrierDeviceId)) {
+                    rejectedRecords++
+                    reasons += "UNKNOWN_CARRIER_KEY:$carrierHex"
+                    continue
+                }
+                val hopInput = SyncCodec.hopSigningInput(
+                    messageId = msgId,
+                    hopCount = rec.hopCount,
+                    carrierDeviceId = rec.carrierDeviceId,
+                    carrierHopTimestampSec = rec.carrierHopTimestampSec
+                )
+                if (!verifier.verify(hopInput, rec.carrierSig, carrierPub)) {
+                    rejectedRecords++
+                    reasons += "BAD_CARRIER_SIG:$msgHex"
+                    continue
+                }
+            } else if (!allowUnverifiedSource) {
                 rejectedRecords++
                 reasons += "UNKNOWN_CARRIER_KEY:$carrierHex"
-                continue
-            }
-            val hopInput = SyncCodec.hopSigningInput(
-                messageId = msgId,
-                hopCount = rec.hopCount,
-                carrierDeviceId = rec.carrierDeviceId,
-                carrierHopTimestampSec = rec.carrierHopTimestampSec
-            )
-            if (!verifier.verify(hopInput, rec.carrierSig, carrierPub)) {
-                rejectedRecords++
-                reasons += "BAD_CARRIER_SIG:$msgHex"
                 continue
             }
 
@@ -362,20 +422,23 @@ class SyncEngine(
             }
             val sourceDevHex = preDecoded.deviceId.toHex()
             val sourcePub = resolveSourcePublicKey(sourceDevHex)
-            if (sourcePub == null) {
+            val verifiedSource = if (sourcePub != null) {
+                try {
+                    FullPacketCodec.decode(
+                        bytes = rec.sourcePayload,
+                        publicKeyX509 = sourcePub,
+                        verifier = verifier
+                    )
+                } catch (_: Exception) {
+                    rejectedRecords++
+                    reasons += "BAD_SOURCE_SIG:$msgHex"
+                    continue
+                }
+            } else if (allowUnverifiedSource) {
+                preDecoded
+            } else {
                 rejectedRecords++
                 reasons += "UNKNOWN_SOURCE_KEY:$sourceDevHex"
-                continue
-            }
-            val verifiedSource = try {
-                FullPacketCodec.decode(
-                    bytes = rec.sourcePayload,
-                    publicKeyX509 = sourcePub,
-                    verifier = verifier
-                )
-            } catch (_: Exception) {
-                rejectedRecords++
-                reasons += "BAD_SOURCE_SIG:$msgHex"
                 continue
             }
 
@@ -391,6 +454,11 @@ class SyncEngine(
                 continue
             }
 
+            val resolvedTrust = if (sourcePub != null && carrierPub != null) {
+                TrustLevel.HIGH_REGISTERED
+            } else {
+                TrustLevel.LOW_UNREGISTERED
+            }
             val stored = StoredMessageRecord(
                 key = InMemoryMessageStore.keyForMessageId(msgHex),
                 messageIdHex = msgHex,
@@ -399,12 +467,15 @@ class SyncEngine(
                 ageMinutes = verifiedSource.ageMinutes,
                 batteryPercent = rec.batteryPercent,
                 payloadBytes = rec.sourcePayload.copyOf(),
-                trustLevel = TrustLevel.HIGH_REGISTERED,
+                trustLevel = resolvedTrust,
                 isTombstone = rec.isTombstone,
                 firstSeenMs = nowMs,
                 lastUpdatedMs = nowMs,
                 sightingCount = rec.sightingCount,
-                uploadedToServer = verifiedServerAcks.containsKey(msgHex)
+                uploadedToServer = verifiedServerAcks.containsKey(msgHex),
+                hopCount = rec.hopCount,
+                carrierIdHash = carrierHex.take(4),
+                relayedReceivedMs = nowMs
             )
             when (store.upsert(stored, nowMs)) {
                 UpsertResult.INSERTED, UpsertResult.UPDATED_NEWER_SEQ -> {

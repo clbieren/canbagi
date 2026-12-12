@@ -16,10 +16,13 @@ class NearbyCallsRepository(
     private val rssiProvider: (kisaIdHex: String) -> Int? = { null },
     private val rawMetricsTracker: RawRadioMetricsTracker? = null,
     private val clock: Clock? = null,
-    private val notHeardThresholdMs: Long = 120_000L
+    private val notHeardThresholdMs: Long = 120_000L,
+    private val sessionRecorder: SessionRecorder? = null
 ) {
     private var isTabOpen: Boolean = false
     private val seenActiveKeys = LinkedHashSet<String>()
+    private val knownRelayedMessageIds = LinkedHashSet<String>()
+    private val mergedDirectMessageIds = LinkedHashSet<String>()
 
     private val _calls = MutableStateFlow<List<NearbyCallItem>>(emptyList())
     val calls: StateFlow<List<NearbyCallItem>> = _calls.asStateFlow()
@@ -72,10 +75,16 @@ class NearbyCallsRepository(
 
         val firstByKisa = HashMap<String, Int>()
         val firstBySenderDeviceId = HashMap<String, Int>()
+        val firstByMessageId = HashMap<String, Int>()
         for (i in 0 until n) {
             val kisa = displayable[i].kisaIdHex
             if (kisa.isNotBlank()) {
                 val prev = firstByKisa.putIfAbsent(kisa, i)
+                if (prev != null) union(prev, i)
+            }
+            val msgId = displayable[i].messageIdHex?.takeIf { it.isNotBlank() }
+            if (msgId != null) {
+                val prev = firstByMessageId.putIfAbsent(msgId, i)
                 if (prev != null) union(prev, i)
             }
             val senderId = metas[i].senderDeviceIdHex?.takeIf { it.isNotBlank() }
@@ -93,31 +102,57 @@ class NearbyCallsRepository(
         val nowMs = clock?.monotonicMs()
         val items = mutableListOf<NearbyCallItem>()
         for (indices in groupedIndices.values) {
-            val newestIdx = indices.maxWith(
+            val directIndices = indices.filter { displayable[it].hopCount == 0 }
+            val hasDirect = directIndices.isNotEmpty()
+            val candidatePool = if (hasDirect) directIndices else indices
+
+            val msgIdsInGroup = indices.mapNotNull { displayable[it].messageIdHex }.distinct()
+            if (!hasDirect) {
+                knownRelayedMessageIds.addAll(msgIdsInGroup)
+            } else {
+                for (mId in msgIdsInGroup) {
+                    if (knownRelayedMessageIds.contains(mId) && mergedDirectMessageIds.add(mId)) {
+                        sessionRecorder?.record(
+                            nowMs ?: 0L,
+                            SessionEventType.RELAY_DIRECT_MERGE,
+                            "msg_id" to mId.take(6)
+                        )
+                    }
+                }
+            }
+
+            val newestIdx = candidatePool.maxWith(
                 compareBy<Int> { displayable[it].lastUpdatedMs }
                     .thenBy { displayable[it].seq }
                     .thenBy { if (displayable[it].key.startsWith("msg:")) 1 else 0 }
             )
             val latestRec = displayable[newestIdx]
             val latestKisaHex = latestRec.kisaIdHex
-            val sameKisaIndices = indices.filter { displayable[it].kisaIdHex == latestKisaHex }
+            val sameKisaIndices = candidatePool.filter { displayable[it].kisaIdHex == latestKisaHex }
             val primaryIdx = sameKisaIndices.firstOrNull { displayable[it].key.startsWith("msg:") } ?: newestIdx
             val primary = displayable[primaryIdx]
 
             val miniMeta = sameKisaIndices
                 .map { metas[it] }
                 .firstOrNull { it.peopleCount != null || it.batteryPercent != null || it.accuracyMeters != null || it.senderDeviceIdHex != null }
-                ?: indices.map { metas[it] }.firstOrNull { it.senderDeviceIdHex != null }
+                ?: candidatePool.map { metas[it] }.firstOrNull { it.senderDeviceIdHex != null }
                 ?: MiniBeaconMetadata()
 
             val senderDeviceId = indices.firstNotNullOfOrNull { metas[it].senderDeviceIdHex }
             val distinctKisaIds = indices.map { displayable[it].kisaIdHex }.distinct()
             val maxSighting = indices.maxOf { displayable[it].sightingCount }
-            val minAge = sameKisaIndices.minOf { displayable[it].ageMinutes }
+            val baseAge = sameKisaIndices.minOf { displayable[it].ageMinutes }
+            val effectiveAge = if (!hasDirect && nowMs != null) {
+                val refMs = primary.relayedReceivedMs ?: primary.firstSeenMs
+                val elapsedMin = ((nowMs - refMs).coerceAtLeast(0L) / 60_000L).toInt()
+                baseAge + elapsedMin
+            } else {
+                baseAge
+            }
             val anyUploaded = indices.any { displayable[it].uploadedToServer || store.isAcked(displayable[it].key) }
-            val maxUpdatedMs = indices.maxOf { displayable[it].lastUpdatedMs }
+            val maxUpdatedMs = candidatePool.maxOf { displayable[it].lastUpdatedMs }
 
-            val isNotHeard = senderDeviceId == null &&
+            val isNotHeard = hasDirect && senderDeviceId == null &&
                 nowMs != null &&
                 (nowMs - maxUpdatedMs) > notHeardThresholdMs
 
@@ -125,21 +160,23 @@ class NearbyCallsRepository(
                 NearbyCallItem(
                     recordKey = primary.key,
                     kisaIdHex = latestKisaHex,
-                    ageMinutes = minAge,
+                    ageMinutes = effectiveAge,
                     sightingCount = maxSighting,
                     peopleCount = miniMeta.peopleCount,
                     batteryPercent = miniMeta.batteryPercent ?: primary.batteryPercent,
                     accuracyMeters = miniMeta.accuracyMeters,
-                    rssiDbm = rssiProvider(latestKisaHex),
+                    rssiDbm = if (hasDirect) rssiProvider(latestKisaHex) else null,
                     uploadedToServer = anyUploaded,
                     senderDeviceIdHex = senderDeviceId,
                     isNotHeard = isNotHeard,
-                    isRenewed = distinctKisaIds.size > 1
+                    isRenewed = distinctKisaIds.size > 1,
+                    isRelayed = !hasDirect,
+                    carrierIdHash = if (hasDirect) null else primary.carrierIdHash
                 )
             )
         }
 
-        val activeItems = items.filter { !it.isNotHeard }
+        val activeItems = items.filter { !it.isNotHeard && !it.isRelayed }
         val activeKeys = activeItems.map { it.senderDeviceIdHex ?: it.kisaIdHex }.toSet()
         activeBadgeKeys = activeKeys
         rawMetricsTracker?.onListedCount(items.size)

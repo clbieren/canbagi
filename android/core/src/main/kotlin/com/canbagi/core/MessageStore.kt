@@ -21,7 +21,10 @@ data class StoredMessageRecord(
     val firstSeenMs: Long,
     val lastUpdatedMs: Long,
     val sightingCount: Int = 1,
-    val uploadedToServer: Boolean = false
+    val uploadedToServer: Boolean = false,
+    val hopCount: Int = 0,
+    val carrierIdHash: String? = null,
+    val relayedReceivedMs: Long? = null
 ) {
     override fun equals(other: Any?): Boolean =
         this === other || (other is StoredMessageRecord && key == other.key && seq == other.seq &&
@@ -72,6 +75,25 @@ class InMemoryMessageStore(
     override fun upsert(record: StoredMessageRecord, nowMs: Long): UpsertResult {
         pruneExpired(nowMs)
 
+        // G5(a): Ayni message_id farkli anahtarlar altinda (orn. msg:<id> aktarilan vs msg:<id>:<seq> dogrudan) tutuluyorsa tekillestir
+        val sameMsgOtherKeys = if (!record.messageIdHex.isNullOrBlank()) {
+            records.values.filter { it.key != record.key && it.messageIdHex == record.messageIdHex }
+        } else {
+            emptyList()
+        }
+        val directSibling = sameMsgOtherKeys.firstOrNull { it.hopCount == 0 }
+        if (directSibling != null && record.hopCount > 0) {
+            val fSibling = SeqWrapHelper.compareFreshness(
+                currentSeq = directSibling.seq,
+                currentAgeMinutes = directSibling.ageMinutes,
+                candidateSeq = record.seq,
+                candidateAgeMinutes = record.ageMinutes
+            )
+            if (fSibling <= 0 && !(record.isTombstone && !directSibling.isTombstone)) {
+                return UpsertResult.IGNORED_STALE_OR_DUPLICATE
+            }
+        }
+
         val existing = records[record.key]
         if (existing != null) {
             val freshness = SeqWrapHelper.compareFreshness(
@@ -80,8 +102,14 @@ class InMemoryMessageStore(
                 candidateSeq = record.seq,
                 candidateAgeMinutes = record.ageMinutes
             )
-            // Aynı seq/age veya daha eski ise yalnızca gözlem sayısını artır
-            if (freshness <= 0 && !(record.isTombstone && !existing.isTombstone)) {
+            val directWinsRelayed = existing.hopCount > 0 && record.hopCount == 0
+            val relayedAfterDirectIgnored = existing.hopCount == 0 && record.hopCount > 0 &&
+                freshness <= 0 && !(record.isTombstone && !existing.isTombstone)
+            if (relayedAfterDirectIgnored) {
+                return UpsertResult.IGNORED_STALE_OR_DUPLICATE
+            }
+            // Aynı seq/age veya daha eski ise (dogrudan kazanma haric) yalnızca gözlem sayısını artır
+            if (!directWinsRelayed && freshness <= 0 && !(record.isTombstone && !existing.isTombstone)) {
                 records[record.key] = existing.copy(
                     sightingCount = existing.sightingCount + 1,
                     lastUpdatedMs = maxOf(existing.lastUpdatedMs, nowMs)
@@ -93,12 +121,19 @@ class InMemoryMessageStore(
                 firstSeenMs = existing.firstSeenMs,
                 lastUpdatedMs = nowMs,
                 sightingCount = existing.sightingCount + 1,
-                trustLevel = if (existing.trustLevel.priority > record.trustLevel.priority) existing.trustLevel else record.trustLevel
+                trustLevel = if (existing.trustLevel.priority > record.trustLevel.priority) existing.trustLevel else record.trustLevel,
+                hopCount = if (directWinsRelayed) 0 else record.hopCount,
+                carrierIdHash = if (directWinsRelayed) null else record.carrierIdHash,
+                relayedReceivedMs = if (directWinsRelayed) null else record.relayedReceivedMs
             )
             records[record.key] = merged
             currentBytes += merged.payloadBytes.size.toLong()
             evictIfNeeded(protectedKey = record.key)
             return UpsertResult.UPDATED_NEWER_SEQ
+        }
+
+        if (record.hopCount == 0 && sameMsgOtherKeys.isNotEmpty()) {
+            sameMsgOtherKeys.filter { it.hopCount > 0 }.forEach { removeInternal(it.key) }
         }
 
         // Yeni kayıt eklenmeden önce kapasite doluysa en düşük öncelikli kurbanı bul
@@ -124,7 +159,12 @@ class InMemoryMessageStore(
 
     override fun pruneExpired(nowMs: Long): Int {
         val expiredKeys = records.values
-            .filter { !it.isTombstone && (nowMs - it.lastUpdatedMs) > config.ttlMs }
+            .filter {
+                if (it.isTombstone) return@filter false
+                val sourceAgeMs = if (it.hopCount > 0) it.ageMinutes.toLong() * 60_000L else 0L
+                val effectiveAgeMs = sourceAgeMs + (nowMs - it.lastUpdatedMs)
+                effectiveAgeMs > config.ttlMs
+            }
             .map { it.key }
         for (k in expiredKeys) {
             removeInternal(k)
