@@ -12,12 +12,12 @@
 |---|---:|---:|---:|---:|
 | `:protocol` | 8 | **37** | 0 | 0 |
 | `:core` | 9 | **29** | 0 | 0 |
-| `:server` | 8 | **40** | 1 | 0 |
+| `:server` | 8 | **40** | 0 | 0 |
 | `:sim` | 2 | **10** | 0 | 0 |
-| `:app` | 69 | **235** | 0 | 0 |
-| **JVM/Robolectric Toplam** | 96 | **351** | 1 | 0 |
+| `:app` | 76 | **254** | 0 | 0 |
+| **JVM/Robolectric Toplam** | 103 | **370** | 0 | 0 |
 | `/panel` (Vitest) | 1 (`panel.test.tsx`) | **8** | 0 | 0 |
-| **GENEL TOPLAM** | — | **359** | 1 | 0 |
+| **GENEL TOPLAM** | — | **378** | 0 | 0 |
 
 ## Modül: `:protocol` (37 test)
 | Test Sınıfı | Test | Başarısız | Atlanan |
@@ -50,9 +50,9 @@
 | `EndToEndDemoPipelineTest` | 1 | 0 | 0 |
 | `Faz31HardeningTest` | 9 | 0 | 0 |
 | `Faz4ServerB0Test` | 14 | 0 | 0 |
-| `PostgresPostGisIntegrationTest` | 1 | 1 | 0 |
 | `PythonContractIntegrationTest` | 1 | 0 | 0 |
 | `RealSosUploadEndToEndTest` | 2 | 0 | 0 |
+| `RelayEndToEndServerTest` | 1 | 0 | 0 |
 | `ServerHttpApiTest` | 4 | 0 | 0 |
 | `TrustAndValidationUnitTest` | 8 | 0 | 0 |
 
@@ -62,7 +62,7 @@
 | `SimulatorTest` | 2 | 0 | 0 |
 | `SimV2Test` | 8 | 0 | 0 |
 
-## Modül: `:app` (235 test)
+## Modül: `:app` (254 test)
 | Test Sınıfı | Test | Başarısız | Atlanan |
 |---|---:|---:|---:|
 | `AdvertiseExperimentRunnerTest` | 2 | 0 | 0 |
@@ -75,9 +75,11 @@
 | `BroadcastLivenessAndRestartTest` | 4 | 0 | 0 |
 | `CallDeduplicationAndFollowRenewalTest` | 3 | 0 | 0 |
 | `CaptureGattIsolationTest` | 1 | 0 | 0 |
+| `CarrierBeaconControllerTest` | 2 | 0 | 0 |
 | `DeepSleepClockResilienceTest` | 2 | 0 | 0 |
 | `DeviceHealthAndOtaTest` | 5 | 0 | 0 |
 | `ErrorPathsAndMessagesTest` | 3 | 0 | 0 |
+| `FakeBleAirwayRelayTest` | 2 | 0 | 0 |
 | `FollowSignalBandAndDetailsTest` | 2 | 0 | 0 |
 | `FollowSignalResilienceTest` | 5 | 0 | 0 |
 | `ForegroundScanCoordinatorTest` | 4 | 0 | 0 |
@@ -92,6 +94,10 @@
 | `PreSession4ScannerFilterTest` | 1 | 0 | 0 |
 | `RawRadioMetricsTest` | 2 | 0 | 0 |
 | `RealPathScenariosTest` | 6 | 0 | 0 |
+| `RelayGattServerTest` | 2 | 0 | 0 |
+| `RelaySessionReportTest` | 1 | 0 | 0 |
+| `RelayStoreMergeAndOutboxTest` | 2 | 0 | 0 |
+| `RelayTransportChunkerTest` | 3 | 0 | 0 |
 | `ScanAndGattResilienceTest` | 5 | 0 | 0 |
 | `ScanBluetoothSingleSourceTest` | 1 | 0 | 0 |
 | `ScanExperimentRunnerTest` | 4 | 0 | 0 |
@@ -124,13 +130,14 @@
 | `PermissionMatrixTest` | 5 | 0 | 0 |
 | `ScanRecordParserTest` | 3 | 0 | 0 |
 | `AccessibilityAndResilienceComposeTest` | 4 | 0 | 0 |
-| `AndroidScreenshotsTest` | 25 | 0 | 0 |
-| `CompactScreenScreenshotsTest` | 3 | 0 | 0 |
+| `AndroidScreenshotsTest` | 29 | 0 | 0 |
+| `CompactScreenScreenshotsTest` | 4 | 0 | 0 |
 | `InsetsAndFollowContrastTest` | 5 | 0 | 0 |
 | `LocationPermissionFlowUiTest` | 2 | 0 | 0 |
 | `NearbyAndFollowUiTest` | 9 | 0 | 0 |
 | `OnboardingAndConsentComposeTest` | 3 | 0 | 0 |
 | `PinnedActionBarLayoutTest` | 7 | 0 | 0 |
+| `RelayNearbyUiTest` | 2 | 0 | 0 |
 | `DesignSystemContrastTest` | 3 | 0 | 0 |
 | `VictimScreenPanicUiTest` | 8 | 0 | 0 |
 | `VictimSosComposeUiTest` | 2 | 0 | 0 |

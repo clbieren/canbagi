@@ -49,10 +49,17 @@ class RelayTransportChunkerTest {
         val chunks = RelayTransportChunker.split(sample, sessionId = 42, maxChunkBytes = 208) // 200 B slice -> 2 chunks
         assertEquals("400 B yuk 200 B dilimle 2 parcaya bolunmelidir", 2, chunks.size)
 
-        // 1) Sırasız parça (0 olmadan 1 geldi)
+        // 1) Sırasız parça (0 olmadan 1 geldi + 3 parçalı akışta 0'dan sonra 2 geldi)
         val r1 = RelayChunkReassembler()
         assertThrows("Ilk parca 0 degilse RelayTransportException atilmalidir", RelayTransportException::class.java) {
             r1.acceptChunk(chunks[1])
+        }
+        val threeChunks = RelayTransportChunker.split(ByteArray(500) { 0x33 }, sessionId = 43, maxChunkBytes = 208)
+        assertEquals("500 B yuk 200 B dilimlerle 3 parca olmalidir", 3, threeChunks.size)
+        val r1Mid = RelayChunkReassembler()
+        assertNull("Ilk parca 0 kabul edilmelidir", r1Mid.acceptChunk(threeChunks[0]))
+        assertThrows("Parca 0 sonrasi sira atlayip 2 gelirse RelayTransportException atilmalidir", RelayTransportException::class.java) {
+            r1Mid.acceptChunk(threeChunks[2])
         }
 
         // 2) Bozuk magic

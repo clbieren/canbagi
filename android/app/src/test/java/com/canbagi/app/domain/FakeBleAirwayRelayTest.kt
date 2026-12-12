@@ -230,8 +230,14 @@ class FakeBleAirwayRelayTest {
         assertEquals("C'deki kayit hop=1 olmalidir", 1, storedOnC!!.hopCount)
         assertEquals("C kendi sighting kaydini da olusturmalidir", 1, storeC.pendingSightingIds().size)
 
-        // K4: hop=1 kayit C'de tekrar tasinabilir sayilmaz (hop>=maxHop -> 0)
+        // K4: hop=1 kayit C'de tekrar tasinabilir sayilmaz (hop>=maxHop -> 0) ve C kimseye aktarim cercevesinde gondermemeli
         assertEquals("hop=1 kayit C'de tekrar aktarilmamalidir (K4)", 0, syncC.relayableRecordCount())
+        val transferFromC = syncC.buildTransferFrameBytes(
+            peerDeviceId = ByteArray(8) { 0x77 },
+            peerSummaryBytes = com.canbagi.core.sync.SyncCodec.encodeSummary(com.canbagi.core.sync.SummaryVectorFrame(0, 1, emptyList(), emptyList())),
+            nowEpochSec = clock.epochSecondsHint()
+        )
+        assertEquals("C hop=1 kaydi baska ese hicbir sekilde aktarmamalidir", 0, com.canbagi.core.sync.SyncCodec.decodeTransfer(transferFromC, maxHopAllowed = 2).records.size)
 
         // Cooldown bittikten sonra (65 sn) bile C aynı (messageId, seq) kaydı tekrar çekmez
         nowMs += 65_000L
