@@ -261,27 +261,33 @@ Beklenen (doğrulanmadı): rozet **"Sunucuya İletildi"**, olay panelde görün�
 
 ### Zorunlu Önkoşullar
 1. Üç telefonda da Ayarlar/Sihirbaz **"Pil Ayarını Aç"** düğmesine basılıp *"Kısıtlama yok"* + Otomatik başlatma verilir; **`canbagi_seans_raporu.txt` içinde `Pil ayari intent: acildi` ve `ignoringBatteryOpt: true`** doğrulanır.
-2. Tüm telefonlar **şarjsız**, **USB çıkarık**; Google **nRF Connect** yüklü; Debug APK'da Ayarlar → **"Aktarım"** anahtarı **AÇIK** (varsayılan açık).
-3. **Adlandırma kuralı:** Her senaryo bloğu sonunda dışa aktarılan raporlar **`rapor_<rol>_<model>_<adım aralığı>.txt`** adıyla kaydedilir (ör. `rapor_C_samsung_adim1-2.txt`).
+2. Tüm telefonlar **şarjsız**, **USB çıkarık**; Google **nRF Connect** yüklü; Debug APK'da Ayarlar → **"Aktarım"** anahtarı **AÇIK** (varsayılan açık). Ayrıca ana/Hazır sekmesindeyken (**Çevremde sekmesi açık tutulmadan**) arka planda aktarım ve yakalamanın çalıştığı da kontrol edilir.
+3. **Kurulum ve Room Şema Geçişi (v1 → v2) Kontrolü:**
+   - **Realme** cihazına yeni APK'yı eski sürümün **ÜSTÜNE** kurun (kaldırmadan).
+   - **Xiaomi** ve **Samsung** cihazlarına eski uygulamayı **kaldırıp temiz** kurun.
+   - Açılışta çökme veya `"Kayıtlar açılamadı"` uyarısı görülürse mutlaka **Ölçüm Notu** alanına ve rapora yazın.
+4. **Adlandırma kuralı:** Her senaryo bloğu sonunda dışa aktarılan raporlar **`rapor_<rol>_<model>_<adım aralığı>.txt`** adıyla kaydedilir (ör. `rapor_C_samsung_adim1-2.txt`).
 
 ### Öncelik Sırası *(Zaman azsa ÜST 4 adımı yapın)*
-1. **[ÖNCELİK 1] `A → B → C` Ana Senaryo (`≤15 sn` hedefi):**
-   - `A (Realme)` SOS başlatır.
-   - `B (Xiaomi)` A'nın 2 m yanında `A`'yı Çevremde'de yakalar (GATT ile tam paket alınınca B'de `Taşıyıcı yayını: açık` olur).
-   - `C (Samsung)` A'dan **≥20 m uzağa** (menzil dışı) gider; önce C'nin Çevremde listesinde A'yı duymadığını doğrular → sonra **B'nin 2 m yanına** gelir ve **"Aktarılan · X dk önce"** satırının çıkma süresini kronometreyle ölçer (**Hedef: `≤15 sn`**).
-   - **Gönder:** C ve B'nin `rapor_*.txt` dosyaları (`Relay oturumlari`, `Aktarim gecikmesi (ms)` ve kronometre süresi).
+1. **[ÖNCELİK 1] `A → B → C` Ana Senaryo (`≤15 sn` hedefi; açık alan 20 m kuralı KALDIRILDI):**
+   > *Not: 4. seansta 32,5 m açık alanda −93..−97 dBm okunduğu için yalnızca `≥20 m` uzaklık C'yi A'nın menzili dışına çıkarmaz; bu yüzden yayın gücü düşürme + duvar izolasyonu zorunludur.*
+   - **(a) Yayın gücü + duvar kurulumu:** `A (Realme)` cihazında Ayarlar → **"Yayın gücü (test)" → SOS yayın gücü = `Çok düşük`** seçin (diğer telefonlar varsayılan kalabilir); `A` ile `C` arasında **en az bir duvar** (kapalı oda / koridor ayrımı) olsun.
+   - **(b) ÖN DOĞRULAMA (Zorunlu):** `C (Samsung)` cihazında `A` SOS yayınındayken Çevremde listesinde **`A`'nın 2 dk boyunca GÖRÜNMEDİĞİNİ** doğrulayın ve bu ön bekleme sonunda `C`'nin Seans Raporu'nda `kisa_id` ham paket satırında **`A`'nın `kisa_id`'sinin `0` olduğunu** kontrol edin. *(`C`, `A`'dan tek bir ham paket bile aldıysa test **GEÇERSİZ** sayılır: `A`'yı daha kapalı bir odaya/ikinci duvar arkasına alıp tekrar doğrulayın.)*
+   - **(c) Taşıyıcı üzerinden aktarım:** `B (Xiaomi)` cihazını `A`'nın **1–2 m** yanına koyun (`B` Çevremde'de `A`'yı yakalayıp GATT ile tam paketi alınca `Taşıyıcı yayını: açık` görünür). Ardından `C`'yi **duvarın arkasından `B`'nin 1–2 m yanına** yaklaştırın (`A` hâlâ duvar arkasında).
+   - **(d) Kronometre:** `C` `B`'nin 1–2 m yanına geldiği andan Çevremde'de **"Aktarılan · X dk önce"** satırının çıkışına kadar geçen süreyi kronometreyle ölçün (**Hedef: `≤15 sn`**). Ayrıca **Çevremde sekmesi açık değilken** (Hazır sekmesinde) bildirim/rozet ve aktarımın tetiklenip tetiklenmediğini not edin.
+   - **Gönder:** Ön doğrulama sonrası sıfırlanmamış `C` ve `B` `rapor_<rol>_<model>_adim1.txt` dosyaları (`Yayin gucu (tx_power)`, `Ham paket sayisi`, `Relay oturumlari`, `Aktarim gecikmesi (ms)` ve kronometre süresi) + Room şema geçişi notu.
 2. **[ÖNCELİK 2] Yükleme (AFAD Paneli `localhost:5173`, `≤15 sn` hedefi):**
    - Yönetici PowerShell ile güvenlik duvarı kuralını açın (`New-NetFirewallRule -DisplayName "CanBagi 8080" -Direction Inbound -LocalPort 8080 -Protocol TCP -Action Allow -Profile Any`), PC'de `powershell -ExecutionPolicy Bypass -File tools\session\baslat_yerel.ps1` çalıştırın.
    - Telefonlarda **"Sunucu testi"** ile `GET /health` doğrulayın; sonra `C`'de Wi-Fi'yı açıp aktarılan olayın panelde görünme süresini ölçün (**Hedef: `≤15 sn`**).
-   - **Gönder:** Panel ekran görüntüsü + C'nin `rapor_C_<model>_adim2.txt` dosyası.
+   - **Gönder:** Panel ekran görüntüsü + `rapor_C_<model>_adim2.txt`.
 3. **[ÖNCELİK 3] `nRF Connect X2` (Xiaomi TX Donanım Hızı Testi):**
    - Xiaomi'de CanBağı uygulamasını **KAPATIN**. Xiaomi **nRF Connect → Advertiser** (`Company ID = 0xFFFF`, `100 ms`), Realme **nRF Connect Scanner** (2 dk, 1 m).
    - **Gönder:** 2 dk toplam paket sayısı (Xiaomi donanımı mı yavaş yoksa uygulama ayarı mı kanıtlanır).
 4. **[ÖNCELİK 4] Yayın Deneyi `M1..M5` (Xiaomi yayıncı):**
    - Xiaomi → Realme ve Xiaomi → Samsung (1 m, her mod 60 sn) çalıştırın.
-   - **Gönder:** Xiaomi ve alıcıların `rapor_*.txt` (`ADV_EXPERIMENT` tablosu + `kisa_id` aralık istatistikleri).
+   - **Gönder:** Xiaomi ve alıcıların `rapor_<rol>_<model>_adim4.txt` (`ADV_EXPERIMENT` tablosu + `kisa_id` aralık istatistikleri).
 5. **nRF Connect `X1` / `X3` kıyaslaması:** Uygulama SOS yayını vs nRF Connect ham paket aralıklarını kıyaslayın (**Gönder:** paket/sn tablosu).
-6. **Rolleri Değiştir (`Xiaomi A`, `Realme B`, `Samsung C`):** Adım 1'i ters rollerle tekrarlayın (**Gönder:** `rapor_*.txt`).
+6. **Rolleri Değiştir (`Xiaomi A`, `Realme B`, `Samsung C`):** Adım 1'i ters rollerle (`A` yayın gücü `Çok düşük` + ≥1 duvar + ön doğrulama) tekrarlayın (**Gönder:** `rapor_<rol>_<model>_adim6.txt`).
 7. **Tombstone (`A Güvendeyim`) Relay Yayılımı:** A "Güvendeyim" basınca B → C üzerinden kaydın ve panel olayının kapandığını doğrulayın (**Gönder:** panel görüntüsü + `rapor_*.txt`).
 8. **Ekran Kapalı `10 dk`:** B ve C ekran kilitli 10 dk bekletilip arka planda relay oturumu ve taşıyıcı yayını kontrol edilir (**Gönder:** `rapor_*.txt`).
 9. **Açık Alan Mesafe Tablosu:** `0,5 / 1 / 2 / 5 / 10 / 20 / 32 m` ölçümlerini [rssi_distance_template.csv](docs/phase0/rssi_distance_template.csv) şablonuna yazın (**Gönder:** doldurulmuş CSV).
