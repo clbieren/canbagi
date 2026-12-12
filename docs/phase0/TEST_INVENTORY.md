@@ -14,10 +14,10 @@
 | `:core` | 9 | **29** | 0 | 0 |
 | `:server` | 8 | **40** | 0 | 0 |
 | `:sim` | 2 | **10** | 0 | 0 |
-| `:app` | 76 | **254** | 0 | 0 |
-| **JVM/Robolectric Toplam** | 103 | **370** | 0 | 0 |
+| `:app` | 77 | **258** | 0 | 0 |
+| **JVM/Robolectric Toplam** | 104 | **374** | 0 | 0 |
 | `/panel` (Vitest) | 1 (`panel.test.tsx`) | **8** | 0 | 0 |
-| **GENEL TOPLAM** | — | **378** | 0 | 0 |
+| **GENEL TOPLAM** | — | **382** | 0 | 0 |
 
 ## Modül: `:protocol` (37 test)
 | Test Sınıfı | Test | Başarısız | Atlanan |
@@ -62,7 +62,7 @@
 | `SimulatorTest` | 2 | 0 | 0 |
 | `SimV2Test` | 8 | 0 | 0 |
 
-## Modül: `:app` (254 test)
+## Modül: `:app` (258 test)
 | Test Sınıfı | Test | Başarısız | Atlanan |
 |---|---:|---:|---:|
 | `AdvertiseExperimentRunnerTest` | 2 | 0 | 0 |
@@ -113,6 +113,7 @@
 | `SosMessageReuseTest` | 1 | 0 | 0 |
 | `StaleLocationRadiusTest` | 5 | 0 | 0 |
 | `TimeAwareFollowEstimatorTest` | 4 | 0 | 0 |
+| `TxPowerOverrideTest` | 4 | 0 | 0 |
 | `UploadAndOfflineReconnectTest` | 3 | 0 | 0 |
 | `UploadSelfDiagnosticsTest` | 1 | 0 | 0 |
 | `UploadTriggerTest` | 4 | 0 | 0 |
