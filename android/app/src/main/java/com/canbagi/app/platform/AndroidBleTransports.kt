@@ -535,9 +535,16 @@ class AndroidBleScanner(
     }
 }
 
-class AndroidGattServerTransport(private val context: Context) : GattServerTransport {
+class AndroidGattServerTransport(
+    private val context: Context,
+    private var syncHandler: com.canbagi.app.domain.RelayGattSessionHandler? = null
+) : GattServerTransport {
     private var server: BluetoothGattServer? = null
     private val activeDevices = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    fun attachSyncHandler(handler: com.canbagi.app.domain.RelayGattSessionHandler?) {
+        syncHandler = handler
+    }
 
     @SuppressLint("MissingPermission")
     override fun startServer(fullPacketProvider: () -> ByteArray?): Boolean {
@@ -550,9 +557,16 @@ class AndroidGattServerTransport(private val context: Context) : GattServerTrans
                 val addr = device.address ?: return
                 if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
                     activeDevices.add(addr)
+                    syncHandler?.onConnectionStateChanged(addr, connected = true)
                 } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                     activeDevices.remove(addr)
+                    syncHandler?.onConnectionStateChanged(addr, connected = false)
                 }
+            }
+
+            override fun onMtuChanged(device: BluetoothDevice, mtu: Int) {
+                val addr = device.address ?: return
+                syncHandler?.onMtuChanged(addr, mtu)
             }
 
             override fun onCharacteristicReadRequest(
@@ -561,26 +575,99 @@ class AndroidGattServerTransport(private val context: Context) : GattServerTrans
                 offset: Int,
                 characteristic: BluetoothGattCharacteristic
             ) {
-                val payload = fullPacketProvider()
-                if (characteristic.uuid == SpikeConfig.TEST_FULL_PACKET_CHAR_UUID && payload != null) {
-                    val slice = if (offset >= payload.size) ByteArray(0) else payload.copyOfRange(offset, payload.size)
-                    server?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, slice)
+                if (characteristic.uuid == SpikeConfig.TEST_FULL_PACKET_CHAR_UUID) {
+                    val payload = fullPacketProvider()
+                    if (payload != null) {
+                        val slice = if (offset >= payload.size) ByteArray(0) else payload.copyOfRange(offset, payload.size)
+                        server?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, slice)
+                    } else {
+                        server?.sendResponse(device, requestId, BluetoothGatt.GATT_FAILURE, offset, null)
+                    }
+                    return
+                }
+                val handler = syncHandler
+                val addr = device.address
+                if (handler != null && addr != null && (
+                        characteristic.uuid == SpikeConfig.SYNC_SUMMARY_CHAR_UUID ||
+                        characteristic.uuid == SpikeConfig.SYNC_TRANSFER_CHAR_UUID ||
+                        characteristic.uuid == SpikeConfig.SYNC_ACK_CHAR_UUID
+                    )
+                ) {
+                    val res = handler.onCharacteristicRead(addr, characteristic.uuid)
+                    if (res.success) {
+                        server?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, res.payload)
+                    } else {
+                        server?.sendResponse(device, requestId, BluetoothGatt.GATT_FAILURE, offset, null)
+                    }
                 } else {
                     server?.sendResponse(device, requestId, BluetoothGatt.GATT_FAILURE, offset, null)
+                }
+            }
+
+            override fun onCharacteristicWriteRequest(
+                device: BluetoothDevice,
+                requestId: Int,
+                characteristic: BluetoothGattCharacteristic,
+                preparedWrite: Boolean,
+                responseNeeded: Boolean,
+                offset: Int,
+                value: ByteArray?
+            ) {
+                val handler = syncHandler
+                val addr = device.address
+                val ok = if (handler != null && addr != null && value != null && (
+                        characteristic.uuid == SpikeConfig.SYNC_SUMMARY_CHAR_UUID ||
+                        characteristic.uuid == SpikeConfig.SYNC_TRANSFER_CHAR_UUID ||
+                        characteristic.uuid == SpikeConfig.SYNC_ACK_CHAR_UUID
+                    )
+                ) {
+                    handler.onCharacteristicWrite(addr, characteristic.uuid, value).success
+                } else {
+                    false
+                }
+                if (responseNeeded) {
+                    val status = if (ok) BluetoothGatt.GATT_SUCCESS else BluetoothGatt.GATT_FAILURE
+                    server?.sendResponse(device, requestId, status, offset, if (ok) value else null)
                 }
             }
         }
 
         val opened = runCatching { btManager.openGattServer(context, cb) }.getOrNull() ?: return false
-        val service = BluetoothGattService(SpikeConfig.TEST_SERVICE_UUID, BluetoothGattService.SERVICE_TYPE_PRIMARY)
-        service.addCharacteristic(
+        val primaryFullService = BluetoothGattService(SpikeConfig.TEST_SERVICE_UUID, BluetoothGattService.SERVICE_TYPE_PRIMARY)
+        primaryFullService.addCharacteristic(
             BluetoothGattCharacteristic(
                 SpikeConfig.TEST_FULL_PACKET_CHAR_UUID,
                 BluetoothGattCharacteristic.PROPERTY_READ,
                 BluetoothGattCharacteristic.PERMISSION_READ
             )
         )
-        opened.addService(service)
+        opened.addService(primaryFullService)
+
+        // Faz 14 G2 / K3: Tek BluetoothGattServer icinde ikinci servis olarak SYNC_SERVICE_UUID eklenir
+        val syncService = BluetoothGattService(SpikeConfig.SYNC_SERVICE_UUID, BluetoothGattService.SERVICE_TYPE_PRIMARY)
+        syncService.addCharacteristic(
+            BluetoothGattCharacteristic(
+                SpikeConfig.SYNC_SUMMARY_CHAR_UUID,
+                BluetoothGattCharacteristic.PROPERTY_READ or BluetoothGattCharacteristic.PROPERTY_WRITE,
+                BluetoothGattCharacteristic.PERMISSION_READ or BluetoothGattCharacteristic.PERMISSION_WRITE
+            )
+        )
+        syncService.addCharacteristic(
+            BluetoothGattCharacteristic(
+                SpikeConfig.SYNC_TRANSFER_CHAR_UUID,
+                BluetoothGattCharacteristic.PROPERTY_READ or BluetoothGattCharacteristic.PROPERTY_WRITE or BluetoothGattCharacteristic.PROPERTY_NOTIFY,
+                BluetoothGattCharacteristic.PERMISSION_READ or BluetoothGattCharacteristic.PERMISSION_WRITE
+            )
+        )
+        syncService.addCharacteristic(
+            BluetoothGattCharacteristic(
+                SpikeConfig.SYNC_ACK_CHAR_UUID,
+                BluetoothGattCharacteristic.PROPERTY_READ or BluetoothGattCharacteristic.PROPERTY_WRITE,
+                BluetoothGattCharacteristic.PERMISSION_READ or BluetoothGattCharacteristic.PERMISSION_WRITE
+            )
+        )
+        opened.addService(syncService)
+
         server = opened
         return true
     }
@@ -595,6 +682,72 @@ class AndroidGattServerTransport(private val context: Context) : GattServerTrans
 
     override fun isRunning(): Boolean = server != null
     override fun hasActiveConnections(): Boolean = activeDevices.isNotEmpty()
+}
+
+/**
+ * Faz 14 G3 — Taşıyıcı varlık yayını Android BLE transport (CİHAZ TESTİ BEKLİYOR).
+ * Yalnızca 128-bit SYNC_SERVICE_UUID yayınlar; üretici verisi YOK, LOW_POWER + TX_MEDIUM.
+ */
+class AndroidCarrierBeaconTransport(
+    private val context: Context
+) : com.canbagi.app.domain.CarrierBeaconTransport {
+    private var advCallback: AdvertiseCallback? = null
+
+    @Volatile
+    private var active = false
+
+    @SuppressLint("MissingPermission")
+    override fun isMultipleAdvertisementSupported(): Boolean {
+        val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+        return btManager?.adapter?.isMultipleAdvertisementSupported == true
+    }
+
+    @SuppressLint("MissingPermission")
+    override fun startCarrierBeacon(serviceUuid: java.util.UUID): Boolean {
+        if (BlePermissions.missingPermissions(context).isNotEmpty()) return false
+        val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+        val advertiser = btManager?.adapter?.bluetoothLeAdvertiser ?: return false
+        stopCarrierBeacon()
+
+        val settings = AdvertiseSettings.Builder()
+            .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_POWER)
+            .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_MEDIUM)
+            .setConnectable(true)
+            .setTimeout(0)
+            .build()
+        val data = AdvertiseData.Builder()
+            .setIncludeDeviceName(false)
+            .addServiceUuid(ParcelUuid(serviceUuid))
+            .build()
+
+        val cb = object : AdvertiseCallback() {
+            override fun onStartSuccess(settingsInEffect: AdvertiseSettings?) {
+                active = true
+            }
+
+            override fun onStartFailure(errorCode: Int) {
+                active = false
+                BleErrorTracker.recordAdvertiseFailure(errorCode)
+            }
+        }
+        advCallback = cb
+        return runCatching {
+            advertiser.startAdvertising(settings, data, cb)
+            active = true
+            true
+        }.getOrDefault(false)
+    }
+
+    @SuppressLint("MissingPermission")
+    override fun stopCarrierBeacon() {
+        val cb = advCallback ?: return
+        advCallback = null
+        active = false
+        val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+        runCatching { btManager?.adapter?.bluetoothLeAdvertiser?.stopAdvertising(cb) }
+    }
+
+    override fun isCarrierBeaconActive(): Boolean = active
 }
 
 /**
