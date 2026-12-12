@@ -67,6 +67,14 @@
     <string name="nearby_badge_not_heard">Duyulmuyor</string>
     <string name="nearby_badge_renewed">Bu çağrı yenilenmiş olabilir</string>
     <string name="nearby_heard_with_people">%1$d kez duyuldu · %2$d kişi</string>
+    <string name="nearby_relayed_heard_ago">Aktarılan · %1$d dk önce</string>
+    <string name="nearby_summary_relayed_line">+%1$d aktarılan</string>
+    <string name="nearby_relayed_people">%1$d kişi</string>
+    <string name="nearby_relayed_sheet_title">Doğrudan duyulmuyor</string>
+    <string name="nearby_relayed_sheet_body">Bu çağrı doğrudan duyulmuyor. Takip için yaklaşın.</string>
+    <string name="nearby_relayed_sheet_ok">Tamam</string>
+    <string name="settings_relay_title">Aktarım</string>
+    <string name="settings_relay_subtitle">Çevrimdışı yardım çağrılarını diğer telefonlara aktarır</string>
 
     <!-- Ara (Çağrıyı Takip Et) Ekranı (Faz 10 G4) -->
     <string name="follow_title">Çağrıyı takip et</string>

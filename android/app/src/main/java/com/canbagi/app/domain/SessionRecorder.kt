@@ -109,7 +109,24 @@ data class SessionSummary(
     val outboxOldestAgeSec: Long? = null,
     val lastReconnectUploadDelayMs: Long? = null,
     val reconnectDelayExceededReason: String? = null,
-    val uploadFailureReasonCounts: Map<String, Int> = emptyMap()
+    val uploadFailureReasonCounts: Map<String, Int> = emptyMap(),
+    // Faz 14 G8 aktarım (relay) metrikleri
+    val carrierBeaconDurationMs: Long = 0L,
+    val carrierBeaconStopReasons: Map<String, Int> = emptyMap(),
+    val carrierSeenCountsByHash: Map<String, Int> = emptyMap(),
+    val relaySessionsTotal: Int = 0,
+    val relaySessionsSuccess: Int = 0,
+    val relayFailureReasons: Map<String, Int> = emptyMap(),
+    val relaySessionMinDurationMs: Long? = null,
+    val relaySessionMedDurationMs: Long? = null,
+    val relaySessionMaxDurationMs: Long? = null,
+    val relayedRecordsReceived: Int = 0,
+    val relayedHopDistribution: Map<String, Int> = emptyMap(),
+    val relayLatencyMinMs: Long? = null,
+    val relayLatencyMedMs: Long? = null,
+    val relayLatencyMaxMs: Long? = null,
+    val relayedByCarrierHash: Map<String, Int> = emptyMap(),
+    val relayDirectMergeCount: Int = 0
 ) {
     fun formatText(): String {
         val tiers = when {
@@ -193,6 +210,17 @@ data class SessionSummary(
             if (onboardingSteps.isNotEmpty()) {
                 appendLine("Ilk acilis akisi: ${onboardingSteps.joinToString(" -> ")}")
             }
+            val stopReasonStr = if (carrierBeaconStopReasons.isEmpty()) "yok" else carrierBeaconStopReasons.entries.joinToString(", ") { "${it.key}=${it.value}" }
+            val seenHashStr = if (carrierSeenCountsByHash.isEmpty()) "yok" else carrierSeenCountsByHash.entries.joinToString(", ") { "${it.key}=${it.value}" }
+            val relayFailStr = if (relayFailureReasons.isEmpty()) "yok" else relayFailureReasons.entries.joinToString(", ") { "${it.key}=${it.value}" }
+            val hopDistStr = if (relayedHopDistribution.isEmpty()) "yok" else relayedHopDistribution.entries.joinToString(", ") { "${it.key}=${it.value}" }
+            val byCarrierStr = if (relayedByCarrierHash.isEmpty()) "yok" else relayedByCarrierHash.entries.joinToString(", ") { "${it.key}=${it.value}" }
+            appendLine("Tasiyici yayini: sure=${carrierBeaconDurationMs}ms, durma_nedenleri=[$stopReasonStr]")
+            appendLine("Tasiyici varlik algilanma (4-hex): $seenHashStr")
+            appendLine("Relay oturumlari: basarili=$relaySessionsSuccess/$relaySessionsTotal, sure_ms=(min=${relaySessionMinDurationMs ?: "NA"}, med=${relaySessionMedDurationMs ?: "NA"}, max=${relaySessionMaxDurationMs ?: "NA"}), hatalar=[$relayFailStr]")
+            appendLine("Aktarilan kayitlar: toplam=$relayedRecordsReceived, hop=[$hopDistStr], tasiyici=[$byCarrierStr]")
+            appendLine("Aktarim gecikmesi (ms): min=${relayLatencyMinMs ?: "NA"}, med=${relayLatencyMedMs ?: "NA"}, max=${relayLatencyMaxMs ?: "NA"}")
+            appendLine("Dogrudan-aktarilan birlesme: $relayDirectMergeCount")
             if (processBlocks.isNotEmpty()) {
                 appendLine("SUREC BLOKLARI: ${processBlocks.joinToString(" | ")}")
             }
@@ -316,6 +344,19 @@ class SessionRecorder(
         val uploadFailureReasons = LinkedHashMap<String, Int>()
         var lastReconnectDelayMs: Long? = null
         var lastSlowReason: String? = null
+        var carrierStartMs: Long? = null
+        var carrierDurationMs = 0L
+        val carrierStopReasons = LinkedHashMap<String, Int>()
+        val carrierSeenByHash = LinkedHashMap<String, Int>()
+        var relaySessionsTotal = 0
+        var relaySessionsSuccess = 0
+        val relayFailureReasons = LinkedHashMap<String, Int>()
+        val relayDurationsMs = mutableListOf<Long>()
+        var relayedRecordsReceived = 0
+        val relayedHopDist = LinkedHashMap<String, Int>()
+        val relayLatenciesMs = mutableListOf<Long>()
+        val relayedByCarrier = LinkedHashMap<String, Int>()
+        var relayDirectMergeCount = 0
 
         fun closeCurrentBlockIfAny() {
             if (restarts > 0 || curBlockEvents > 0) {
@@ -444,6 +485,40 @@ class SessionRecorder(
                         batteryChargingSeen = true
                     }
                 }
+                SessionEventType.CARRIER_BEACON_START.name -> {
+                    if (carrierStartMs == null) carrierStartMs = tMs
+                }
+                SessionEventType.CARRIER_BEACON_STOP.name -> {
+                    val s = carrierStartMs
+                    if (s != null && tMs >= s) carrierDurationMs += (tMs - s)
+                    carrierStartMs = null
+                    val r = extractStringField(line, "reason") ?: "OTHER"
+                    carrierStopReasons[r] = (carrierStopReasons[r] ?: 0) + 1
+                }
+                SessionEventType.RELAY_CARRIER_SEEN.name -> {
+                    val h = extractStringField(line, "carrier")?.take(4)
+                    if (!h.isNullOrBlank()) carrierSeenByHash[h] = (carrierSeenByHash[h] ?: 0) + 1
+                }
+                SessionEventType.RELAY_SESSION_START.name -> relaySessionsTotal++
+                SessionEventType.RELAY_SESSION_END.name -> {
+                    if (extractStringField(line, "ok") == "true") relaySessionsSuccess++
+                    else {
+                        val err = extractStringField(line, "err") ?: "ERR"
+                        relayFailureReasons[err] = (relayFailureReasons[err] ?: 0) + 1
+                    }
+                    extractStringField(line, "duration_ms")?.toLongOrNull()?.let { relayDurationsMs.add(it) }
+                }
+                SessionEventType.RELAY_RECORD_RECEIVED.name -> {
+                    relayedRecordsReceived++
+                    val hop = extractStringField(line, "hop") ?: "1"
+                    val hopKey = "hop$hop"
+                    relayedHopDist[hopKey] = (relayedHopDist[hopKey] ?: 0) + 1
+                    extractStringField(line, "carrier")?.take(4)?.let { h ->
+                        if (h.isNotBlank()) relayedByCarrier[h] = (relayedByCarrier[h] ?: 0) + 1
+                    }
+                    extractStringField(line, "latency_ms")?.toLongOrNull()?.let { relayLatenciesMs.add(it) }
+                }
+                SessionEventType.RELAY_DIRECT_MERGE.name -> relayDirectMergeCount++
                 SessionEventType.PREREQ_CHANGE.name -> {
                     extractStringField(line, "step")?.takeIf { it.isNotBlank() }?.let { step ->
                         onboardingSteps.add("$step@${tMs}ms")
@@ -472,6 +547,12 @@ class SessionRecorder(
             val mid = sortedGattDur.size / 2
             if (sortedGattDur.size % 2 == 1) sortedGattDur[mid] else (sortedGattDur[mid - 1] + sortedGattDur[mid]) / 2L
         }
+        fun medianOfLongs(sorted: List<Long>): Long? = if (sorted.isEmpty()) null else {
+            val mid = sorted.size / 2
+            if (sorted.size % 2 == 1) sorted[mid] else (sorted[mid - 1] + sorted[mid]) / 2L
+        }
+        val sortedRelayDur = relayDurationsMs.sorted()
+        val sortedRelayLat = relayLatenciesMs.sorted()
 
         return SessionSummary(
             totalEvents = lines.size,
@@ -523,7 +604,23 @@ class SessionRecorder(
             outboxOldestAgeSec = outboxOldestAgeSec,
             lastReconnectUploadDelayMs = lastReconnectDelayMs,
             reconnectDelayExceededReason = lastSlowReason,
-            uploadFailureReasonCounts = uploadFailureReasons
+            uploadFailureReasonCounts = uploadFailureReasons,
+            carrierBeaconDurationMs = carrierDurationMs,
+            carrierBeaconStopReasons = carrierStopReasons,
+            carrierSeenCountsByHash = carrierSeenByHash,
+            relaySessionsTotal = relaySessionsTotal,
+            relaySessionsSuccess = relaySessionsSuccess,
+            relayFailureReasons = relayFailureReasons,
+            relaySessionMinDurationMs = sortedRelayDur.firstOrNull(),
+            relaySessionMedDurationMs = medianOfLongs(sortedRelayDur),
+            relaySessionMaxDurationMs = sortedRelayDur.lastOrNull(),
+            relayedRecordsReceived = relayedRecordsReceived,
+            relayedHopDistribution = relayedHopDist,
+            relayLatencyMinMs = sortedRelayLat.firstOrNull(),
+            relayLatencyMedMs = medianOfLongs(sortedRelayLat),
+            relayLatencyMaxMs = sortedRelayLat.lastOrNull(),
+            relayedByCarrierHash = relayedByCarrier,
+            relayDirectMergeCount = relayDirectMergeCount
         )
     }
 
@@ -640,7 +737,7 @@ class SessionRecorder(
             val out = LinkedHashMap<String, String>()
             for ((k, v) in raw) {
                 val lowerKey = k.trim().lowercase()
-                if (lowerKey in FORBIDDEN_COORD_KEYS || lowerKey.contains("lat") || lowerKey.contains("lon")) {
+                if (lowerKey in FORBIDDEN_COORD_KEYS || (lowerKey.contains("lat") && !lowerKey.contains("latency")) || lowerKey.contains("lon")) {
                     continue
                 }
                 val safeValue = when (lowerKey) {

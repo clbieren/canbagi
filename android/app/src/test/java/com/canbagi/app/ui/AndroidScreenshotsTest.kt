@@ -20,7 +20,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.canbagi.app.domain.BroadcastLiveness
 import com.canbagi.app.domain.ConsentRecord
 import com.canbagi.app.domain.FollowIndicatorState
@@ -504,6 +506,74 @@ class AndroidScreenshotsTest {
         composeRule.onNodeWithText("Aynı").assertIsDisplayed()
         savePng("28_ara_ayni_koyu.png")
     }
+
+    @Test
+    fun s29_cevremdeAktarilanAcik() {
+        val items = listOf(
+            NearbyCallItem("d1", "a1b2c3d4", ageMinutes = 3, sightingCount = 5, peopleCount = 2, rssiDbm = -60, uploadedToServer = false, isRelayed = false),
+            NearbyCallItem("r1", "deadbeef", ageMinutes = 8, sightingCount = 1, peopleCount = 3, rssiDbm = null, uploadedToServer = false, isRelayed = true, carrierIdHash = "b1b2")
+        )
+        composeRule.setContent {
+            Frame(darkTheme = false, bottomNavTab = 1) {
+                NearbyAroundMeScreen(items = items, isInternetAvailable = false, pendingCount = 2)
+            }
+        }
+        composeRule.onNodeWithTag("nearby_summary_relayed_line").assertIsDisplayed()
+        composeRule.onNodeWithText("Aktarılan · 8 dk önce").assertIsDisplayed()
+        savePng("29_cevremde_aktarilan_acik.png")
+    }
+
+    @Test
+    fun s30_cevremdeAktarilanKoyu() {
+        val items = listOf(
+            NearbyCallItem("d1", "a1b2c3d4", ageMinutes = 3, sightingCount = 5, peopleCount = 2, rssiDbm = -60, uploadedToServer = false, isRelayed = false),
+            NearbyCallItem("r1", "deadbeef", ageMinutes = 8, sightingCount = 1, peopleCount = 3, rssiDbm = null, uploadedToServer = false, isRelayed = true, carrierIdHash = "b1b2")
+        )
+        composeRule.setContent {
+            Frame(darkTheme = true, bottomNavTab = 1) {
+                NearbyAroundMeScreen(items = items, isInternetAvailable = false, pendingCount = 2)
+            }
+        }
+        composeRule.onNodeWithTag("nearby_summary_relayed_line").assertIsDisplayed()
+        savePng("30_cevremde_aktarilan_koyu.png")
+    }
+
+    @Test
+    fun s31_aktarilanBilgiSayfasi() {
+        val items = listOf(
+            NearbyCallItem("r1", "deadbeef", ageMinutes = 8, sightingCount = 1, peopleCount = 3, rssiDbm = null, uploadedToServer = false, isRelayed = true)
+        )
+        composeRule.setContent {
+            Frame(darkTheme = false, bottomNavTab = 1) {
+                NearbyAroundMeScreen(items = items, isInternetAvailable = false, pendingCount = 1)
+            }
+        }
+        composeRule.onNodeWithTag("nearby_call_row_r1").performClick()
+        composeRule.onNodeWithTag("relayed_follow_info_sheet").assertIsDisplayed()
+        savePng("31_aktarilan_bilgi_sayfasi.png")
+    }
+
+    @Test
+    fun s32_ayarlarAktarim() {
+        composeRule.setContent {
+            Frame(darkTheme = false, bottomNavTab = 0) {
+                Box(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+                    RelaySettingsSection(
+                        relayEnabled = true,
+                        carrierState = com.canbagi.app.domain.CarrierBeaconState(
+                            isActive = true,
+                            multiAdvSupported = true,
+                            reasonCode = "AKTIF",
+                            userStatusText = "Taşıyıcı yayını: açık (1 kayıt)"
+                        ),
+                        onToggleRelay = {}
+                    )
+                }
+            }
+        }
+        composeRule.onNodeWithTag("relay_settings_card").assertIsDisplayed()
+        savePng("32_ayarlar_aktarim.png")
+    }
 }
 
 /**
@@ -591,5 +661,27 @@ class CompactScreenScreenshotsTest {
         composeRule.onNodeWithTag("btn_call_112").assertIsDisplayed()
         composeRule.onNodeWithTag("btn_follow_back").assertIsDisplayed()
         saveCompactPng("22_kucuk_ekran_ara.png")
+    }
+
+    @Test
+    fun s33_kucukEkranAktarilan() {
+        val items = listOf(
+            NearbyCallItem("d1", "a1b2c3d4", ageMinutes = 2, sightingCount = 4, peopleCount = 1, rssiDbm = -64, isRelayed = false),
+            NearbyCallItem("r1", "deadbeef", ageMinutes = 6, sightingCount = 1, peopleCount = 2, rssiDbm = null, isRelayed = true)
+        )
+        composeRule.setContent {
+            CanBagiTheme(darkTheme = false) {
+                Scaffold(
+                    containerColor = LocalCanBagiColors.current.background,
+                    bottomBar = { CanBagiBottomNavBar(selectedTab = 1, onSelectTab = {}) }
+                ) { inner ->
+                    Box(modifier = Modifier.fillMaxSize().padding(inner).consumeWindowInsets(inner)) {
+                        NearbyAroundMeScreen(items = items, isInternetAvailable = false, pendingCount = 2)
+                    }
+                }
+            }
+        }
+        composeRule.onNodeWithText("+1 aktarılan").assertIsDisplayed()
+        saveCompactPng("33_kucuk_ekran_aktarilan_360x640.png")
     }
 }

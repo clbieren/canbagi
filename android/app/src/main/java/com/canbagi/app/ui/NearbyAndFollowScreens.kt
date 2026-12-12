@@ -31,6 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -53,6 +54,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import com.canbagi.app.R
+import com.canbagi.app.domain.CarrierBeaconState
 import com.canbagi.app.domain.FollowIndicatorState
 import com.canbagi.app.domain.FollowSignalUiState
 import com.canbagi.app.domain.NearbyCallItem
@@ -91,7 +93,9 @@ fun NearbyAroundMeScreen(
 ) {
     val colors = LocalCanBagiColors.current
     val sorted = NearbyCallSorter.sort(items)
+    var relayedInfoItem by remember { mutableStateOf<NearbyCallItem?>(null) }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -178,7 +182,8 @@ fun NearbyAroundMeScreen(
                             color = colors.textSecondary
                         )
                     } else {
-                        val activeCount = sorted.count { !it.isNotHeard }
+                        val activeCount = sorted.count { !it.isNotHeard && !it.isRelayed }
+                        val relayedCount = sorted.count { it.isRelayed }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.itemGap)
@@ -193,6 +198,14 @@ fun NearbyAroundMeScreen(
                                 text = stringResource(R.string.nearby_summary_count, activeCount),
                                 style = CanBagiTokens.Type.subtitle,
                                 color = colors.textPrimary
+                            )
+                        }
+                        if (relayedCount > 0) {
+                            Text(
+                                text = stringResource(R.string.nearby_summary_relayed_line, relayedCount),
+                                style = CanBagiTokens.Type.secondaryBold,
+                                color = colors.info,
+                                modifier = Modifier.testTag("nearby_summary_relayed_line")
                             )
                         }
                     }
@@ -352,7 +365,13 @@ fun NearbyAroundMeScreen(
                             sorted.forEachIndexed { idx, item ->
                                 NearbyCallRow(
                                     item = item,
-                                    onClick = { onSelectCall(item) }
+                                    onClick = {
+                                        if (item.isRelayed) {
+                                            relayedInfoItem = item
+                                        } else {
+                                            onSelectCall(item)
+                                        }
+                                    }
                                 )
                                 if (idx < sorted.lastIndex) {
                                     HorizontalDivider(
@@ -419,6 +438,126 @@ fun NearbyAroundMeScreen(
             }
         }
     }
+
+    relayedInfoItem?.let { info ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.background.copy(alpha = 0.72f))
+                .clickable(onClick = { relayedInfoItem = null }),
+            contentAlignment = Alignment.BottomCenter
+        ) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = colors.surface),
+                shape = CanBagiTokens.Shapes.card,
+                elevation = CardDefaults.cardElevation(CanBagiTokens.Spacing.elevationNone),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(CanBagiTokens.Spacing.screenPadding)
+                    .clickable(enabled = false, onClick = {})
+                    .testTag("relayed_follow_info_sheet")
+            ) {
+                Column(
+                    modifier = Modifier.padding(CanBagiTokens.Spacing.screenPadding),
+                    verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.itemGap),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = CanBagiTokens.Sizes.grabberWidth, height = CanBagiTokens.Sizes.grabberHeight)
+                            .background(colors.outline, CanBagiTokens.Shapes.pill)
+                            .testTag("sheet_grabber")
+                    )
+                    Text(
+                        text = stringResource(R.string.nearby_relayed_sheet_title),
+                        style = CanBagiTokens.Type.subtitle,
+                        color = colors.textPrimary
+                    )
+                    Text(
+                        text = stringResource(R.string.nearby_relayed_sheet_body),
+                        style = CanBagiTokens.Type.body,
+                        color = colors.textSecondary
+                    )
+                    if (info.peopleCount != null && info.peopleCount > 0) {
+                        Text(
+                            text = stringResource(R.string.nearby_relayed_people, info.peopleCount),
+                            style = CanBagiTokens.Type.secondaryBold,
+                            color = colors.textPrimary
+                        )
+                    }
+                    Button(
+                        onClick = { relayedInfoItem = null },
+                        shape = CanBagiTokens.Shapes.button,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.info,
+                            contentColor = colors.onPrimaryAction
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
+                            .testTag("btn_relayed_info_ok")
+                    ) {
+                        Text(
+                            text = stringResource(R.string.nearby_relayed_sheet_ok),
+                            style = CanBagiTokens.Type.buttonLabel
+                        )
+                    }
+                }
+            }
+        }
+    }
+    }
+}
+
+@Composable
+fun RelaySettingsSection(
+    relayEnabled: Boolean,
+    carrierState: CarrierBeaconState,
+    onToggleRelay: (Boolean) -> Unit
+) {
+    val colors = LocalCanBagiColors.current
+    Card(
+        colors = CardDefaults.cardColors(containerColor = colors.surface),
+        shape = CanBagiTokens.Shapes.card,
+        elevation = CardDefaults.cardElevation(CanBagiTokens.Spacing.elevationNone),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("relay_settings_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(CanBagiTokens.Spacing.itemGap),
+            verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.settings_relay_title),
+                        style = CanBagiTokens.Type.statusTitle,
+                        color = colors.textPrimary
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_relay_subtitle),
+                        style = CanBagiTokens.Type.secondary,
+                        color = colors.textSecondary
+                    )
+                }
+                Switch(
+                    checked = relayEnabled,
+                    onCheckedChange = onToggleRelay,
+                    modifier = Modifier.testTag("relay_toggle_switch")
+                )
+            }
+            Text(
+                text = carrierState.userStatusText,
+                style = CanBagiTokens.Type.secondaryBold,
+                color = if (carrierState.isActive) colors.success else colors.textSecondary
+            )
+        }
+    }
 }
 
 @Composable
@@ -439,10 +578,18 @@ private fun NearbyCallRow(
             .padding(CanBagiTokens.Spacing.itemGap)
             .testTag("nearby_call_row_${item.recordKey}")
             .semantics {
-                contentDescription = "${item.ageMinutes} dk önce duyuldu, ${item.signalLevel.label}, takip etmek için dokunun"
+                contentDescription = if (item.isRelayed) {
+                    "Aktarılan, ${item.ageMinutes} dk önce, ayrıntı için dokunun"
+                } else {
+                    "${item.ageMinutes} dk önce duyuldu, ${item.signalLevel.label}, takip etmek için dokunun"
+                }
             }
     ) {
-        SignalStrengthBars(level = item.signalLevel)
+        if (!item.isRelayed) {
+            Box(modifier = Modifier.testTag("signal_bars_${item.recordKey}")) {
+                SignalStrengthBars(level = item.signalLevel)
+            }
+        }
 
         Column(
             modifier = Modifier.weight(1f),
@@ -453,7 +600,11 @@ private fun NearbyCallRow(
                 horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap)
             ) {
                 Text(
-                    text = stringResource(R.string.volunteer_heard_ago, item.ageMinutes),
+                    text = if (item.isRelayed) {
+                        stringResource(R.string.nearby_relayed_heard_ago, item.ageMinutes)
+                    } else {
+                        stringResource(R.string.volunteer_heard_ago, item.ageMinutes)
+                    },
                     style = CanBagiTokens.Type.bodyBold,
                     color = colors.textPrimary,
                     modifier = Modifier.weight(1f)
@@ -494,32 +645,37 @@ private fun NearbyCallRow(
                     }
                 }
             }
-            val subLine = if (item.peopleCount != null && item.peopleCount > 0) {
-                stringResource(R.string.nearby_heard_with_people, item.sightingCount, item.peopleCount)
-            } else {
-                stringResource(R.string.volunteer_heard_times, item.sightingCount)
+            val subLine = when {
+                item.isRelayed && item.peopleCount != null && item.peopleCount > 0 ->
+                    stringResource(R.string.nearby_relayed_people, item.peopleCount)
+                item.peopleCount != null && item.peopleCount > 0 ->
+                    stringResource(R.string.nearby_heard_with_people, item.sightingCount, item.peopleCount)
+                else ->
+                    stringResource(R.string.volunteer_heard_times, item.sightingCount)
             }
             Text(
                 text = subLine,
                 style = CanBagiTokens.Type.secondary,
                 color = colors.textSecondary
             )
-            if (item.isRenewed) {
+            if (item.isRenewed && !item.isRelayed) {
                 Text(
                     text = stringResource(R.string.nearby_badge_renewed),
                     style = CanBagiTokens.Type.secondaryBold,
                     color = colors.info
                 )
             }
-            Text(
-                text = item.signalLevel.label,
-                style = CanBagiTokens.Type.secondaryBold,
-                color = when (item.signalLevel) {
-                    SignalStrengthLevel.STRONG -> colors.success
-                    SignalStrengthLevel.MEDIUM -> colors.info
-                    SignalStrengthLevel.WEAK -> colors.textSecondary
-                }
-            )
+            if (!item.isRelayed) {
+                Text(
+                    text = item.signalLevel.label,
+                    style = CanBagiTokens.Type.secondaryBold,
+                    color = when (item.signalLevel) {
+                        SignalStrengthLevel.STRONG -> colors.success
+                        SignalStrengthLevel.MEDIUM -> colors.info
+                        SignalStrengthLevel.WEAK -> colors.textSecondary
+                    }
+                )
+            }
             Text(
                 text = if (item.uploadedToServer) {
                     stringResource(R.string.volunteer_badge_sent)

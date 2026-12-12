@@ -82,7 +82,8 @@ class VolunteerCapturePipeline(
     private val sessionRecorder: SessionRecorder? = null,
     private val rawMetricsTracker: RawRadioMetricsTracker? = null,
     private val dispatchGatt: (() -> Unit) -> Unit = { it() },
-    private val onStoreUpdated: () -> Unit = {}
+    private val onStoreUpdated: () -> Unit = {},
+    private val onFullPacketResolved: (ByteArray, StoredMessageRecord) -> Unit = { _, _ -> }
 ) {
     private val observerDeviceId = DeviceIdDeriver.derive(observerSigner.publicKeyX509())
     private val relayCoordinator = VolunteerRelayCoordinator(
@@ -238,6 +239,7 @@ class VolunteerCapturePipeline(
                             "kisa_id" to kisaIdHex.take(6),
                             "duration_ms" to durationMs
                         )
+                        onFullPacketResolved(fullBytes!!, decodedFull.first)
                         onStoreUpdated()
                         onComplete(CaptureOutcome.FULL_PACKET_RESOLVED)
                     } else {

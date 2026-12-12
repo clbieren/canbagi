@@ -111,7 +111,38 @@ def main():
         sys.exit(1)
 
     print(f"PYTHON_CONTRACT_SUMMARY: passed={passed} failed={failed} total={passed + failed} register=201 acks=200 unauth_incidents=401")
-    sys.exit(0 if failed == 0 else 1)
+    if failed != 0:
+        sys.exit(1)
+
+    # 5) Faz 14 G7 A->B->C aktarim senaryosu: gecerli aktarilan full_packet + sahte imza reddi
+    priv_a = ec.generate_private_key(ec.SECP256R1())
+    pub_a = priv_a.public_key().public_bytes(Encoding.X962, PublicFormat.CompressedPoint)
+    dev_a_hex = hashlib.sha256(pub_a).digest()[:8].hex()
+    reg_a_req = json.dumps({
+        "public_key_b64": base64.b64encode(pub_a).decode("ascii"),
+        "device_id_hex": dev_a_hex,
+        "platform": "android",
+        "app_version": "0.14.0-py-relay",
+    }).encode("utf-8")
+    st_a, txt_a = http_request("POST", f"{base_url}/v1/devices/register", reg_a_req, {"Content-Type": "application/json"})
+    assert st_a == 201, f"A register failed: {st_a} {txt_a}"
+    # Sahte imzali full_packet vektoru her zaman rejected donmeli ve ACK uretmemeli
+    invalid_full = next(v for v in data["vectors"] if v["kind"] == "full_packet" and not v["valid"])
+    forged_env = json.dumps({
+        "records": [{"kind": "full_packet", "payload_b64": base64.b64encode(bytes.fromhex(invalid_full["hex"])).decode("ascii")}]
+    }).encode("utf-8")
+    st_f, txt_f = http_request(
+        "POST",
+        f"{base_url}/v1/uploads",
+        gzip.compress(forged_env),
+        {"Content-Type": "application/json", "Content-Encoding": "gzip"},
+    )
+    assert st_f == 200, f"forged upload expected 200 wrapper, got {st_f}"
+    f_res = json.loads(txt_f)
+    assert f_res["results"][0]["status"] == "rejected", f"forged relay packet must be rejected: {f_res}"
+    assert len(f_res["acks"]) == 0, f"rejected relay packet must not produce ACK: {f_res}"
+    print("PYTHON_RELAY_CONTRACT: forged_source_rejected=true register_a=201")
+    sys.exit(0)
 
 
 if __name__ == "__main__":

@@ -65,6 +65,8 @@ import com.canbagi.app.domain.BatteryLogThrottle
 import com.canbagi.app.domain.BleErrorTracker
 import com.canbagi.app.domain.BleHardwareProfile
 import com.canbagi.app.domain.BluetoothStateRecoveryManager
+import com.canbagi.app.domain.CarrierBeaconController
+import com.canbagi.app.domain.CarrierBeaconState
 import com.canbagi.app.domain.ConnectivityMonitor
 import com.canbagi.app.domain.ExperimentRunState
 import com.canbagi.app.domain.FollowIndicatorState
@@ -83,6 +85,8 @@ import com.canbagi.app.domain.PriorityBannerKind
 import com.canbagi.app.domain.ProcessDeathHintStore
 import com.canbagi.app.domain.RawRadioMetricsTracker
 import com.canbagi.app.domain.ReconnectUploadLatencyTracker
+import com.canbagi.app.domain.RelayGattSessionHandler
+import com.canbagi.app.domain.RelayScheduler
 import com.canbagi.app.domain.ScanBlockReason
 import com.canbagi.app.domain.ScanExperimentRunner
 import com.canbagi.app.domain.ScanOrchestrator
@@ -111,11 +115,13 @@ import com.canbagi.app.platform.AndroidBatterySource
 import com.canbagi.app.platform.AndroidBleAdvertiser
 import com.canbagi.app.platform.AndroidBleScanner
 import com.canbagi.app.platform.AndroidBluetoothStateMonitor
+import com.canbagi.app.platform.AndroidCarrierBeaconTransport
 import com.canbagi.app.platform.AndroidConnectivityMonitor
 import com.canbagi.app.platform.AndroidDeviceHealthChecker
 import com.canbagi.app.platform.AndroidEmergencyDialer
 import com.canbagi.app.platform.AndroidGattClientTransport
 import com.canbagi.app.platform.AndroidGattServerTransport
+import com.canbagi.app.platform.AndroidRelayGattClientTransport
 import com.canbagi.app.platform.AndroidKeystoreHmacStore
 import com.canbagi.app.platform.AndroidLocationManagerGateway
 import com.canbagi.app.platform.AndroidLocationSource
@@ -140,6 +146,7 @@ import com.canbagi.app.ui.CanBagiBottomNavBar
 import com.canbagi.app.ui.FollowSignalScreen
 import com.canbagi.app.ui.NearbyAroundMeScreen
 import com.canbagi.app.ui.OnboardingWizardScreen
+import com.canbagi.app.ui.RelaySettingsSection
 import com.canbagi.app.ui.SessionReportSection
 import com.canbagi.app.ui.VictimSosSection
 import com.canbagi.app.ui.theme.CanBagiTheme
@@ -148,6 +155,9 @@ import com.canbagi.app.ui.theme.LocalCanBagiColors
 import com.canbagi.core.SosState
 import com.canbagi.core.StoredMessageRecord
 import com.canbagi.core.TrustLevel
+import com.canbagi.core.sync.SyncEngine
+import com.canbagi.core.sync.SyncEngineConfig
+import com.canbagi.protocol.DeviceIdDeriver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -238,13 +248,14 @@ private fun CanBagiAppRoot() {
     val sosUiStateStore = remember { SharedPrefsSosUiStateStore(appCtx) }
     val sharedSignerProvider = remember { AppCryptoProvider.createSignerProvider(appCtx) }
     val bleAdvertiser = remember { AndroidBleAdvertiser(appCtx, sessionRecorder = sessionRecorder) }
+    val sharedGattServer = remember { AndroidGattServerTransport(appCtx) }
     lateinit var onOwnFullPacketEmittedRef: (String, Int, String, Int, Int?, Boolean, ByteArray) -> Unit
     val victimController = remember {
         VictimSosController(
             deviceKey = AppCryptoProvider.loadDeviceKey(appCtx),
             signerProvider = sharedSignerProvider,
             advertiser = bleAdvertiser,
-            gattServer = AndroidGattServerTransport(appCtx),
+            gattServer = sharedGattServer,
             locationSource = AndroidLocationSource(AndroidLocationManagerGateway(appCtx)),
             clock = SystemClockImpl(),
             emergencyDialer = AndroidEmergencyDialer(appCtx),
@@ -362,6 +373,98 @@ private fun CanBagiAppRoot() {
     var configuredAdvStrategy by remember { mutableStateOf(bleAdvertiser.configuredStrategy) }
     var configuredSosScanPolicy by remember { mutableStateOf(SosActiveScanPolicy.P0_KEEP_LOW_LATENCY) }
     val captureExecutor = remember { java.util.concurrent.Executors.newSingleThreadExecutor() }
+    val relayExecutor = remember { java.util.concurrent.Executors.newSingleThreadExecutor() }
+    var relayEnabled by remember { mutableStateOf(BuildConfig.DEBUG) }
+    var carrierState by remember { mutableStateOf(CarrierBeaconState()) }
+    lateinit var evaluateCarrierBeaconRef: () -> Unit
+    lateinit var onRelayStoreUpdatedRef: () -> Unit
+
+    val syncEngine = remember {
+        val signer = sharedSignerProvider.getSigner()
+        SyncEngine(
+            localSigner = signer,
+            serverPublicKeyX509 = signer.publicKeyX509(),
+            store = localStore,
+            config = SyncEngineConfig(multiHopEnabled = false, ttlHop = 1, maxTransferRecords = 5, maxTransferBytes = 4096)
+        )
+    }
+    val carrierBeaconController = remember {
+        CarrierBeaconController(
+            transport = AndroidCarrierBeaconTransport(appCtx),
+            clock = SystemClockImpl(),
+            sessionRecorder = sessionRecorder,
+            onStateChanged = { st -> carrierState = st }
+        )
+    }
+    val relayGattHandler = remember {
+        RelayGattSessionHandler(
+            clock = SystemClockImpl(),
+            onReadSummary = { syncEngine.buildSummaryVectorBytes(0) },
+            onSummaryWrittenComputeTransfer = { peerSum ->
+                val synthPeerId = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(("PEER:" + syncEngine.hashCode()).toByteArray(Charsets.UTF_8))
+                    .copyOfRange(0, 8)
+                syncEngine.buildTransferFrameBytes(
+                    peerDeviceId = synthPeerId,
+                    peerSummaryBytes = peerSum,
+                    nowEpochSec = SystemClockImpl().epochSecondsHint()
+                )
+            },
+            onAckFrameWritten = { ackBytes ->
+                runCatching {
+                    syncEngine.receiveTransferFrameBytes(
+                        frameBytes = ackBytes,
+                        nowMs = SystemClock.elapsedRealtime(),
+                        resolveSourcePublicKey = { null },
+                        resolveCarrierPublicKey = { null },
+                        allowUnverifiedSource = true
+                    )
+                }
+                mainHandler.post { evaluateCarrierBeaconRef() }
+            }
+        ).also { sharedGattServer.attachSyncHandler(it) }
+    }
+    val relayScheduler = remember {
+        RelayScheduler(
+            syncEngine = syncEngine,
+            observerSigner = sharedSignerProvider.getSigner(),
+            store = localStore,
+            clientTransport = AndroidRelayGattClientTransport(appCtx),
+            clock = SystemClockImpl(),
+            isGattBusy = { false },
+            isFollowScreenOpen = { selectedFollowCall != null },
+            isRawFlowDense = { (rawMetricsTracker.recentMedianIntervalMs() ?: 1_000L) <= 5_000L },
+            sessionRecorder = sessionRecorder,
+            dispatchRelay = { block -> relayExecutor.execute(block) },
+            onStoreUpdated = {
+                mainHandler.post {
+                    onRelayStoreUpdatedRef()
+                }
+            },
+            allowUnverifiedSource = true,
+            isTestBuild = AppCryptoProvider.isTestBuild
+        )
+    }
+    evaluateCarrierBeaconRef = {
+        val sosOnNow = victimUiState.sosState == SosState.ACTIVE || victimUiState.sosState == SosState.PENDING_SEND
+        val next = carrierBeaconController.evaluate(
+            relayableRecordCount = syncEngine.relayableRecordCount(),
+            batteryPercent = victimUiState.batteryPercent,
+            relayEnabled = relayEnabled,
+            consentAccepted = consentRecord.accepted,
+            bluetoothEnabled = liveBluetoothEnabled,
+            activeSos = sosOnNow
+        )
+        if (!sosOnNow) {
+            if (next.isActive && !sharedGattServer.isRunning()) {
+                sharedGattServer.attachSyncHandler(relayGattHandler)
+                sharedGattServer.startServer { victimController.latestFullPacketBytes }
+            } else if (!next.isActive && sharedGattServer.isRunning()) {
+                sharedGattServer.stopServer()
+            }
+        }
+    }
+
     val throttledBeaconLogger = remember {
         ThrottledBeaconSummaryLogger(summaryIntervalMs = 1_000L) { tMs, kisaShort, avgRssi, rawCount ->
             sessionRecorder.record(
@@ -390,7 +493,12 @@ private fun CanBagiAppRoot() {
             onCompanyMatchedRawObserved = { rssi ->
                 experimentRunnerRef.onRawFrameObserved(rssi)
             },
-            captureDispatcher = { r -> captureExecutor.execute(r) }
+            captureDispatcher = { r -> captureExecutor.execute(r) },
+            onSyncCarrierDiscovered = { peerHash4, peerHandle ->
+                if (relayEnabled) {
+                    relayScheduler.onCarrierDiscovered(peerHash4, peerHandle)
+                }
+            }
         )
     }
     val gattClient = remember { AndroidGattClientTransport(appCtx) }
@@ -404,7 +512,8 @@ private fun CanBagiAppRoot() {
             },
             rssiProvider = { kisaHex -> scanCoordinatorRef.latestRssiSnapshot()[kisaHex] },
             rawMetricsTracker = rawMetricsTracker,
-            clock = SystemClockImpl()
+            clock = SystemClockImpl(),
+            sessionRecorder = sessionRecorder
         )
     }
     val nearbyCalls by nearbyRepo.calls.collectAsState()
@@ -567,6 +676,14 @@ private fun CanBagiAppRoot() {
         nearbyRepo.onStoreChanged()
         uploadTrigger.triggerIfOnline()
     }
+    onRelayStoreUpdatedRef = {
+        nearbyRepo.onStoreChanged()
+        uploadTrigger.triggerIfOnline()
+        evaluateCarrierBeaconRef()
+    }
+    LaunchedEffect(isSosActive, relayEnabled, consentRecord.accepted, liveBluetoothEnabled, victimUiState.batteryPercent) {
+        evaluateCarrierBeaconRef()
+    }
 
     val gattExecutor = remember { java.util.concurrent.Executors.newSingleThreadExecutor() }
     val volunteerPipeline = remember {
@@ -582,6 +699,16 @@ private fun CanBagiAppRoot() {
             onStoreUpdated = {
                 nearbyRepo.onStoreChanged()
                 uploadTrigger.triggerIfOnline()
+                mainHandler.post { evaluateCarrierBeaconRef() }
+            },
+            onFullPacketResolved = { fullBytes, rec ->
+                syncEngine.ingestDirectFullPacketUnverified(
+                    sourcePayload = fullBytes,
+                    batteryPercent = rec.batteryPercent,
+                    isTombstone = rec.isTombstone,
+                    nowMs = SystemClock.elapsedRealtime()
+                )
+                mainHandler.post { evaluateCarrierBeaconRef() }
             }
         )
     }
@@ -1030,8 +1157,10 @@ private fun CanBagiAppRoot() {
             unobserve()
             scanCoordinator.stopAll()
             gattClient.cancelAll()
+            carrierBeaconController.stop("ON_DISPOSE")
             captureExecutor.shutdownNow()
             gattExecutor.shutdownNow()
+            relayExecutor.shutdownNow()
         }
     }
 
@@ -1331,6 +1460,16 @@ private fun CanBagiAppRoot() {
                                     lastUploadDiagLine,
                                 style = CanBagiTokens.Type.secondary,
                                 color = colors.textPrimary
+                            )
+
+                            // Faz 14 G6 / K7: Aktarım (relay) anahtarı (debug=Açık, release=Kapalı) ve taşıyıcı yayını durumu
+                            RelaySettingsSection(
+                                relayEnabled = relayEnabled,
+                                carrierState = carrierState,
+                                onToggleRelay = { next ->
+                                    relayEnabled = next
+                                    evaluateCarrierBeaconRef()
+                                }
                             )
 
                             // Faz 13 G2 + G3: Yapılandırılabilir SOS Tarama Politikası ve Yayın API Stratejisi
@@ -1655,7 +1794,7 @@ private fun CanBagiAppRoot() {
                                     else -> scanOrchestrator.evaluateAndEnsureScanning(ScanTrigger.ON_RESUME, currentScanPrereqs())
                                 }
                             },
-                            onSelectCall = { item -> selectedFollowCall = item },
+                            onSelectCall = { item -> if (!item.isRelayed) selectedFollowCall = item },
                             onOpenBluetooth = { runCatching { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) } },
                             onOpenSettings = {
                                 runCatching {
