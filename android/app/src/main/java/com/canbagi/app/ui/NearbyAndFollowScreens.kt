@@ -560,6 +560,122 @@ fun RelaySettingsSection(
     }
 }
 
+/**
+ * Faz 14.1 G1 — Yalnızca debug/test derlemelerinde görünen SOS ve Taşıyıcı yayın gücü seçicisi.
+ * Release derlemesinde (`isDebugBuild = false`) hiçbir düğüm render edilmez.
+ */
+@Composable
+fun TxPowerSettingsSection(
+    isDebugBuild: Boolean,
+    sosTxPower: com.canbagi.app.domain.AdvertiseTxPowerLevel,
+    carrierTxPower: com.canbagi.app.domain.AdvertiseTxPowerLevel,
+    onSelectSosTxPower: (com.canbagi.app.domain.AdvertiseTxPowerLevel) -> Unit,
+    onSelectCarrierTxPower: (com.canbagi.app.domain.AdvertiseTxPowerLevel) -> Unit
+) {
+    if (!isDebugBuild) return
+    val colors = LocalCanBagiColors.current
+    val levels = com.canbagi.app.domain.AdvertiseTxPowerLevel.values().toList()
+    Card(
+        colors = CardDefaults.cardColors(containerColor = colors.surface),
+        shape = CanBagiTokens.Shapes.card,
+        elevation = CardDefaults.cardElevation(CanBagiTokens.Spacing.elevationNone),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("tx_power_settings_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(CanBagiTokens.Spacing.itemGap),
+            verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap)
+        ) {
+            Text(
+                text = "Yayın gücü (test)",
+                style = CanBagiTokens.Type.statusTitle,
+                color = colors.textPrimary
+            )
+            Text(
+                text = "SOS yayın gücü (varsayılan: Yüksek)",
+                style = CanBagiTokens.Type.secondary,
+                color = colors.textSecondary
+            )
+            levels.chunked(2).forEach { pair ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap)
+                ) {
+                    pair.forEach { lvl ->
+                        val selected = lvl == sosTxPower
+                        if (selected) {
+                            Button(
+                                onClick = { onSelectSosTxPower(lvl) },
+                                shape = CanBagiTokens.Shapes.button,
+                                colors = ButtonDefaults.buttonColors(containerColor = colors.primaryAction),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
+                                    .testTag("tx_sos_${lvl.reportCode}")
+                            ) {
+                                Text(lvl.labelTr, style = CanBagiTokens.Type.secondaryBold, color = colors.onPrimaryAction)
+                            }
+                        } else {
+                            OutlinedButton(
+                                onClick = { onSelectSosTxPower(lvl) },
+                                shape = CanBagiTokens.Shapes.button,
+                                border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.outline),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
+                                    .testTag("tx_sos_${lvl.reportCode}")
+                            ) {
+                                Text(lvl.labelTr, style = CanBagiTokens.Type.secondaryBold, color = colors.textPrimary)
+                            }
+                        }
+                    }
+                }
+            }
+            Text(
+                text = "Taşıyıcı yayın gücü (varsayılan: Orta)",
+                style = CanBagiTokens.Type.secondary,
+                color = colors.textSecondary
+            )
+            levels.chunked(2).forEach { pair ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap)
+                ) {
+                    pair.forEach { lvl ->
+                        val selected = lvl == carrierTxPower
+                        if (selected) {
+                            Button(
+                                onClick = { onSelectCarrierTxPower(lvl) },
+                                shape = CanBagiTokens.Shapes.button,
+                                colors = ButtonDefaults.buttonColors(containerColor = colors.primaryAction),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
+                                    .testTag("tx_carrier_${lvl.reportCode}")
+                            ) {
+                                Text(lvl.labelTr, style = CanBagiTokens.Type.secondaryBold, color = colors.onPrimaryAction)
+                            }
+                        } else {
+                            OutlinedButton(
+                                onClick = { onSelectCarrierTxPower(lvl) },
+                                shape = CanBagiTokens.Shapes.button,
+                                border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.outline),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
+                                    .testTag("tx_carrier_${lvl.reportCode}")
+                            ) {
+                                Text(lvl.labelTr, style = CanBagiTokens.Type.secondaryBold, color = colors.textPrimary)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun NearbyCallRow(
     item: NearbyCallItem,

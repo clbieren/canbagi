@@ -126,7 +126,10 @@ data class SessionSummary(
     val relayLatencyMedMs: Long? = null,
     val relayLatencyMaxMs: Long? = null,
     val relayedByCarrierHash: Map<String, Int> = emptyMap(),
-    val relayDirectMergeCount: Int = 0
+    val relayDirectMergeCount: Int = 0,
+    // Faz 14.1 G1 debug yayin gucu raporlamasi
+    val lastAdvTxPower: String = "NA",
+    val lastCarrierTxPower: String = "NA"
 ) {
     fun formatText(): String {
         val tiers = when {
@@ -221,6 +224,7 @@ data class SessionSummary(
             appendLine("Aktarilan kayitlar: toplam=$relayedRecordsReceived, hop=[$hopDistStr], tasiyici=[$byCarrierStr]")
             appendLine("Aktarim gecikmesi (ms): min=${relayLatencyMinMs ?: "NA"}, med=${relayLatencyMedMs ?: "NA"}, max=${relayLatencyMaxMs ?: "NA"}")
             appendLine("Dogrudan-aktarilan birlesme: $relayDirectMergeCount")
+            appendLine("Yayin gucu (tx_power): sos=$lastAdvTxPower, tasiyici=$lastCarrierTxPower")
             if (processBlocks.isNotEmpty()) {
                 appendLine("SUREC BLOKLARI: ${processBlocks.joinToString(" | ")}")
             }
@@ -301,7 +305,9 @@ class SessionRecorder(
         scanStartedWithoutLocationPerm: Boolean = false,
         previousProcessHintLine: String = "",
         outboxPendingCount: Int = 0,
-        outboxOldestAgeSec: Long? = null
+        outboxOldestAgeSec: Long? = null,
+        configuredSosTxPower: String = "NA",
+        configuredCarrierTxPower: String = "NA"
     ): SessionSummary {
         val lines = readRawLines()
         var advStartMs: Long? = null
@@ -357,6 +363,8 @@ class SessionRecorder(
         val relayLatenciesMs = mutableListOf<Long>()
         val relayedByCarrier = LinkedHashMap<String, Int>()
         var relayDirectMergeCount = 0
+        var lastAdvTxPower = configuredSosTxPower
+        var lastCarrierTxPower = configuredCarrierTxPower
 
         fun closeCurrentBlockIfAny() {
             if (restarts > 0 || curBlockEvents > 0) {
@@ -383,6 +391,8 @@ class SessionRecorder(
                     if (curBlockAdvStart == null) curBlockAdvStart = tMs
                     val mode = extractStringField(line, "adv_mode") ?: extractStringField(line, "mode")
                     if (!mode.isNullOrBlank()) advModesObserved.add(mode)
+                    extractStringField(line, "tx_power")?.takeIf { it.isNotBlank() }?.let { lastAdvTxPower = it }
+                    extractStringField(line, "carrier_tx_power")?.takeIf { it.isNotBlank() }?.let { lastCarrierTxPower = it }
                 }
                 SessionEventType.ADV_MODE_CHANGE.name -> {
                     advModeTransitions++
@@ -487,6 +497,7 @@ class SessionRecorder(
                 }
                 SessionEventType.CARRIER_BEACON_START.name -> {
                     if (carrierStartMs == null) carrierStartMs = tMs
+                    extractStringField(line, "tx_power")?.takeIf { it.isNotBlank() }?.let { lastCarrierTxPower = it }
                 }
                 SessionEventType.CARRIER_BEACON_STOP.name -> {
                     val s = carrierStartMs
@@ -620,7 +631,9 @@ class SessionRecorder(
             relayLatencyMedMs = medianOfLongs(sortedRelayLat),
             relayLatencyMaxMs = sortedRelayLat.lastOrNull(),
             relayedByCarrierHash = relayedByCarrier,
-            relayDirectMergeCount = relayDirectMergeCount
+            relayDirectMergeCount = relayDirectMergeCount,
+            lastAdvTxPower = lastAdvTxPower,
+            lastCarrierTxPower = lastCarrierTxPower
         )
     }
 
@@ -645,7 +658,9 @@ class SessionRecorder(
         previousProcessHintLine: String = "",
         outboxPendingCount: Int = 0,
         outboxOldestAgeSec: Long? = null,
-        advExperimentTableText: String = ""
+        advExperimentTableText: String = "",
+        configuredSosTxPower: String = "NA",
+        configuredCarrierTxPower: String = "NA"
     ): File {
         val summary = computeSummary(
             externalIntervalStats = externalIntervalStats,
@@ -659,7 +674,9 @@ class SessionRecorder(
             scanStartedWithoutLocationPerm = scanStartedWithoutLocationPerm,
             previousProcessHintLine = previousProcessHintLine,
             outboxPendingCount = outboxPendingCount,
-            outboxOldestAgeSec = outboxOldestAgeSec
+            outboxOldestAgeSec = outboxOldestAgeSec,
+            configuredSosTxPower = configuredSosTxPower,
+            configuredCarrierTxPower = configuredCarrierTxPower
         )
         val lines = readRawLines()
         targetFile.parentFile?.mkdirs()

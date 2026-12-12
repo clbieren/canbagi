@@ -103,6 +103,7 @@ import com.canbagi.app.domain.SharedPrefsSosUiStateStore
 import com.canbagi.app.domain.SosActiveScanPolicy
 import com.canbagi.app.domain.SystemChangeDetector
 import com.canbagi.app.domain.ThrottledBeaconSummaryLogger
+import com.canbagi.app.domain.TxPowerOverridePolicy
 import com.canbagi.app.domain.UploadDiagnosticsCoordinator
 import com.canbagi.app.domain.UploadErrorClassifier
 import com.canbagi.app.domain.UploadFailureReason
@@ -143,6 +144,7 @@ import com.canbagi.app.spike.BleCapabilityProbe
 import com.canbagi.app.spike.BlePermissions
 import com.canbagi.app.spike.SpikeConfig
 import com.canbagi.app.ui.CanBagiBottomNavBar
+import com.canbagi.app.ui.TxPowerSettingsSection
 import com.canbagi.app.ui.FollowSignalScreen
 import com.canbagi.app.ui.NearbyAroundMeScreen
 import com.canbagi.app.ui.OnboardingWizardScreen
@@ -247,7 +249,14 @@ private fun CanBagiAppRoot() {
     }
     val sosUiStateStore = remember { SharedPrefsSosUiStateStore(appCtx) }
     val sharedSignerProvider = remember { AppCryptoProvider.createSignerProvider(appCtx) }
-    val bleAdvertiser = remember { AndroidBleAdvertiser(appCtx, sessionRecorder = sessionRecorder) }
+    val txPowerPolicy = remember { TxPowerOverridePolicy(isDebugBuild = BuildConfig.DEBUG) }
+    var sosTxPower by remember { mutableStateOf(txPowerPolicy.effectiveSosTxPower()) }
+    var carrierTxPower by remember { mutableStateOf(txPowerPolicy.effectiveCarrierTxPower()) }
+    val bleAdvertiser = remember {
+        AndroidBleAdvertiser(appCtx, sessionRecorder = sessionRecorder).apply {
+            configuredTxPower = txPowerPolicy.effectiveSosTxPower()
+        }
+    }
     val sharedGattServer = remember { AndroidGattServerTransport(appCtx) }
     lateinit var onOwnFullPacketEmittedRef: (String, Int, String, Int, Int?, Boolean, ByteArray) -> Unit
     val victimController = remember {
@@ -394,7 +403,9 @@ private fun CanBagiAppRoot() {
             clock = SystemClockImpl(),
             sessionRecorder = sessionRecorder,
             onStateChanged = { st -> carrierState = st }
-        )
+        ).apply {
+            configuredTxPower = txPowerPolicy.effectiveCarrierTxPower()
+        }
     }
     val relayGattHandler = remember {
         RelayGattSessionHandler(
@@ -1472,6 +1483,28 @@ private fun CanBagiAppRoot() {
                                 }
                             )
 
+                            TxPowerSettingsSection(
+                                isDebugBuild = txPowerPolicy.isSelectorVisible,
+                                sosTxPower = sosTxPower,
+                                carrierTxPower = carrierTxPower,
+                                onSelectSosTxPower = { next ->
+                                    txPowerPolicy.selectSosTxPower(next)
+                                    val eff = txPowerPolicy.effectiveSosTxPower()
+                                    sosTxPower = eff
+                                    bleAdvertiser.configuredTxPower = eff
+                                },
+                                onSelectCarrierTxPower = { next ->
+                                    txPowerPolicy.selectCarrierTxPower(next)
+                                    val eff = txPowerPolicy.effectiveCarrierTxPower()
+                                    carrierTxPower = eff
+                                    carrierBeaconController.configuredTxPower = eff
+                                    if (carrierBeaconController.state.isActive) {
+                                        carrierBeaconController.stop("TX_POWER_CHANGED")
+                                    }
+                                    evaluateCarrierBeaconRef()
+                                }
+                            )
+
                             // Faz 13 G2 + G3: Yapılandırılabilir SOS Tarama Politikası ve Yayın API Stratejisi
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.itemGap)) {
                                 OutlinedButton(
@@ -1598,7 +1631,9 @@ private fun CanBagiAppRoot() {
                                         scanStartedWithoutLocationPerm = SpikeConfig.IS_NEVER_FOR_LOCATION_VARIANT && scanUiStatus.isScanning,
                                         previousProcessHintLine = previousProcessHint.formatLine(),
                                         outboxPendingCount = outboxForSummary.pendingCount,
-                                        outboxOldestAgeSec = outboxForSummary.oldestPendingAgeSec
+                                        outboxOldestAgeSec = outboxForSummary.oldestPendingAgeSec,
+                                        configuredSosTxPower = txPowerPolicy.effectiveSosTxPower().reportCode,
+                                        configuredCarrierTxPower = txPowerPolicy.effectiveCarrierTxPower().reportCode
                                     )
                                 },
                                 onRefreshSummary = {
@@ -1615,7 +1650,9 @@ private fun CanBagiAppRoot() {
                                         scanStartedWithoutLocationPerm = SpikeConfig.IS_NEVER_FOR_LOCATION_VARIANT && scanUiStatus.isScanning,
                                         previousProcessHintLine = previousProcessHint.formatLine(),
                                         outboxPendingCount = ob.pendingCount,
-                                        outboxOldestAgeSec = ob.oldestPendingAgeSec
+                                        outboxOldestAgeSec = ob.oldestPendingAgeSec,
+                                        configuredSosTxPower = txPowerPolicy.effectiveSosTxPower().reportCode,
+                                        configuredCarrierTxPower = txPowerPolicy.effectiveCarrierTxPower().reportCode
                                     )
                                 },
                                 onShareReport = {
@@ -1668,7 +1705,9 @@ private fun CanBagiAppRoot() {
                                             previousProcessHintLine = previousProcessHint.formatLine(),
                                             outboxPendingCount = ob.pendingCount,
                                             outboxOldestAgeSec = ob.oldestPendingAgeSec,
-                                            advExperimentTableText = advExperimentState.tableText
+                                            advExperimentTableText = advExperimentState.tableText,
+                                            configuredSosTxPower = txPowerPolicy.effectiveSosTxPower().reportCode,
+                                            configuredCarrierTxPower = txPowerPolicy.effectiveCarrierTxPower().reportCode
                                         )
                                         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", reportFile)
                                         val share = Intent(Intent.ACTION_SEND).apply {
@@ -1703,7 +1742,8 @@ private fun CanBagiAppRoot() {
                                         SystemClock.elapsedRealtime(),
                                         SessionEventType.ADV_START,
                                         "adv_mode" to dec.mode.phaseLabel,
-                                        "tx_power" to victimController.advModeConfig.txPowerLabel,
+                                        "tx_power" to txPowerPolicy.effectiveSosTxPower().reportCode,
+                                        "carrier_tx_power" to txPowerPolicy.effectiveCarrierTxPower().reportCode,
                                         "interval_ms" to dec.mode.approxIntervalMs,
                                         "phase" to dec.phase
                                     )

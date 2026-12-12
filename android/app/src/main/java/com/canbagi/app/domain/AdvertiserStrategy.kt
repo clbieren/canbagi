@@ -5,6 +5,52 @@ package com.canbagi.app.domain
  * - Tek set kuralı: aynı anda iki yayın seti ASLA açılmaz.
  * - Varsayılan strateji M1 (LEGACY_START_ADVERTISING) korunur; yapılandırma veya G1 deneyiyle seçilebilir.
  */
+enum class AdvertiseTxPowerLevel(
+    val labelTr: String,
+    val reportCode: String
+) {
+    ULTRA_LOW("Çok düşük", "ULTRA_LOW"),
+    LOW("Düşük", "LOW"),
+    MEDIUM("Orta", "MEDIUM"),
+    HIGH("Yüksek", "HIGH")
+}
+
+/**
+ * Faz 14.1 G1 — Yalnızca debug/test derlemelerinde yayın gücü seçimine izin verir;
+ * release derlemesinde seçici gizlenir ve daima mevcut varsayılanlar (SOS=HIGH, Taşıyıcı=MEDIUM) zorlanır.
+ */
+class TxPowerOverridePolicy(
+    val isDebugBuild: Boolean
+) {
+    companion object {
+        val DEFAULT_SOS = AdvertiseTxPowerLevel.HIGH
+        val DEFAULT_CARRIER = AdvertiseTxPowerLevel.MEDIUM
+    }
+
+    val isSelectorVisible: Boolean
+        get() = isDebugBuild
+
+    @Volatile
+    private var sosSelection: AdvertiseTxPowerLevel = DEFAULT_SOS
+
+    @Volatile
+    private var carrierSelection: AdvertiseTxPowerLevel = DEFAULT_CARRIER
+
+    fun selectSosTxPower(level: AdvertiseTxPowerLevel) {
+        if (isDebugBuild) sosSelection = level
+    }
+
+    fun selectCarrierTxPower(level: AdvertiseTxPowerLevel) {
+        if (isDebugBuild) carrierSelection = level
+    }
+
+    fun effectiveSosTxPower(): AdvertiseTxPowerLevel =
+        if (isDebugBuild) sosSelection else DEFAULT_SOS
+
+    fun effectiveCarrierTxPower(): AdvertiseTxPowerLevel =
+        if (isDebugBuild) carrierSelection else DEFAULT_CARRIER
+}
+
 enum class AdvertiserApiStrategy {
     LEGACY_START_ADVERTISING,
     ADVERTISING_SET_API26
@@ -18,7 +64,8 @@ data class AdvertiseRequest(
     val connectable: Boolean = true,
     val scannable: Boolean = true,
     val includeScanResponse: Boolean = true,
-    val strategyOverride: AdvertiserApiStrategy? = null
+    val strategyOverride: AdvertiserApiStrategy? = null,
+    val txPowerLevel: AdvertiseTxPowerLevel = AdvertiseTxPowerLevel.HIGH
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -29,7 +76,8 @@ data class AdvertiseRequest(
             connectable == other.connectable &&
             scannable == other.scannable &&
             includeScanResponse == other.includeScanResponse &&
-            strategyOverride == other.strategyOverride
+            strategyOverride == other.strategyOverride &&
+            txPowerLevel == other.txPowerLevel
     }
 
     override fun hashCode(): Int {
@@ -38,6 +86,7 @@ data class AdvertiseRequest(
         r = 31 * r + connectable.hashCode()
         r = 31 * r + scannable.hashCode()
         r = 31 * r + includeScanResponse.hashCode()
+        r = 31 * r + txPowerLevel.hashCode()
         return r
     }
 }
@@ -197,7 +246,8 @@ class AdvertisingSetCallbackStateTracker(
 class DelegatingBleAdvertiser(
     @Volatile var configuredStrategy: AdvertiserApiStrategy = AdvertiserApiStrategy.LEGACY_START_ADVERTISING,
     private val legacyStrategy: AdvertiserStrategy,
-    private val advSetStrategy: AdvertiserStrategy
+    private val advSetStrategy: AdvertiserStrategy,
+    @Volatile var configuredTxPower: AdvertiseTxPowerLevel = AdvertiseTxPowerLevel.HIGH
 ) : BleAdvertiser {
 
     @Volatile
@@ -217,7 +267,8 @@ class DelegatingBleAdvertiser(
             connectable = true,
             scannable = true,
             includeScanResponse = true,
-            strategyOverride = configuredStrategy
+            strategyOverride = configuredStrategy,
+            txPowerLevel = configuredTxPower
         )
     )
 

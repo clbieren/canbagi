@@ -5,7 +5,10 @@ import java.util.UUID
 
 interface CarrierBeaconTransport {
     fun isMultipleAdvertisementSupported(): Boolean
-    fun startCarrierBeacon(serviceUuid: UUID): Boolean
+    fun startCarrierBeacon(
+        serviceUuid: UUID,
+        txPowerLevel: AdvertiseTxPowerLevel = AdvertiseTxPowerLevel.MEDIUM
+    ): Boolean
     fun stopCarrierBeacon()
     fun isCarrierBeaconActive(): Boolean
 }
@@ -31,6 +34,8 @@ class CarrierBeaconController(
     private val onStateChanged: (CarrierBeaconState) -> Unit = {}
 ) {
     private val lock = Any()
+    @Volatile
+    var configuredTxPower: AdvertiseTxPowerLevel = AdvertiseTxPowerLevel.MEDIUM
     var state: CarrierBeaconState = CarrierBeaconState()
         private set
 
@@ -59,14 +64,20 @@ class CarrierBeaconController(
             val prevActive = state.isActive
             val nowMs = clock.monotonicMs()
             val next = if (denyReason == null) {
-                val started = if (transport.isCarrierBeaconActive()) true else transport.startCarrierBeacon(serviceUuid)
+                val txForBeacon = configuredTxPower
+                val started = if (transport.isCarrierBeaconActive()) {
+                    true
+                } else {
+                    transport.startCarrierBeacon(serviceUuid, txForBeacon)
+                }
                 if (started) {
                     if (!prevActive) {
                         sessionRecorder?.record(
                             nowMs,
                             SessionEventType.CARRIER_BEACON_START,
                             "records" to relayableRecordCount,
-                            "bat" to (batteryPercent ?: -1)
+                            "bat" to (batteryPercent ?: -1),
+                            "tx_power" to txForBeacon.reportCode
                         )
                     }
                     CarrierBeaconState(

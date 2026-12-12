@@ -28,6 +28,7 @@ import android.os.Looper
 import android.os.ParcelUuid
 import com.canbagi.app.domain.AdvertiseRequest
 import com.canbagi.app.domain.AdvertiseRuntimeInfo
+import com.canbagi.app.domain.AdvertiseTxPowerLevel
 import com.canbagi.app.domain.AdvertiserApiStrategy
 import com.canbagi.app.domain.AdvertiserStrategy
 import com.canbagi.app.domain.AdvertisingSetCallbackStateTracker
@@ -84,17 +85,7 @@ class AndroidLegacyAdvertiserStrategy(
         stoppedByCallbackVal = false
         lastReqIntervalMs = request.intervalMs
 
-        val advMode = when {
-            request.intervalMs <= 150L -> AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY
-            request.intervalMs <= 500L -> AdvertiseSettings.ADVERTISE_MODE_BALANCED
-            else -> AdvertiseSettings.ADVERTISE_MODE_LOW_POWER
-        }
-        val settings = AdvertiseSettings.Builder()
-            .setAdvertiseMode(advMode)
-            .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH)
-            .setConnectable(request.connectable)
-            .setTimeout(0)
-            .build()
+        val settings = buildLegacyAdvertiseSettings(request)
         val data = AdvertiseData.Builder()
             .setIncludeDeviceName(false)
             .addManufacturerData(SpikeConfig.TEST_COMPANY_ID, request.miniBeaconBytes)
@@ -199,12 +190,18 @@ class AndroidAdvertisingSetStrategy(
         }
         tracker.resetBeforeStart(requestedIntervalUnits = intervalUnits)
 
+        val advSetTxPower = when (request.txPowerLevel) {
+            AdvertiseTxPowerLevel.ULTRA_LOW -> AdvertisingSetParameters.TX_POWER_ULTRA_LOW
+            AdvertiseTxPowerLevel.LOW -> AdvertisingSetParameters.TX_POWER_LOW
+            AdvertiseTxPowerLevel.MEDIUM -> AdvertisingSetParameters.TX_POWER_MEDIUM
+            AdvertiseTxPowerLevel.HIGH -> AdvertisingSetParameters.TX_POWER_HIGH
+        }
         val params = AdvertisingSetParameters.Builder()
             .setLegacyMode(true)
             .setConnectable(request.connectable)
             .setScannable(request.scannable)
             .setInterval(intervalUnits)
-            .setTxPowerLevel(AdvertisingSetParameters.TX_POWER_HIGH)
+            .setTxPowerLevel(advSetTxPower)
             .build()
         val data = AdvertiseData.Builder()
             .setIncludeDeviceName(false)
@@ -284,6 +281,10 @@ class AndroidBleAdvertiser(
     var configuredStrategy: AdvertiserApiStrategy
         get() = delegate.configuredStrategy
         set(value) { delegate.configuredStrategy = value }
+
+    var configuredTxPower: AdvertiseTxPowerLevel
+        get() = delegate.configuredTxPower
+        set(value) { delegate.configuredTxPower = value }
 
     val delegatingAdvertiser: DelegatingBleAdvertiser get() = delegate
 
@@ -713,18 +714,16 @@ class AndroidCarrierBeaconTransport(
     }
 
     @SuppressLint("MissingPermission")
-    override fun startCarrierBeacon(serviceUuid: java.util.UUID): Boolean {
+    override fun startCarrierBeacon(
+        serviceUuid: java.util.UUID,
+        txPowerLevel: AdvertiseTxPowerLevel
+    ): Boolean {
         if (BlePermissions.missingPermissions(context).isNotEmpty()) return false
         val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
         val advertiser = btManager?.adapter?.bluetoothLeAdvertiser ?: return false
         stopCarrierBeacon()
 
-        val settings = AdvertiseSettings.Builder()
-            .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_POWER)
-            .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_MEDIUM)
-            .setConnectable(true)
-            .setTimeout(0)
-            .build()
+        val settings = buildCarrierAdvertiseSettings(txPowerLevel)
         val data = AdvertiseData.Builder()
             .setIncludeDeviceName(false)
             .addServiceUuid(ParcelUuid(serviceUuid))
@@ -1085,4 +1084,39 @@ class AndroidRelayGattClientTransport(
             gattRef = device.connectGatt(context, false, cb, BluetoothDevice.TRANSPORT_LE)
         }
     }
+}
+
+internal fun buildLegacyAdvertiseSettings(request: AdvertiseRequest): AdvertiseSettings {
+    val advMode = when {
+        request.intervalMs <= 150L -> AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY
+        request.intervalMs <= 500L -> AdvertiseSettings.ADVERTISE_MODE_BALANCED
+        else -> AdvertiseSettings.ADVERTISE_MODE_LOW_POWER
+    }
+    val txPower = when (request.txPowerLevel) {
+        AdvertiseTxPowerLevel.ULTRA_LOW -> AdvertiseSettings.ADVERTISE_TX_POWER_ULTRA_LOW
+        AdvertiseTxPowerLevel.LOW -> AdvertiseSettings.ADVERTISE_TX_POWER_LOW
+        AdvertiseTxPowerLevel.MEDIUM -> AdvertiseSettings.ADVERTISE_TX_POWER_MEDIUM
+        AdvertiseTxPowerLevel.HIGH -> AdvertiseSettings.ADVERTISE_TX_POWER_HIGH
+    }
+    return AdvertiseSettings.Builder()
+        .setAdvertiseMode(advMode)
+        .setTxPowerLevel(txPower)
+        .setConnectable(request.connectable)
+        .setTimeout(0)
+        .build()
+}
+
+internal fun buildCarrierAdvertiseSettings(txPowerLevel: AdvertiseTxPowerLevel): AdvertiseSettings {
+    val txPower = when (txPowerLevel) {
+        AdvertiseTxPowerLevel.ULTRA_LOW -> AdvertiseSettings.ADVERTISE_TX_POWER_ULTRA_LOW
+        AdvertiseTxPowerLevel.LOW -> AdvertiseSettings.ADVERTISE_TX_POWER_LOW
+        AdvertiseTxPowerLevel.MEDIUM -> AdvertiseSettings.ADVERTISE_TX_POWER_MEDIUM
+        AdvertiseTxPowerLevel.HIGH -> AdvertiseSettings.ADVERTISE_TX_POWER_HIGH
+    }
+    return AdvertiseSettings.Builder()
+        .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_POWER)
+        .setTxPowerLevel(txPower)
+        .setConnectable(true)
+        .setTimeout(0)
+        .build()
 }

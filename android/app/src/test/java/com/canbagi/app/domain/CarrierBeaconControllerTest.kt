@@ -27,7 +27,7 @@ class CarrierBeaconControllerTest {
         var nextStartOk = true
 
         override fun isMultipleAdvertisementSupported(): Boolean = multiAdv
-        override fun startCarrierBeacon(serviceUuid: UUID): Boolean {
+        override fun startCarrierBeacon(serviceUuid: UUID, txPowerLevel: AdvertiseTxPowerLevel): Boolean {
             startCalls++
             lastUuid = serviceUuid
             active = nextStartOk

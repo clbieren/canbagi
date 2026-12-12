@@ -161,7 +161,7 @@ class FakeBleAirwayRelayTest {
         val nodeB = FakeBleAirwayNode("B", "BB:BB:BB:00:00:02", gattHandlerB)
         val carrierTransportB = object : CarrierBeaconTransport {
             override fun isMultipleAdvertisementSupported() = true
-            override fun startCarrierBeacon(serviceUuid: UUID): Boolean {
+            override fun startCarrierBeacon(serviceUuid: UUID, txPowerLevel: AdvertiseTxPowerLevel): Boolean {
                 nodeB.carrierAdvertising = true; nodeB.carrierUuid = serviceUuid; return true
             }
             override fun stopCarrierBeacon() { nodeB.carrierAdvertising = false }
