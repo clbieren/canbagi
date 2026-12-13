@@ -14,10 +14,10 @@
 | `:core` | 9 | **29** | 0 | 0 |
 | `:server` | 8 | **40** | 0 | 0 |
 | `:sim` | 2 | **10** | 0 | 0 |
-| `:app` | 77 | **258** | 0 | 0 |
-| **JVM/Robolectric Toplam** | 104 | **374** | 0 | 0 |
+| `:app` | 78 | **261** | 0 | 0 |
+| **JVM/Robolectric Toplam** | 105 | **377** | 0 | 0 |
 | `/panel` (Vitest) | 1 (`panel.test.tsx`) | **8** | 0 | 0 |
-| **GENEL TOPLAM** | — | **382** | 0 | 0 |
+| **GENEL TOPLAM** | — | **385** | 0 | 0 |
 
 ## Modül: `:protocol` (37 test)
 | Test Sınıfı | Test | Başarısız | Atlanan |
@@ -62,7 +62,7 @@
 | `SimulatorTest` | 2 | 0 | 0 |
 | `SimV2Test` | 8 | 0 | 0 |
 
-## Modül: `:app` (258 test)
+## Modül: `:app` (261 test)
 | Test Sınıfı | Test | Başarısız | Atlanan |
 |---|---:|---:|---:|
 | `AdvertiseExperimentRunnerTest` | 2 | 0 | 0 |
@@ -86,6 +86,7 @@
 | `GattDisciplineTest` | 2 | 0 | 0 |
 | `KeystoreAndStoreFallbacksTest` | 2 | 0 | 0 |
 | `MiniBeaconAndGattPolicyTest` | 2 | 0 | 0 |
+| `MutationResidueGuardTest` | 3 | 0 | 0 |
 | `NearbyCallsRepositoryTest` | 2 | 0 | 0 |
 | `NetworkStateTrackerTest` | 2 | 0 | 0 |
 | `OnboardingFlowAndErrorPriorityTest` | 1 | 0 | 0 |
