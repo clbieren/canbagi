@@ -1,0 +1,26 @@
+#!/bin/sh
+# Faz 14.2 G2(c): src/main veya src/release altina mutasyon kalintisi commitlenmesini engeller.
+
+STAGED=$(git diff --cached --name-only --diff-filter=ACM | grep -E '(^|/)(src/main|src/release)/.*\.(kt|java)$')
+if [ -z "$STAGED" ]; then
+    exit 0
+fi
+
+PATTERN='(^|[^A-Za-z0-9_])(MUTATION|F1[0-9]*_M[0-9]*)([^A-Za-z0-9_]|$)|verifier[[:space:]]*=[[:space:]]*\{[[:space:]]*true[[:space:]]*\}|return[[:space:]]+true[[:space:]]*//[[:space:]]*[Mm][Uu][Tt][Aa][Tt][Ii][Oo][Nn]'
+FOUND=0
+
+for f in $STAGED; do
+    HITS=$(git show ":$f" | grep -nE "$PATTERN")
+    if [ -n "$HITS" ]; then
+        echo "RED: '$f' mutasyon kalintisi iceriyor:" >&2
+        echo "$HITS" >&2
+        FOUND=1
+    fi
+done
+
+if [ "$FOUND" -ne 0 ]; then
+    echo "Commit reddedildi: uretim/release kodundaki mutasyon kalintilarini temizleyin." >&2
+    exit 1
+fi
+
+exit 0
