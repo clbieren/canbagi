@@ -82,6 +82,8 @@ class VolunteerCapturePipeline(
     private val sessionRecorder: SessionRecorder? = null,
     private val rawMetricsTracker: RawRadioMetricsTracker? = null,
     private val dispatchGatt: (() -> Unit) -> Unit = { it() },
+    private val gattStartJitterMsProvider: () -> Long = { 0L },
+    private val scheduleDelayed: (delayMs: Long, action: () -> Unit) -> Unit = { _, action -> action() },
     private val onStoreUpdated: () -> Unit = {},
     private val onFullPacketResolved: (ByteArray, StoredMessageRecord) -> Unit = { _, _ -> }
 ) {
@@ -209,7 +211,9 @@ class VolunteerCapturePipeline(
                 SessionEventType.GATT_ATTEMPT,
                 "kisa_id" to kisaIdHex.take(6),
                 "hints" to hints.joinToString(",") { it.name },
-                "seq" to beacon.seq
+                "seq" to beacon.seq,
+                "peer" to frame.deviceAddressHash.take(4),
+                "connectable" to (frame.isConnectable?.toString() ?: "NA")
             )
 
             var syncCompleted = false
@@ -274,22 +278,30 @@ class VolunteerCapturePipeline(
                     onComplete(CaptureOutcome.UNRESOLVED_MINI_BEACON_STORED)
                 }
             }
-            dispatchGatt {
-                val prev = inGattDispatch.get() ?: false
-                inGattDispatch.set(true)
-                try {
-                    gattClient.fetchFullPacket(gattHandle, gattTimeoutMs) { result ->
-                        if (inGattDispatch.get() == true) {
-                            handleGattResult(result)
-                        } else {
-                            dispatchGatt {
+            val startFetch: () -> Unit = {
+                dispatchGatt {
+                    val prev = inGattDispatch.get() ?: false
+                    inGattDispatch.set(true)
+                    try {
+                        gattClient.fetchFullPacket(gattHandle, gattTimeoutMs) { result ->
+                            if (inGattDispatch.get() == true) {
                                 handleGattResult(result)
+                            } else {
+                                dispatchGatt {
+                                    handleGattResult(result)
+                                }
                             }
                         }
+                    } finally {
+                        inGattDispatch.set(prev)
                     }
-                } finally {
-                    inGattDispatch.set(prev)
                 }
+            }
+            val jitterMs = gattStartJitterMsProvider().coerceIn(0L, 1_000L)
+            if (jitterMs > 0L) {
+                scheduleDelayed(jitterMs) { startFetch() }
+            } else {
+                startFetch()
             }
             // Asenkron gerçek BLE'de kullanıcı kişi sayısını GATT'ı beklemeden hemen görsün
             if (!syncCompleted) {

@@ -191,6 +191,39 @@ class UploadDiagnosticsCoordinator(
 }
 
 /**
+ * Faz 14.5 — Kuyruğa ekleme anındaki otomatik yükleme fırtınasını önleyen üstel bekleme (10s -> 300s).
+ */
+class DirectUploadBackoff(
+    private val baseMs: Long = 10_000L,
+    private val capMs: Long = 300_000L
+) {
+    private var consecutiveFailures: Int = 0
+    private var nextAllowedMs: Long = 0L
+
+    @Synchronized
+    fun shouldAllow(nowMs: Long): Boolean = nowMs >= nextAllowedMs
+
+    @Synchronized
+    fun onFailure(nowMs: Long) {
+        consecutiveFailures++
+        val shift = (consecutiveFailures - 1).coerceIn(0, 5)
+        val delay = (baseMs * (1L shl shift)).coerceAtMost(capMs)
+        nextAllowedMs = nowMs + delay
+    }
+
+    @Synchronized
+    fun onSuccess() {
+        reset()
+    }
+
+    @Synchronized
+    fun reset() {
+        consecutiveFailures = 0
+        nextAllowedMs = 0L
+    }
+}
+
+/**
  * Faz 14.4 M2 — Doğrudan/kuyrukta yükleme tetiklemelerinde deneme+sonuç kaydı
  * ve çevrimiçi başarısızlıkta WorkManager backoff yedeğini tetikler.
  */
@@ -198,6 +231,7 @@ object DirectUploadOutcomeRecorder {
     fun recordOutcome(
         sessionRecorder: SessionRecorder?,
         nowMs: Long,
+        attemptMs: Long? = null,
         reason: String,
         pendingCount: Int,
         ok: Boolean,
@@ -209,8 +243,9 @@ object DirectUploadOutcomeRecorder {
         isOnline: Boolean = true,
         enqueueWorkManagerFallback: () -> Unit = {}
     ) {
+        val resolvedAttemptMs = attemptMs ?: (nowMs - durationMs).coerceAtLeast(0L)
         sessionRecorder?.record(
-            nowMs,
+            resolvedAttemptMs,
             SessionEventType.UPLOAD_ATTEMPT,
             "reason" to reason,
             "pending" to pendingCount,

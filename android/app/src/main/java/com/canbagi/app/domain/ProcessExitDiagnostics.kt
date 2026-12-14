@@ -1,6 +1,38 @@
 package com.canbagi.app.domain
 
 import java.io.File
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+
+/**
+ * Faz 14.5 — Kapatılmış veya yoğun yürütücüye düşen gecikmeli BLE callback'lerinin
+ * RejectedExecutionException ile uygulamayı çökertmesini önler.
+ */
+fun safeDispatchToExecutor(
+    executor: ExecutorService,
+    onRejected: (Throwable) -> Unit = {},
+    block: () -> Unit
+): Boolean {
+    if (executor.isShutdown || executor.isTerminated) return false
+    return try {
+        executor.execute(block)
+        true
+    } catch (ex: RejectedExecutionException) {
+        onRejected(ex)
+        false
+    }
+}
+
+/**
+ * Faz 14.5 — BLE yakalama, GATT ve Relay yürütücüleri Activity yeniden oluşumunda öldürülmez;
+ * süreç ömrünce tekil çalışır.
+ */
+object ProcessBleExecutors {
+    val captureExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+    val gattExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+    val relayExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+}
 
 /**
  * Faz 14.4 M4 — Yakalanmayan son çökme bilgisini (koordinat/kişisel veri olmadan) diske yazar/okur.

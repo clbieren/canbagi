@@ -18,7 +18,11 @@ import java.util.concurrent.ConcurrentHashMap
 
 data class RelayExchangeOutput(
     val transferFrameBytes: ByteArray,
-    val ackSent: Boolean
+    val ackSent: Boolean,
+    val connectMs: Long? = null,
+    val mtuMs: Long? = null,
+    val discoverMs: Long? = null,
+    val transferMs: Long? = null
 )
 
 interface RelayGattClientTransport {
@@ -32,7 +36,7 @@ interface RelayGattClientTransport {
 }
 
 data class RelaySchedulerConfig(
-    val sessionTimeoutMs: Long = 6_000L,
+    val sessionTimeoutMs: Long = 15_000L,
     val successCooldownMs: Long = 60_000L,
     val failBackoffBaseMs: Long = 30_000L,
     val failBackoffCapMs: Long = 600_000L,
@@ -155,13 +159,18 @@ class RelayScheduler(
                         }
                         consecutiveFailsByPeer.remove(shortHash)
                         nextEligibleByPeerMs[shortHash] = endMs + config.successCooldownMs
+                        val output = result.getOrNull()
                         sessionRecorder?.record(
                             endMs,
                             SessionEventType.RELAY_SESSION_END,
                             "carrier" to shortHash,
                             "ok" to true,
                             "accepted" to acceptedCount,
-                            "duration_ms" to durMs
+                            "duration_ms" to durMs,
+                            "connect_ms" to output?.connectMs,
+                            "mtu_ms" to output?.mtuMs,
+                            "discover_ms" to output?.discoverMs,
+                            "transfer_ms" to output?.transferMs
                         )
                         finalOk = true
                     } else {

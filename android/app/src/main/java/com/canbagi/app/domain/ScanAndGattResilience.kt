@@ -174,3 +174,15 @@ class GattRetryCoordinator(
         }
     }
 }
+
+/**
+ * Faz 14.5 — Android 15 otomatik MTU + explicit requestMtu çift onMtuChanged/onServicesDiscovered
+ * tetiklemesinde ikinci discoverServices/readCharacteristic çağrısının status=-3 üretmesini engeller.
+ */
+class GattClientOperationGuard {
+    private val discoverStarted = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val readStarted = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    fun tryBeginDiscoverServices(): Boolean = discoverStarted.compareAndSet(false, true)
+    fun tryBeginRead(): Boolean = readStarted.compareAndSet(false, true)
+}

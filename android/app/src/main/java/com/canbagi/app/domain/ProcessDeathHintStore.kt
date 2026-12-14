@@ -85,3 +85,20 @@ class ProcessDeathHintStore(private val stateFile: File) {
         }
     }
 }
+
+/**
+ * Faz 14.5 — API 30+ ApplicationExitInfo mevcutsa sezgisel BG_KILLED_* yerine gerçek çıkış sebebini öne çıkarır.
+ */
+object ProcessDeathHintResolver {
+    fun resolveEffectiveHint(heuristic: PreviousProcessHint, exitInfoLine: String): String {
+        val ctxSuffix = "(onceki: ekran=${heuristic.prevScreenOn ?: "NA"}, onPlan=${heuristic.prevInForeground ?: "NA"}, fgs=${heuristic.prevFgsActive ?: "NA"})"
+        val norm = exitInfoLine.trim()
+        val authoritativeTokens = listOf("USER_REQUESTED", "CRASH", "ANR", "LOW_MEMORY", "EXCESSIVE_RESOURCE_USAGE", "FREEZER", "INITIALIZATION_FAILURE")
+        val matched = authoritativeTokens.firstOrNull { norm.startsWith(it, ignoreCase = true) }
+        return if (matched != null) {
+            "$matched $ctxSuffix [sezgisel=${heuristic.hintCode.name}]"
+        } else {
+            heuristic.formatLine()
+        }
+    }
+}

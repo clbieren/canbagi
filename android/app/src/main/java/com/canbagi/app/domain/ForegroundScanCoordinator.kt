@@ -106,6 +106,7 @@ class ForegroundScanCoordinator(
     private val backgroundGraceDelayMs: Long = 10_000L,
     private val maxProfileTransitionsPer30s: Int = 2,
     private val profileTransitionWindowMs: Long = 30_000L,
+    private val isBluetoothEnabled: () -> Boolean = { true },
     private val onBeaconFrame: (ScannedBleFrame, kisaIdHex: String?) -> Unit = { _, _ -> }
 ) {
     private val _uiStatus = MutableStateFlow(ScanUiStatus())
@@ -188,7 +189,7 @@ class ForegroundScanCoordinator(
             } else {
                 val expectedGen = ++bgGraceGeneration
                 scheduleDelayed(backgroundGraceDelayMs) {
-                    if (!this.inForeground && consentAccepted && bgGraceGeneration == expectedGen) {
+                    if (!this.inForeground && consentAccepted && bgGraceGeneration == expectedGen && isBluetoothEnabled()) {
                         ensureDesiredScanning()
                     }
                 }
@@ -221,6 +222,7 @@ class ForegroundScanCoordinator(
     fun latestRssiSnapshot(): Map<String, Int> = latestRssiMap.toMap()
 
     private fun stopScanningWithReason(reason: String) {
+        bgGraceGeneration++
         if (scanner.isScanning() || activeProfile != null) {
             scanner.stopScanning()
             sessionRecorder?.record(clock.monotonicMs(), SessionEventType.SCAN_STOP, "reason" to reason)
@@ -236,7 +238,7 @@ class ForegroundScanCoordinator(
     }
 
     private fun ensureDesiredScanning(forceParamRefresh: Boolean = false): Boolean {
-        if (!consentAccepted) return false
+        if (!consentAccepted || !isBluetoothEnabled()) return false
         val p1Active = sosActive && sosActiveScanPolicy == SosActiveScanPolicy.P1_THROTTLE_AND_STOP_SCREEN_OFF
         if (p1Active && !inForeground) {
             stopScanningWithReason("sos_p1_screen_off")

@@ -100,6 +100,33 @@ object BleCapabilityProbe {
 }
 
 /**
+ * Faz 14.5 — BT geçici kapalıyken alınan donanım yetenek sorgularında (ör. Xiaomi multi_adv=false)
+ * canlı BT kapalı bilgisini korurken son bilinen BT-açık donanım yeteneklerini saklar.
+ */
+class BleCapabilityCache {
+    @Volatile
+    private var lastKnownWhenBtOn: DeviceCapabilities? = null
+
+    fun merge(fresh: DeviceCapabilities): DeviceCapabilities {
+        if (fresh.bluetoothEnabled && fresh.bluetoothAdapterPresent) {
+            lastKnownWhenBtOn = fresh
+            return fresh
+        }
+        val cached = lastKnownWhenBtOn ?: return fresh
+        return fresh.copy(
+            isMultipleAdvertisementSupported = cached.isMultipleAdvertisementSupported ?: fresh.isMultipleAdvertisementSupported,
+            isLeExtendedAdvertisingSupported = cached.isLeExtendedAdvertisingSupported ?: fresh.isLeExtendedAdvertisingSupported,
+            leMaximumAdvertisingDataLength = cached.leMaximumAdvertisingDataLength ?: fresh.leMaximumAdvertisingDataLength,
+            isLeCodedPhySupported = cached.isLeCodedPhySupported ?: fresh.isLeCodedPhySupported,
+            isLe2MPhySupported = cached.isLe2MPhySupported ?: fresh.isLe2MPhySupported,
+            isOffloadedFilteringSupported = cached.isOffloadedFilteringSupported ?: fresh.isOffloadedFilteringSupported,
+            isOffloadedScanBatchingSupported = cached.isOffloadedScanBatchingSupported ?: fresh.isOffloadedScanBatchingSupported,
+            probeWarning = listOfNotNull(fresh.probeWarning, "donanim yetenekleri son BT-acik oturumdan korundu").joinToString("; ")
+        )
+    }
+}
+
+/**
  * docs/phase0/device_matrix.csv ve ham loglar için deterministik biçimlendirici.
  */
 object BleCapabilityFormatter {

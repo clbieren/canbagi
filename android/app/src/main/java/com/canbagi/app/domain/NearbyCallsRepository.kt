@@ -103,11 +103,23 @@ class NearbyCallsRepository(
         val items = mutableListOf<NearbyCallItem>()
         for (indices in groupedIndices.values) {
             val directIndices = indices.filter { displayable[it].hopCount == 0 }
+            val relayedIndices = indices.filter { displayable[it].hopCount > 0 }
             val hasDirect = directIndices.isNotEmpty()
             val candidatePool = if (hasDirect) directIndices else indices
 
             val msgIdsInGroup = indices.mapNotNull { displayable[it].messageIdHex }.distinct()
-            if (!hasDirect) {
+            if (hasDirect && relayedIndices.isNotEmpty()) {
+                val mergeTokens = if (msgIdsInGroup.isNotEmpty()) msgIdsInGroup else indices.map { displayable[it].kisaIdHex }.distinct()
+                for (mId in mergeTokens) {
+                    if (mergedDirectMessageIds.add(mId)) {
+                        sessionRecorder?.record(
+                            nowMs ?: 0L,
+                            SessionEventType.RELAY_DIRECT_MERGE,
+                            "msg_id" to mId.take(6)
+                        )
+                    }
+                }
+            } else if (!hasDirect) {
                 knownRelayedMessageIds.addAll(msgIdsInGroup)
             } else {
                 for (mId in msgIdsInGroup) {
@@ -132,11 +144,17 @@ class NearbyCallsRepository(
             val primaryIdx = sameKisaIndices.firstOrNull { displayable[it].key.startsWith("msg:") } ?: newestIdx
             val primary = displayable[primaryIdx]
 
-            val miniMeta = sameKisaIndices
+            val directMeta = sameKisaIndices
                 .map { metas[it] }
                 .firstOrNull { it.peopleCount != null || it.batteryPercent != null || it.accuracyMeters != null || it.senderDeviceIdHex != null }
                 ?: candidatePool.map { metas[it] }.firstOrNull { it.senderDeviceIdHex != null }
-                ?: MiniBeaconMetadata()
+            val fallbackFullMeta = indices.map { metas[it] }.firstOrNull { it.senderDeviceIdHex != null }
+            val miniMeta = MiniBeaconMetadata(
+                peopleCount = directMeta?.peopleCount ?: fallbackFullMeta?.peopleCount,
+                batteryPercent = directMeta?.batteryPercent ?: fallbackFullMeta?.batteryPercent,
+                accuracyMeters = directMeta?.accuracyMeters ?: fallbackFullMeta?.accuracyMeters,
+                senderDeviceIdHex = directMeta?.senderDeviceIdHex ?: fallbackFullMeta?.senderDeviceIdHex
+            )
 
             val senderDeviceId = indices.firstNotNullOfOrNull { metas[it].senderDeviceIdHex }
             val distinctKisaIds = indices.map { displayable[it].kisaIdHex }.distinct()

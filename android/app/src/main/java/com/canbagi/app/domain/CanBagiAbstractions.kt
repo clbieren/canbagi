@@ -95,7 +95,8 @@ data class ScannedBleFrame(
     val manufacturerData: ByteArray,
     val hasGattServiceHint: Boolean,
     val gattAddress: String? = null, // Yalnızca yerel GATT bağlantısı için; loglanmaz / sunucuya gönderilmez
-    val companyIdMatched: Boolean = true
+    val companyIdMatched: Boolean = true,
+    val isConnectable: Boolean? = null
 ) {
     override fun equals(other: Any?): Boolean =
         this === other || (other is ScannedBleFrame && deviceAddressHash == other.deviceAddressHash &&
@@ -103,7 +104,8 @@ data class ScannedBleFrame(
             manufacturerData.contentEquals(other.manufacturerData) &&
             hasGattServiceHint == other.hasGattServiceHint &&
             gattAddress == other.gattAddress &&
-            companyIdMatched == other.companyIdMatched)
+            companyIdMatched == other.companyIdMatched &&
+            isConnectable == other.isConnectable)
 
     override fun hashCode(): Int = 31 * deviceAddressHash.hashCode() + manufacturerData.contentHashCode()
 }

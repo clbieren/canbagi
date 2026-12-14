@@ -61,9 +61,11 @@ class PowerRuntimeController(
     private var lastTierCheckMs: Long? = null
     private var activeTier: PowerTier? = null
     private var lastAdvDecision: AdvertiseModeDecision? = null
+    private var sosRunning: Boolean = false
 
     @Synchronized
     fun onSosStarted(batteryPercent: Int?, isCharging: Boolean, nowMs: Long = clock.monotonicMs()): PowerRuntimeStep {
+        sosRunning = true
         sosStartedMs = nowMs
         lastTierCheckMs = nowMs
         activeTier = null
@@ -89,18 +91,21 @@ class PowerRuntimeController(
         val pct = (batteryPercent ?: 50).coerceIn(0, 100)
         val profile = powerMachine.updateBattery(pct, isCharging = isCharging)
 
+        val effectiveSos = sosActive && sosRunning
         val prevTier = activeTier
         val prevCheck = lastTierCheckMs
-        if (sosActive && prevTier != null && prevCheck != null && nowMs >= prevCheck) {
+        if (effectiveSos && prevTier != null && prevCheck != null && nowMs >= prevCheck) {
             tierAccumulatedMs[prevTier] = (tierAccumulatedMs[prevTier] ?: 0L) + (nowMs - prevCheck)
         }
-        if (sosActive) {
+        if (effectiveSos) {
             lastTierCheckMs = nowMs
         }
 
         val tierChanged = (prevTier != profile.tier)
-        activeTier = profile.tier
-        if (sosActive && tierChanged) {
+        if (effectiveSos) {
+            activeTier = profile.tier
+        }
+        if (effectiveSos && tierChanged) {
             sessionRecorder?.record(
                 nowMs,
                 SessionEventType.POWER_TIER,
@@ -137,7 +142,7 @@ class PowerRuntimeController(
         }
 
         val advChanged = (lastAdvDecision != null && lastAdvDecision != decision)
-        if (sosActive && advChanged) {
+        if (effectiveSos && advChanged) {
             sessionRecorder?.record(
                 nowMs,
                 SessionEventType.ADV_MODE_CHANGE,
@@ -148,7 +153,9 @@ class PowerRuntimeController(
                 "tier" to profile.tier.name
             )
         }
-        lastAdvDecision = decision
+        if (effectiveSos) {
+            lastAdvDecision = decision
+        }
 
         return PowerRuntimeStep(
             powerProfile = profile,
@@ -161,6 +168,7 @@ class PowerRuntimeController(
 
     @Synchronized
     fun onSosStopped(nowMs: Long = clock.monotonicMs()) {
+        sosRunning = false
         val prevTier = activeTier
         val prevCheck = lastTierCheckMs
         if (prevTier != null && prevCheck != null && nowMs >= prevCheck) {

@@ -354,7 +354,9 @@ class AndroidBleScanner(
     ): Boolean {
         if (BlePermissions.missingPermissions(context).isNotEmpty()) return false
         val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
-        val scanner = btManager?.adapter?.bluetoothLeScanner ?: return false
+        val adapter = btManager?.adapter ?: return false
+        if (!adapter.isEnabled) return false
+        val scanner = adapter.bluetoothLeScanner ?: return false
         if (useInternalGuard) {
             when (val decision = restartGuard.tryAcquireStart()) {
                 is ScanStartDecision.RateLimited -> {
@@ -409,7 +411,7 @@ class AndroidBleScanner(
             val hasSyncCarrier = result.scanRecord?.serviceUuids?.any { it.uuid == SpikeConfig.SYNC_SERVICE_UUID } == true
             val hash = sha256ShortHex(result.device.address)
             if (mfg == null && hasSyncCarrier) {
-                rawMetricsTracker?.onSyncServiceCallback(hash)
+                rawMetricsTracker?.onSyncServiceCallback(hash, countSourceHash = false)
                 captureDispatcher(Runnable { onSyncCarrierDiscovered(hash.take(4), result.device.address) })
                 return
             }
@@ -422,6 +424,7 @@ class AndroidBleScanner(
                 else -> BlePhyType.UNKNOWN
             }
             val hasService = result.scanRecord?.serviceUuids?.any { it.uuid == SpikeConfig.TEST_SERVICE_UUID } == true
+            val isConnectableFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) result.isConnectable else null
             val frame = ScannedBleFrame(
                 deviceAddressHash = hash,
                 rssiDbm = result.rssi,
@@ -429,13 +432,15 @@ class AndroidBleScanner(
                 manufacturerData = mfg,
                 hasGattServiceHint = hasService,
                 gattAddress = result.device.address,
-                companyIdMatched = true
+                companyIdMatched = true,
+                isConnectable = isConnectableFlag
             )
             captureDispatcher(Runnable { onFrame(frame) })
         }
 
         val cb = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
+                if (!scanning || callback !== this) return
                 val srcHash = sha256ShortHex(result.device.address)
                 rawMetricsTracker?.onRawScanCallback(
                     com.canbagi.app.domain.ScanCallbackKind.SINGLE,
@@ -448,10 +453,11 @@ class AndroidBleScanner(
             }
 
             override fun onBatchScanResults(results: MutableList<ScanResult>) {
+                if (!scanning || callback !== this || results.isEmpty()) return
                 val srcHash = results.firstOrNull()?.device?.address?.let { sha256ShortHex(it) }
                 rawMetricsTracker?.onRawScanCallback(
                     com.canbagi.app.domain.ScanCallbackKind.BATCH,
-                    packetCountInCallback = results.size.coerceAtLeast(1),
+                    packetCountInCallback = results.size,
                     sourceHash = srcHash
                 )
                 onRawScanObserved(results.firstOrNull()?.rssi)
@@ -487,7 +493,9 @@ class AndroidBleScanner(
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
         if (BlePermissions.missingPermissions(context).isNotEmpty()) return false
         val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
-        val scanner = btManager?.adapter?.bluetoothLeScanner ?: return false
+        val adapter = btManager?.adapter ?: return false
+        if (!adapter.isEnabled) return false
+        val scanner = adapter.bluetoothLeScanner ?: return false
         val filter = ScanFilter.Builder()
             .setManufacturerData(SpikeConfig.TEST_COMPANY_ID, byteArrayOf())
             .build()
@@ -581,6 +589,13 @@ class AndroidGattServerTransport(
                 } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                     activeDevices.remove(addr)
                     peerMtuByAddr.remove(addr)
+                    sessionRecorder?.record(
+                        android.os.SystemClock.elapsedRealtime(),
+                        com.canbagi.app.domain.SessionEventType.GATT_SERVER_EVENT,
+                        "op" to "disconnected",
+                        "peer" to com.canbagi.app.domain.RelayGattSessionHandler.hash4Hex(addr),
+                        "status" to status
+                    )
                     syncHandler?.onConnectionStateChanged(addr, connected = false)
                 }
             }
@@ -647,6 +662,15 @@ class AndroidGattServerTransport(
                     )
                 ) {
                     val res = handler.onCharacteristicRead(addr, characteristic.uuid)
+                    sessionRecorder?.record(
+                        android.os.SystemClock.elapsedRealtime(),
+                        com.canbagi.app.domain.SessionEventType.GATT_SERVER_EVENT,
+                        "op" to "sync_read",
+                        "peer" to com.canbagi.app.domain.RelayGattSessionHandler.hash4Hex(addr),
+                        "char" to characteristic.uuid.toString().take(8),
+                        "ok" to res.success,
+                        "len" to res.payload.size
+                    )
                     if (res.success) {
                         server?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, res.payload)
                     } else {
@@ -674,7 +698,17 @@ class AndroidGattServerTransport(
                         characteristic.uuid == SpikeConfig.SYNC_ACK_CHAR_UUID
                     )
                 ) {
-                    handler.onCharacteristicWrite(addr, characteristic.uuid, value).success
+                    val wr = handler.onCharacteristicWrite(addr, characteristic.uuid, value).success
+                    sessionRecorder?.record(
+                        android.os.SystemClock.elapsedRealtime(),
+                        com.canbagi.app.domain.SessionEventType.GATT_SERVER_EVENT,
+                        "op" to "sync_write",
+                        "peer" to com.canbagi.app.domain.RelayGattSessionHandler.hash4Hex(addr),
+                        "char" to characteristic.uuid.toString().take(8),
+                        "ok" to wr,
+                        "len" to value.size
+                    )
+                    wr
                 } else {
                     false
                 }
@@ -867,6 +901,7 @@ class AndroidGattClientTransport(private val context: Context) : GattClientTrans
 
             val token = ++activeToken
             var completed = false
+            val opGuard = com.canbagi.app.domain.GattClientOperationGuard()
 
             fun finishOnce(outcome: GattAttemptOutcome) {
                 mainHandler.post {
@@ -886,7 +921,7 @@ class AndroidGattClientTransport(private val context: Context) : GattClientTrans
                     if (status != BluetoothGatt.GATT_SUCCESS) {
                         finishOnce(GattAttemptOutcome.Failure(status, "GATT status=$status"))
                     } else if (newState == BluetoothProfile.STATE_CONNECTED) {
-                        if (!gatt.requestMtu(247)) {
+                        if (!gatt.requestMtu(247) && opGuard.tryBeginDiscoverServices()) {
                             gatt.discoverServices()
                         }
                     } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
@@ -895,7 +930,9 @@ class AndroidGattClientTransport(private val context: Context) : GattClientTrans
                 }
 
                 override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
-                    gatt.discoverServices()
+                    if (opGuard.tryBeginDiscoverServices()) {
+                        gatt.discoverServices()
+                    }
                 }
 
                 override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
@@ -903,6 +940,7 @@ class AndroidGattClientTransport(private val context: Context) : GattClientTrans
                         finishOnce(GattAttemptOutcome.Failure(status, "discoverServices status=$status"))
                         return
                     }
+                    if (!opGuard.tryBeginRead()) return
                     val ch = gatt.getService(SpikeConfig.TEST_SERVICE_UUID)
                         ?.getCharacteristic(SpikeConfig.TEST_FULL_PACKET_CHAR_UUID)
                     if (ch == null) {
@@ -988,16 +1026,28 @@ class AndroidRelayGattClientTransport(
         }
 
         mainHandler.post {
-            val cappedMs = timeoutMs.coerceIn(1_000L, 6_000L)
+            val cappedMs = timeoutMs.coerceIn(1_000L, 15_000L)
             var finished = false
             var gattRef: BluetoothGatt? = null
             var effectiveMaxChunk = 20
+            val opGuard = com.canbagi.app.domain.GattClientOperationGuard()
+            val startAtMs = android.os.SystemClock.elapsedRealtime()
+            var connectedAtMs: Long? = null
+            var mtuAtMs: Long? = null
+            var discoveredAtMs: Long? = null
+
+            fun stageSuffix(): String {
+                val c = connectedAtMs?.let { it - startAtMs }
+                val m = if (connectedAtMs != null && mtuAtMs != null) mtuAtMs!! - connectedAtMs!! else null
+                val d = if (mtuAtMs != null && discoveredAtMs != null) discoveredAtMs!! - mtuAtMs!! else null
+                return "(c=${c ?: -1},m=${m ?: -1},d=${d ?: -1})"
+            }
 
             val timeoutRunnable = Runnable {
                 if (!finished) {
                     finished = true
                     runCatching { gattRef?.disconnect(); gattRef?.close() }
-                    onResult(Result.failure(IllegalStateException("RELAY_GATT_TIMEOUT")))
+                    onResult(Result.failure(IllegalStateException("RELAY_GATT_TIMEOUT${stageSuffix()}")))
                 }
             }
             mainHandler.postDelayed(timeoutRunnable, cappedMs)
@@ -1033,29 +1083,36 @@ class AndroidRelayGattClientTransport(
             val cb = object : BluetoothGattCallback() {
                 override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
                     if (status != BluetoothGatt.GATT_SUCCESS) {
-                        finish(Result.failure(IllegalStateException("CONN_STATUS_$status")))
+                        finish(Result.failure(IllegalStateException("CONN_STATUS_${status}${stageSuffix()}")))
                     } else if (newState == BluetoothProfile.STATE_CONNECTED) {
-                        if (!gatt.requestMtu(247)) {
+                        connectedAtMs = android.os.SystemClock.elapsedRealtime()
+                        if (!gatt.requestMtu(247) && opGuard.tryBeginDiscoverServices()) {
+                            mtuAtMs = android.os.SystemClock.elapsedRealtime()
                             gatt.discoverServices()
                         }
                     } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-                        finish(Result.failure(IllegalStateException("DISCONNECTED")))
+                        finish(Result.failure(IllegalStateException("DISCONNECTED${stageSuffix()}")))
                     }
                 }
 
                 override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
+                    mtuAtMs = android.os.SystemClock.elapsedRealtime()
                     effectiveMaxChunk = (mtu - 3).coerceIn(
                         com.canbagi.app.domain.RelayTransportChunker.MIN_CHUNK_BYTES,
                         com.canbagi.app.domain.RelayTransportChunker.DEFAULT_MAX_CHUNK_BYTES
                     )
-                    gatt.discoverServices()
+                    if (opGuard.tryBeginDiscoverServices()) {
+                        gatt.discoverServices()
+                    }
                 }
 
                 override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
+                    discoveredAtMs = android.os.SystemClock.elapsedRealtime()
                     if (status != BluetoothGatt.GATT_SUCCESS) {
-                        finish(Result.failure(IllegalStateException("DISCOVER_$status")))
+                        finish(Result.failure(IllegalStateException("DISCOVER_${status}${stageSuffix()}")))
                         return
                     }
+                    if (!opGuard.tryBeginRead()) return
                     val svc = gatt.getService(SpikeConfig.SYNC_SERVICE_UUID)
                     val xfer = svc?.getCharacteristic(SpikeConfig.SYNC_TRANSFER_CHAR_UUID)
                     if (xfer == null) {
@@ -1095,7 +1152,23 @@ class AndroidRelayGattClientTransport(
                         if (ackQueue.isNotEmpty()) {
                             writeNextChunk(gatt, characteristic, ackQueue.removeAt(0))
                         } else {
-                            finish(Result.success(com.canbagi.app.domain.RelayExchangeOutput(capturedTransfer ?: ByteArray(0), ackSent = true)))
+                            val now = android.os.SystemClock.elapsedRealtime()
+                            val cMs = connectedAtMs?.let { (it - startAtMs).coerceAtLeast(0L) }
+                            val mMs = if (connectedAtMs != null && mtuAtMs != null) (mtuAtMs!! - connectedAtMs!!).coerceAtLeast(0L) else null
+                            val dMs = if (mtuAtMs != null && discoveredAtMs != null) (discoveredAtMs!! - mtuAtMs!!).coerceAtLeast(0L) else null
+                            val xMs = discoveredAtMs?.let { (now - it).coerceAtLeast(0L) }
+                            finish(
+                                Result.success(
+                                    com.canbagi.app.domain.RelayExchangeOutput(
+                                        transferFrameBytes = capturedTransfer ?: ByteArray(0),
+                                        ackSent = true,
+                                        connectMs = cMs,
+                                        mtuMs = mMs,
+                                        discoverMs = dMs,
+                                        transferMs = xMs
+                                    )
+                                )
+                            )
                         }
                     }
                 }
@@ -1129,7 +1202,23 @@ class AndroidRelayGattClientTransport(
                     if (ackQueue.isNotEmpty() && ackChar != null) {
                         writeNextChunk(gatt, ackChar!!, ackQueue.removeAt(0))
                     } else {
-                        finish(Result.success(com.canbagi.app.domain.RelayExchangeOutput(assembled, ackSent = false)))
+                        val now = android.os.SystemClock.elapsedRealtime()
+                        val cMs = connectedAtMs?.let { (it - startAtMs).coerceAtLeast(0L) }
+                        val mMs = if (connectedAtMs != null && mtuAtMs != null) (mtuAtMs!! - connectedAtMs!!).coerceAtLeast(0L) else null
+                        val dMs = if (mtuAtMs != null && discoveredAtMs != null) (discoveredAtMs!! - mtuAtMs!!).coerceAtLeast(0L) else null
+                        val xMs = discoveredAtMs?.let { (now - it).coerceAtLeast(0L) }
+                        finish(
+                            Result.success(
+                                com.canbagi.app.domain.RelayExchangeOutput(
+                                    transferFrameBytes = assembled,
+                                    ackSent = false,
+                                    connectMs = cMs,
+                                    mtuMs = mMs,
+                                    discoverMs = dMs,
+                                    transferMs = xMs
+                                )
+                            )
+                        )
                     }
                 }
             }
@@ -1158,15 +1247,23 @@ internal fun buildLegacyAdvertiseSettings(request: AdvertiseRequest): AdvertiseS
         .build()
 }
 
-internal fun buildCarrierAdvertiseSettings(txPowerLevel: AdvertiseTxPowerLevel): AdvertiseSettings {
+internal fun buildCarrierAdvertiseSettings(
+    txPowerLevel: AdvertiseTxPowerLevel,
+    fastMode: Boolean = true
+): AdvertiseSettings {
     val txPower = when (txPowerLevel) {
         AdvertiseTxPowerLevel.ULTRA_LOW -> AdvertiseSettings.ADVERTISE_TX_POWER_ULTRA_LOW
         AdvertiseTxPowerLevel.LOW -> AdvertiseSettings.ADVERTISE_TX_POWER_LOW
         AdvertiseTxPowerLevel.MEDIUM -> AdvertiseSettings.ADVERTISE_TX_POWER_MEDIUM
         AdvertiseTxPowerLevel.HIGH -> AdvertiseSettings.ADVERTISE_TX_POWER_HIGH
     }
+    val advMode = if (fastMode) {
+        AdvertiseSettings.ADVERTISE_MODE_BALANCED
+    } else {
+        AdvertiseSettings.ADVERTISE_MODE_LOW_POWER
+    }
     return AdvertiseSettings.Builder()
-        .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_POWER)
+        .setAdvertiseMode(advMode)
         .setTxPowerLevel(txPower)
         .setConnectable(true)
         .setTimeout(0)

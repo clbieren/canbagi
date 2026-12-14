@@ -143,10 +143,10 @@ class RawRadioMetricsTracker(
         loadFromPersistence()
     }
 
-    fun onSyncServiceCallback(sourceHash: String? = null) {
+    fun onSyncServiceCallback(sourceHash: String? = null, countSourceHash: Boolean = true) {
         synchronized(lock) {
             syncServicePacketCount++
-            if (!sourceHash.isNullOrBlank()) {
+            if (countSourceHash && !sourceHash.isNullOrBlank()) {
                 val short4 = sourceHash.trim().lowercase().take(4)
                 sourceHashCounts[short4] = (sourceHashCounts[short4] ?: 0) + 1
             }

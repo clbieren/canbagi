@@ -45,7 +45,8 @@ enum class SessionEventType {
     RELAY_SESSION_END,
     RELAY_RECORD_RECEIVED,
     RELAY_DIRECT_MERGE,
-    GATT_SERVER_EVENT
+    GATT_SERVER_EVENT,
+    SESSION_START
 }
 
 data class SessionEvent(
@@ -141,7 +142,12 @@ data class SessionSummary(
     val lastCrashLine: String = "NA",
     val gattServerServicesAdded: Int = 0,
     val gattServerConnections: Int = 0,
-    val gattServerReads: Int = 0
+    val gattServerReads: Int = 0,
+    // Faz 14.5 seans izolasyonu ve genisletilmis GATT sunucu sayaclari
+    val sessionId: String = "",
+    val gattServerDisconnects: Int = 0,
+    val gattServerSyncReads: Int = 0,
+    val gattServerSyncWrites: Int = 0
 ) {
     fun formatText(): String {
         val tiers = when {
@@ -164,6 +170,9 @@ data class SessionSummary(
         }
         return buildString {
             appendLine("=== CANBAGI SEANS OZETI ===")
+            if (sessionId.isNotBlank()) {
+                appendLine("Seans ID: $sessionId")
+            }
             if (buildInfoLine != "NA" && buildInfoLine.isNotBlank()) {
                 appendLine("Derleme: $buildInfoLine")
             }
@@ -215,7 +224,7 @@ data class SessionSummary(
             appendLine("Depo: $storeBackendLabel")
             appendLine("Son cikis (ExitInfo): $lastExitInfoLine")
             appendLine("Son cokme (Crash): $lastCrashLine")
-            appendLine("GATT sunucu olaylari: servis=$gattServerServicesAdded, baglanti=$gattServerConnections, okuma=$gattServerReads")
+            appendLine("GATT sunucu olaylari: servis=$gattServerServicesAdded, baglanti=$gattServerConnections, okuma=$gattServerReads, kopma=$gattServerDisconnects, sync_okuma=$gattServerSyncReads, sync_yazma=$gattServerSyncWrites")
             appendLine("Pil ayari intent: $batteryOptIntentStatus")
             if (batteryOptIntentStatus != "acildi") {
                 appendLine("Pil muafiyeti uyarisi: Pil ayari acilmadi; pil muafiyetli uzun seans icin gecersiz uyarisi")
@@ -337,9 +346,13 @@ class SessionRecorder(
         lastExitInfoLine: String = "NA",
         lastCrashLine: String = "NA"
     ): SessionSummary {
-        val lines = readRawLines()
+        val rawLines = readRawLines()
+        val lastSessionStartIdx = rawLines.indexOfLast { it.contains("\"ev\":\"${SessionEventType.SESSION_START.name}\"") }
+        val lines = if (lastSessionStartIdx >= 0) rawLines.subList(lastSessionStartIdx, rawLines.size) else rawLines
+        var sessionId = ""
         var advStartMs: Long? = null
         var advDurationMs = 0L
+        var lastEventMs: Long = 0L
         var totalCaptures = 0
         var lastCaptureMs: Long? = null
         var longestSilenceMs = 0L
@@ -397,6 +410,9 @@ class SessionRecorder(
         var gattSrvServices = 0
         var gattSrvConns = 0
         var gattSrvReads = 0
+        var gattSrvDisconnects = 0
+        var gattSrvSyncReads = 0
+        var gattSrvSyncWrites = 0
 
         fun closeCurrentBlockIfAny() {
             if (restarts > 0 || curBlockEvents > 0) {
@@ -411,12 +427,16 @@ class SessionRecorder(
 
         for (line in lines) {
             val tMs = extractLongField(line, "tMs") ?: continue
+            if (tMs > lastEventMs) lastEventMs = tMs
             val ev = extractStringField(line, "ev") ?: continue
             if (ev == SessionEventType.APP_PROCESS_START.name && (restarts > 0 || curBlockEvents > 0)) {
                 closeCurrentBlockIfAny()
             }
             curBlockEvents++
             when (ev) {
+                SessionEventType.SESSION_START.name -> {
+                    extractStringField(line, "session_id")?.takeIf { it.isNotBlank() }?.let { sessionId = it }
+                }
                 SessionEventType.APP_PROCESS_START.name -> {
                     restarts++
                     extractStringField(line, "store_backend")?.takeIf { it.isNotBlank() }?.let { storeBackendLabel = it }
@@ -572,7 +592,10 @@ class SessionRecorder(
                     when (extractStringField(line, "op")) {
                         "service_added" -> gattSrvServices++
                         "connected" -> gattSrvConns++
+                        "disconnected" -> gattSrvDisconnects++
                         "read" -> gattSrvReads++
+                        "sync_read" -> gattSrvSyncReads++
+                        "sync_write" -> gattSrvSyncWrites++
                     }
                 }
                 SessionEventType.PREREQ_CHANGE.name -> {
@@ -590,6 +613,18 @@ class SessionRecorder(
                     batteryOptStatus = if (extractStringField(line, "opened") == "true") "acildi" else "acilamadi"
                 }
             }
+        }
+        val openAdvStart = advStartMs
+        if (openAdvStart != null && lastEventMs >= openAdvStart) {
+            advDurationMs += (lastEventMs - openAdvStart)
+        }
+        val openCurBlockAdv = curBlockAdvStart
+        if (openCurBlockAdv != null && lastEventMs >= openCurBlockAdv) {
+            curBlockAdvMs += (lastEventMs - openCurBlockAdv)
+        }
+        val openCarrierStart = carrierStartMs
+        if (openCarrierStart != null && lastEventMs >= openCarrierStart) {
+            carrierDurationMs += (lastEventMs - openCarrierStart)
         }
         closeCurrentBlockIfAny()
 
@@ -687,7 +722,11 @@ class SessionRecorder(
             lastCrashLine = lastCrashLine,
             gattServerServicesAdded = gattSrvServices,
             gattServerConnections = gattSrvConns,
-            gattServerReads = gattSrvReads
+            gattServerReads = gattSrvReads,
+            sessionId = sessionId,
+            gattServerDisconnects = gattSrvDisconnects,
+            gattServerSyncReads = gattSrvSyncReads,
+            gattServerSyncWrites = gattSrvSyncWrites
         )
     }
 
