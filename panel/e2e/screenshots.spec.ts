@@ -24,7 +24,7 @@ function generateTotp(base32Secret: string): string {
 }
 
 const ADMIN_SECRET = process.env.E2E_ADMIN_TOTP_SECRET || 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
-const SCREENS_DIR = path.resolve(process.cwd(), '..', 'docs', 'screens');
+const SCREENS_DIR = path.resolve(process.cwd(), 'test-results', 'screens');
 
 async function countBluePixels(page: import('@playwright/test').Page) {
   return page.evaluate(() => {

@@ -58,8 +58,7 @@ class AndroidScreenshotsTest {
     val composeRule = createAndroidComposeRule<ComponentActivity>()
 
     private val outputDir: File by lazy {
-        val repoRoot = File(System.getProperty("user.dir") ?: ".").parentFile?.parentFile ?: File(".")
-        File(repoRoot, "docs/screens/android").apply { mkdirs() }
+        File(System.getProperty("user.dir") ?: ".", "build/outputs/screenshots/android").apply { mkdirs() }
     }
 
     @Composable
@@ -588,8 +587,7 @@ class CompactScreenScreenshotsTest {
     val composeRule = createAndroidComposeRule<ComponentActivity>()
 
     private val outputDir: File by lazy {
-        val repoRoot = File(System.getProperty("user.dir") ?: ".").parentFile?.parentFile ?: File(".")
-        File(repoRoot, "docs/screens/android").apply { mkdirs() }
+        File(System.getProperty("user.dir") ?: ".", "build/outputs/screenshots/android").apply { mkdirs() }
     }
 
     private fun saveCompactPng(name: String) {
