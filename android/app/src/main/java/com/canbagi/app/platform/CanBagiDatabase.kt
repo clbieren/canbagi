@@ -113,6 +113,7 @@ abstract class CanBagiDatabase : RoomDatabase() {
             val factory = SupportOpenHelperFactory(passphrase)
             return Room.databaseBuilder(context.applicationContext, CanBagiDatabase::class.java, DB_NAME)
                 .addMigrations(MIGRATION_1_2)
+                .allowMainThreadQueries()
                 .openHelperFactory(factory)
                 .build()
         }
@@ -125,7 +126,8 @@ abstract class CanBagiDatabase : RoomDatabase() {
  */
 class RoomSqlCipherLocalStore(
     private val db: CanBagiDatabase,
-    config: MessageStoreConfig = MessageStoreConfig()
+    config: MessageStoreConfig = MessageStoreConfig(),
+    private val writeExecutor: java.util.concurrent.Executor = java.util.concurrent.Executors.newSingleThreadExecutor()
 ) : LocalStore {
 
     private val dao = db.dao()
@@ -162,8 +164,13 @@ class RoomSqlCipherLocalStore(
         val result = policyDelegate.upsert(record, nowMs)
         if (result == UpsertResult.INSERTED || result == UpsertResult.UPDATED_NEWER_SEQ) {
             policyDelegate.findByKey(record.key)?.let { saved ->
-                dao.upsertMessage(saved.toEntity())
-                dao.insertOutbox(OutboxEntity(saved.key, retryCount = 0, nextAttemptMs = nowMs))
+                val entity = saved.toEntity()
+                writeExecutor.execute {
+                    runCatching {
+                        dao.upsertMessage(entity)
+                        dao.insertOutbox(OutboxEntity(entity.recordKey, retryCount = 0, nextAttemptMs = nowMs))
+                    }
+                }
             }
         }
         return result
@@ -176,10 +183,14 @@ class RoomSqlCipherLocalStore(
         val before = policyDelegate.allRecords().map { it.key }.toSet()
         val count = policyDelegate.pruneExpired(nowMs)
         if (count > 0) {
-            val after = policyDelegate.allRecords().map { it.key }.toSet()
-            for (removedKey in before - after) {
-                dao.deleteMessage(removedKey)
-                dao.deleteOutbox(removedKey)
+            val removed = (before - policyDelegate.allRecords().map { it.key }.toSet()).toList()
+            writeExecutor.execute {
+                runCatching {
+                    for (removedKey in removed) {
+                        dao.deleteMessage(removedKey)
+                        dao.deleteOutbox(removedKey)
+                    }
+                }
             }
         }
         return count
@@ -188,8 +199,13 @@ class RoomSqlCipherLocalStore(
     override fun markUploaded(key: String): Boolean {
         val ok = policyDelegate.markUploaded(key)
         if (ok) {
-            policyDelegate.findByKey(key)?.let { dao.upsertMessage(it.toEntity()) }
-            dao.deleteOutbox(key)
+            val entity = policyDelegate.findByKey(key)?.toEntity()
+            writeExecutor.execute {
+                runCatching {
+                    entity?.let { dao.upsertMessage(it) }
+                    dao.deleteOutbox(key)
+                }
+            }
         }
         return ok
     }
@@ -198,14 +214,21 @@ class RoomSqlCipherLocalStore(
     override fun totalPayloadBytes(): Long = policyDelegate.totalPayloadBytes()
 
     override fun saveSighting(sightingId: String, canonicalBytes: ByteArray, createdMs: Long) {
-        dao.insertSighting(SightingEntity(sightingId, canonicalBytes, createdMs))
+        val copy = canonicalBytes.copyOf()
+        writeExecutor.execute {
+            runCatching { dao.insertSighting(SightingEntity(sightingId, copy, createdMs)) }
+        }
     }
 
     override fun pendingSightingIds(): List<String> = dao.getSightingIds()
 
     override fun recordServerAck(itemKey: String, ackedAtMs: Long) {
-        dao.insertAck(AckEntity(itemKey, ackedAtMs))
-        dao.deleteOutbox(itemKey)
+        writeExecutor.execute {
+            runCatching {
+                dao.insertAck(AckEntity(itemKey, ackedAtMs))
+                dao.deleteOutbox(itemKey)
+            }
+        }
     }
 
     override fun isAcked(itemKey: String): Boolean = dao.countAck(itemKey) > 0

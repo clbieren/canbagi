@@ -14,6 +14,9 @@ data class TimeAwareEstimatorConfig(
     val trendWindowMs: Long = 12_000L,
     val trendMinSamples: Int = 3,
     val trendMinNetChangeDb: Double = 6.0,
+    val trendExitNetChangeDb: Double = 3.5,
+    val trendMinDwellMs: Long = 2_000L,
+    val trendStrongReversalDb: Double = 9.0,
     val bandConfig: SignalBandConfig = SignalBandConfig(
         veryStrongMinDbm = -55.0,
         strongMinDbm = -70.0,
@@ -55,6 +58,7 @@ class TimeAwareSignalEstimator(
     }
     private var pendingBandDirection: Int = 0 // +1 = zayıflıyor (ordinal artışı), -1 = güçleniyor (ordinal azalışı)
     private var pendingBandCount: Int = 0
+    private var lastTrendTransitionMs: Long = Long.MIN_VALUE
     private var lastIndicator: FollowIndicatorState = if (initialSeedRssiDbm != null) {
         FollowIndicatorState.MEASURING
     } else {
@@ -101,7 +105,7 @@ class TimeAwareSignalEstimator(
             medianWindowVals.average()
         }
 
-        // 3) Son 12 sn içindeki net değişim: 2-örnek çifti tabanı + EMA >= 6 dB net değişim
+        // 3) Son 12 sn içindeki net değişim: histerezis (giriş 6 dB, çıkış 3.5 dB) + min 2 sn kalış süresi (dwell)
         val recentForTrend = samples.filter { (nowMs - it.tsMs) <= config.trendWindowMs }
         val nextIndicator = if (recentForTrend.size < config.trendMinSamples) {
             FollowIndicatorState.MEASURING
@@ -115,15 +119,43 @@ class TimeAwareSignalEstimator(
             val minEma = recentForTrend.minOf { it.emaDbm }
             val maxEma = recentForTrend.maxOf { it.emaDbm }
             val minNet = config.trendMinNetChangeDb
+            val exitNet = config.trendExitNetChangeDb.coerceAtMost(minNet)
             val upGain = nextEma - minEma
             val downDrop = maxEma - nextEma
             val pairUp = recentPairMean - minPair
             val pairDown = maxPair - recentPairMean
-            when {
-                upGain >= minNet && pairUp >= minNet * 0.65 && pairUp >= pairDown -> FollowIndicatorState.WARMING
-                downDrop >= minNet && pairDown >= minNet * 0.65 && pairDown >= pairUp -> FollowIndicatorState.COOLING
+
+            val enterWarm = upGain >= minNet && pairUp >= minNet * 0.65 && pairUp >= pairDown
+            val enterCool = downDrop >= minNet && pairDown >= minNet * 0.65 && pairDown >= pairUp
+            val stayWarm = lastIndicator == FollowIndicatorState.WARMING &&
+                upGain >= exitNet && pairUp >= exitNet * 0.55 && pairUp >= pairDown
+            val stayCool = lastIndicator == FollowIndicatorState.COOLING &&
+                downDrop >= exitNet && pairDown >= exitNet * 0.55 && pairDown >= pairUp
+
+            val candidate = when {
+                enterWarm -> FollowIndicatorState.WARMING
+                enterCool -> FollowIndicatorState.COOLING
+                stayWarm -> FollowIndicatorState.WARMING
+                stayCool -> FollowIndicatorState.COOLING
                 else -> FollowIndicatorState.STEADY
             }
+
+            val inSettledState = lastIndicator != FollowIndicatorState.MEASURING &&
+                lastIndicator != FollowIndicatorState.NO_SIGNAL
+            val strongOppositeReversal =
+                (lastIndicator == FollowIndicatorState.WARMING && candidate == FollowIndicatorState.COOLING && downDrop >= config.trendStrongReversalDb) ||
+                    (lastIndicator == FollowIndicatorState.COOLING && candidate == FollowIndicatorState.WARMING && upGain >= config.trendStrongReversalDb)
+
+            if (inSettledState && candidate != lastIndicator && lastTrendTransitionMs != Long.MIN_VALUE &&
+                (nowMs - lastTrendTransitionMs) < config.trendMinDwellMs && !strongOppositeReversal
+            ) {
+                lastIndicator
+            } else {
+                candidate
+            }
+        }
+        if (nextIndicator != lastIndicator) {
+            lastTrendTransitionMs = nowMs
         }
         lastIndicator = nextIndicator
 

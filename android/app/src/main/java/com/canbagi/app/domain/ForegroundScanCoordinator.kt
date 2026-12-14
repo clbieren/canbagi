@@ -149,7 +149,7 @@ class ForegroundScanCoordinator(
         if (policyP1 && !inForeground) {
             stopScanningWithReason("sos_p1_screen_off")
         } else {
-            ensureDesiredScanning(forceParamRefresh = true)
+            ensureDesiredScanning(forceParamRefresh = false)
         }
     }
 

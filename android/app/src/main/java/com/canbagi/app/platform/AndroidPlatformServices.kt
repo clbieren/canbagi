@@ -130,10 +130,15 @@ object AppLocalStoreProvider {
     var lastFallbackUserMessage: String? = null
         private set
 
+    @Volatile
+    var activeStoreBackendLabel: String = "BILINMIYOR"
+        private set
+
     fun get(context: Context): LocalStore {
         cachedStore?.let { return it }
         synchronized(this) {
             cachedStore?.let { return it }
+            var fallbackReason: String? = null
             val outcome = com.canbagi.app.domain.ResilientLocalStoreOpener(
                 openEncryptedStore = {
                     val db = CanBagiDatabase.openEncrypted(context.applicationContext)
@@ -141,10 +146,16 @@ object AppLocalStoreProvider {
                 },
                 createInMemoryFallback = { FallbackInMemoryLocalStore() },
                 onStoreFallbackLogged = { detail ->
+                    fallbackReason = detail
                     Log.w(SpikeConfig.LOG_TAG, "RoomSqlCipher açılamadı ($detail); bellek içi yedek etkin")
                 }
             ).openSafely()
             lastFallbackUserMessage = outcome.userMessage
+            activeStoreBackendLabel = if (outcome.isPersistentEncrypted) {
+                "ROOM_SQLCIPHER"
+            } else {
+                "IN_MEMORY_FALLBACK (${fallbackReason ?: "unknown"})"
+            }
             cachedStore = outcome.store
             return outcome.store
         }
@@ -153,6 +164,7 @@ object AppLocalStoreProvider {
     internal fun resetForTest() {
         cachedStore = null
         lastFallbackUserMessage = null
+        activeStoreBackendLabel = "BILINMIYOR"
     }
 }
 

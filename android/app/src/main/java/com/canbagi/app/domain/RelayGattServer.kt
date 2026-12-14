@@ -259,3 +259,51 @@ class RelayGattSessionHandler(
         }
     }
 }
+
+/**
+ * Faz 14.3 B2 — Android BluetoothGattServer.addService() asenkron çalışır;
+ * bir sonraki servis (`SYNC_SERVICE_UUID`) mutlaka önceki servisin `onServiceAdded` geri çağrısından sonra eklenir.
+ */
+class GattServerServiceQueue<T>(
+    private val addServiceAction: (T) -> Boolean
+) {
+    private val lock = Any()
+    private val pending = ArrayDeque<T>()
+    private var inFlight = false
+
+    fun enqueueAll(services: List<T>) {
+        synchronized(lock) {
+            pending.clear()
+            pending.addAll(services)
+            inFlight = false
+            dispatchNextLocked()
+        }
+    }
+
+    fun onServiceAdded(status: Int) {
+        synchronized(lock) {
+            inFlight = false
+            if (pending.isNotEmpty()) {
+                dispatchNextLocked()
+            }
+        }
+    }
+
+    fun clear() {
+        synchronized(lock) {
+            pending.clear()
+            inFlight = false
+        }
+    }
+
+    private fun dispatchNextLocked() {
+        while (!inFlight && pending.isNotEmpty()) {
+            val next = pending.removeFirst()
+            inFlight = true
+            val started = runCatching { addServiceAction(next) }.getOrDefault(false)
+            if (!started) {
+                inFlight = false
+            }
+        }
+    }
+}

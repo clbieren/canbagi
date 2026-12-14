@@ -129,7 +129,9 @@ data class SessionSummary(
     val relayDirectMergeCount: Int = 0,
     // Faz 14.1 G1 debug yayin gucu raporlamasi
     val lastAdvTxPower: String = "NA",
-    val lastCarrierTxPower: String = "NA"
+    val lastCarrierTxPower: String = "NA",
+    // Faz 14.3 B3 aktif depo arka ucu
+    val storeBackendLabel: String = "NA"
 ) {
     fun formatText(): String {
         val tiers = when {
@@ -194,6 +196,7 @@ data class SessionSummary(
                 appendLine("Yukleme hata nedenleri: ${uploadFailureReasonCounts.entries.joinToString(", ") { "${it.key}=${it.value}" }}")
             }
             appendLine("Surec baslatma: $processRestartCount")
+            appendLine("Depo: $storeBackendLabel")
             appendLine("Pil ayari intent: $batteryOptIntentStatus")
             if (batteryOptIntentStatus != "acildi") {
                 appendLine("Pil muafiyeti uyarisi: Pil ayari acilmadi; pil muafiyetli uzun seans icin gecersiz uyarisi")
@@ -307,7 +310,8 @@ class SessionRecorder(
         outboxPendingCount: Int = 0,
         outboxOldestAgeSec: Long? = null,
         configuredSosTxPower: String = "NA",
-        configuredCarrierTxPower: String = "NA"
+        configuredCarrierTxPower: String = "NA",
+        configuredStoreBackend: String = "NA"
     ): SessionSummary {
         val lines = readRawLines()
         var advStartMs: Long? = null
@@ -365,6 +369,7 @@ class SessionRecorder(
         var relayDirectMergeCount = 0
         var lastAdvTxPower = configuredSosTxPower
         var lastCarrierTxPower = configuredCarrierTxPower
+        var storeBackendLabel = configuredStoreBackend
 
         fun closeCurrentBlockIfAny() {
             if (restarts > 0 || curBlockEvents > 0) {
@@ -385,7 +390,10 @@ class SessionRecorder(
             }
             curBlockEvents++
             when (ev) {
-                SessionEventType.APP_PROCESS_START.name -> restarts++
+                SessionEventType.APP_PROCESS_START.name -> {
+                    restarts++
+                    extractStringField(line, "store_backend")?.takeIf { it.isNotBlank() }?.let { storeBackendLabel = it }
+                }
                 SessionEventType.ADV_START.name -> {
                     if (advStartMs == null) advStartMs = tMs
                     if (curBlockAdvStart == null) curBlockAdvStart = tMs
@@ -452,11 +460,14 @@ class SessionRecorder(
                     }
                 }
                 SessionEventType.UPLOAD_ATTEMPT.name -> {
-                    extractStringField(line, "reconnect_delay_ms")?.toLongOrNull()?.let { d ->
+                    val delayStr = extractStringField(line, "reconnect_delay_ms")
+                    delayStr?.toLongOrNull()?.let { d ->
                         lastReconnectDelayMs = d
-                    }
-                    extractStringField(line, "slow_reason")?.takeIf { it.isNotBlank() }?.let { r ->
-                        lastSlowReason = r
+                        lastSlowReason = extractStringField(line, "slow_reason")?.takeIf { it.isNotBlank() }
+                    } ?: run {
+                        extractStringField(line, "slow_reason")?.takeIf { it.isNotBlank() }?.let { r ->
+                            lastSlowReason = r
+                        }
                     }
                 }
                 SessionEventType.UPLOAD_RESULT.name -> {
@@ -633,7 +644,8 @@ class SessionRecorder(
             relayedByCarrierHash = relayedByCarrier,
             relayDirectMergeCount = relayDirectMergeCount,
             lastAdvTxPower = lastAdvTxPower,
-            lastCarrierTxPower = lastCarrierTxPower
+            lastCarrierTxPower = lastCarrierTxPower,
+            storeBackendLabel = storeBackendLabel
         )
     }
 
@@ -660,7 +672,8 @@ class SessionRecorder(
         outboxOldestAgeSec: Long? = null,
         advExperimentTableText: String = "",
         configuredSosTxPower: String = "NA",
-        configuredCarrierTxPower: String = "NA"
+        configuredCarrierTxPower: String = "NA",
+        configuredStoreBackend: String = "NA"
     ): File {
         val summary = computeSummary(
             externalIntervalStats = externalIntervalStats,
@@ -676,7 +689,8 @@ class SessionRecorder(
             outboxPendingCount = outboxPendingCount,
             outboxOldestAgeSec = outboxOldestAgeSec,
             configuredSosTxPower = configuredSosTxPower,
-            configuredCarrierTxPower = configuredCarrierTxPower
+            configuredCarrierTxPower = configuredCarrierTxPower,
+            configuredStoreBackend = configuredStoreBackend
         )
         val lines = readRawLines()
         targetFile.parentFile?.mkdirs()
@@ -787,4 +801,14 @@ class SessionRecorder(
             return m.groupValues[1]
         }
     }
+}
+
+/**
+ * Faz 14.3 B5 — Aynı OS süreci içinde Activity yeniden oluşsa bile `APP_PROCESS_START`
+ * yalnızca gerçek süreç açılışında bir kez kaydedilir.
+ */
+object ProcessSessionFlag {
+    private val claimed = java.util.concurrent.atomic.AtomicBoolean(false)
+    fun claimFirstProcessStart(): Boolean = claimed.compareAndSet(false, true)
+    internal fun resetForTest() = claimed.set(false)
 }

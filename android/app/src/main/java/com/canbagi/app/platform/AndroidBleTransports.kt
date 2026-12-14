@@ -552,6 +552,8 @@ class AndroidGattServerTransport(
 ) : GattServerTransport {
     private var server: BluetoothGattServer? = null
     private val activeDevices = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val peerMtuByAddr = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private var serviceQueue: com.canbagi.app.domain.GattServerServiceQueue<BluetoothGattService>? = null
 
     fun attachSyncHandler(handler: com.canbagi.app.domain.RelayGattSessionHandler?) {
         syncHandler = handler
@@ -571,12 +573,18 @@ class AndroidGattServerTransport(
                     syncHandler?.onConnectionStateChanged(addr, connected = true)
                 } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                     activeDevices.remove(addr)
+                    peerMtuByAddr.remove(addr)
                     syncHandler?.onConnectionStateChanged(addr, connected = false)
                 }
             }
 
+            override fun onServiceAdded(status: Int, service: BluetoothGattService) {
+                serviceQueue?.onServiceAdded(status)
+            }
+
             override fun onMtuChanged(device: BluetoothDevice, mtu: Int) {
                 val addr = device.address ?: return
+                peerMtuByAddr[addr] = mtu
                 syncHandler?.onMtuChanged(addr, mtu)
             }
 
@@ -589,7 +597,12 @@ class AndroidGattServerTransport(
                 if (characteristic.uuid == SpikeConfig.TEST_FULL_PACKET_CHAR_UUID) {
                     val payload = fullPacketProvider()
                     if (payload != null) {
-                        val slice = if (offset >= payload.size) ByteArray(0) else payload.copyOfRange(offset, payload.size)
+                        val maxChunk = ((peerMtuByAddr[device.address] ?: 23) - 1).coerceAtLeast(22)
+                        val slice = if (offset >= payload.size) {
+                            ByteArray(0)
+                        } else {
+                            payload.copyOfRange(offset, minOf(payload.size, offset + maxChunk))
+                        }
                         server?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, slice)
                     } else {
                         server?.sendResponse(device, requestId, BluetoothGatt.GATT_FAILURE, offset, null)
@@ -652,9 +665,6 @@ class AndroidGattServerTransport(
                 BluetoothGattCharacteristic.PERMISSION_READ
             )
         )
-        opened.addService(primaryFullService)
-
-        // Faz 14 G2 / K3: Tek BluetoothGattServer icinde ikinci servis olarak SYNC_SERVICE_UUID eklenir
         val syncService = BluetoothGattService(SpikeConfig.SYNC_SERVICE_UUID, BluetoothGattService.SERVICE_TYPE_PRIMARY)
         syncService.addCharacteristic(
             BluetoothGattCharacteristic(
@@ -677,9 +687,13 @@ class AndroidGattServerTransport(
                 BluetoothGattCharacteristic.PERMISSION_READ or BluetoothGattCharacteristic.PERMISSION_WRITE
             )
         )
-        opened.addService(syncService)
 
+        val q = com.canbagi.app.domain.GattServerServiceQueue<BluetoothGattService> { svc ->
+            runCatching { opened.addService(svc) }.getOrDefault(false)
+        }
+        serviceQueue = q
         server = opened
+        q.enqueueAll(listOf(primaryFullService, syncService))
         return true
     }
 
@@ -687,6 +701,9 @@ class AndroidGattServerTransport(
     override fun stopServer() {
         val s = server ?: return
         server = null
+        serviceQueue?.clear()
+        serviceQueue = null
+        peerMtuByAddr.clear()
         activeDevices.clear()
         runCatching { s.close() }
     }
@@ -840,7 +857,9 @@ class AndroidGattClientTransport(private val context: Context) : GattClientTrans
                     if (status != BluetoothGatt.GATT_SUCCESS) {
                         finishOnce(GattAttemptOutcome.Failure(status, "GATT status=$status"))
                     } else if (newState == BluetoothProfile.STATE_CONNECTED) {
-                        gatt.requestMtu(247)
+                        if (!gatt.requestMtu(247)) {
+                            gatt.discoverServices()
+                        }
                     } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                         finishOnce(GattAttemptOutcome.Failure(8, "GATT disconnected"))
                     }
@@ -861,7 +880,9 @@ class AndroidGattClientTransport(private val context: Context) : GattClientTrans
                         finishOnce(GattAttemptOutcome.Failure(-2, "Packet karakteristiği bulunamadı"))
                         return
                     }
-                    gatt.readCharacteristic(ch)
+                    if (!gatt.readCharacteristic(ch)) {
+                        finishOnce(GattAttemptOutcome.Failure(-3, "readCharacteristic baslatilamadi"))
+                    }
                 }
 
                 override fun onCharacteristicRead(
@@ -985,7 +1006,9 @@ class AndroidRelayGattClientTransport(
                     if (status != BluetoothGatt.GATT_SUCCESS) {
                         finish(Result.failure(IllegalStateException("CONN_STATUS_$status")))
                     } else if (newState == BluetoothProfile.STATE_CONNECTED) {
-                        gatt.requestMtu(247)
+                        if (!gatt.requestMtu(247)) {
+                            gatt.discoverServices()
+                        }
                     } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                         finish(Result.failure(IllegalStateException("DISCONNECTED")))
                     }

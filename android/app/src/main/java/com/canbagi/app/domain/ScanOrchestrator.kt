@@ -84,6 +84,11 @@ class OnboardingFlowTracker(
     }
 
     @Synchronized
+    fun markFirstScanStarted() {
+        recordStep("FIRST_SCAN_STARTED")
+    }
+
+    @Synchronized
     fun reset() {
         recordedSteps.clear()
         runCatching {
@@ -171,7 +176,8 @@ class ScanOrchestrator(
     private val scanCoordinator: ForegroundScanCoordinator,
     private val clock: Clock,
     private val sessionRecorder: SessionRecorder? = null,
-    val greenFreshnessWindowMs: Long = 15_000L
+    val greenFreshnessWindowMs: Long = 15_000L,
+    private val onboardingFlowTracker: OnboardingFlowTracker? = null
 ) {
     @Volatile
     var isExperimentRunning: Boolean = false
@@ -218,7 +224,9 @@ class ScanOrchestrator(
                 recordBlocked(ScanBlockReason.GUARD_WAITING, ScanBlockReason.GUARD_WAITING.codePrefix, ScanBlockReason.GUARD_WAITING.shortTr, trigger, prereqs, nowMs)
             }
             startedOrKept || scanCoordinator.isScanActive() -> {
-                if (!firstScanRecorded) {
+                if (onboardingFlowTracker != null) {
+                    onboardingFlowTracker.markFirstScanStarted()
+                } else if (!firstScanRecorded) {
                     firstScanRecorded = true
                     sessionRecorder?.record(
                         nowMs,

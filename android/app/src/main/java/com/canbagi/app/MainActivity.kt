@@ -212,20 +212,24 @@ private fun CanBagiAppRoot() {
             fgsActive = ProtectionModeService.state.value.isActive
         )
     }
+    val localStore = remember { AppLocalStoreProvider.get(appCtx) }
     val sessionRecorder = remember {
         SessionRecorder(
             logFile = File(appCtx.cacheDir, "session_reports/session_events.jsonl"),
             enabled = BuildConfig.DEBUG
         ).also {
             val nowMs = SystemClock.elapsedRealtime()
-            it.record(
-                nowMs,
-                SessionEventType.APP_PROCESS_START,
-                "death_hint" to previousProcessHint.hintCode.name,
-                "prev_screen" to (previousProcessHint.prevScreenOn?.toString() ?: "NA"),
-                "prev_fg" to (previousProcessHint.prevInForeground?.toString() ?: "NA"),
-                "prev_fgs" to (previousProcessHint.prevFgsActive?.toString() ?: "NA")
-            )
+            if (com.canbagi.app.domain.ProcessSessionFlag.claimFirstProcessStart()) {
+                it.record(
+                    nowMs,
+                    SessionEventType.APP_PROCESS_START,
+                    "death_hint" to previousProcessHint.hintCode.name,
+                    "prev_screen" to (previousProcessHint.prevScreenOn?.toString() ?: "NA"),
+                    "prev_fg" to (previousProcessHint.prevInForeground?.toString() ?: "NA"),
+                    "prev_fgs" to (previousProcessHint.prevFgsActive?.toString() ?: "NA"),
+                    "store_backend" to AppLocalStoreProvider.activeStoreBackendLabel
+                )
+            }
             val snap = batterySource.current()
             if (batteryLogThrottle.shouldLog(snap.percent, snap.isCharging, nowMs)) {
                 it.record(nowMs, SessionEventType.BATTERY_PCT, "pct" to snap.percent, "charging" to snap.isCharging)
@@ -300,7 +304,11 @@ private fun CanBagiAppRoot() {
     }
     LaunchedEffect(victimUiState) { sosUiStateStore.save(victimUiState) }
 
-    var sessionSummary by remember { mutableStateOf(sessionRecorder.computeSummary()) }
+    var sessionSummary by remember {
+        mutableStateOf(
+            sessionRecorder.computeSummary(configuredStoreBackend = AppLocalStoreProvider.activeStoreBackendLabel)
+        )
+    }
 
     fun evaluatePowerAndApplyAdv(percent: Int?, charging: Boolean, sosOn: Boolean, nowMs: Long) {
         val step = powerRuntimeController.evaluateStep(percent, charging, sosActive = sosOn, nowMs = nowMs)
@@ -360,7 +368,6 @@ private fun CanBagiAppRoot() {
         }.getOrDefault(false)
     }
 
-    val localStore = remember { AppLocalStoreProvider.get(appCtx) }
     val connectivityMonitor = remember {
         AndroidConnectivityMonitor(appCtx) { online ->
             sessionRecorder.record(SystemClock.elapsedRealtime(), SessionEventType.NETWORK_STATE, "online" to online)
@@ -782,7 +789,8 @@ private fun CanBagiAppRoot() {
         ScanOrchestrator(
             scanCoordinator = scanCoordinator,
             clock = SystemClockImpl(),
-            sessionRecorder = sessionRecorder
+            sessionRecorder = sessionRecorder,
+            onboardingFlowTracker = onboardingFlowTracker
         ).also { scanOrchestratorRef = it }
     }
     val advExperimentRunner = remember {
@@ -1618,7 +1626,11 @@ private fun CanBagiAppRoot() {
                                     sessionRole = ""
                                     sessionRangeMeters = ""
                                     val nowMs = SystemClock.elapsedRealtime()
-                                    sessionRecorder.record(nowMs, SessionEventType.APP_PROCESS_START)
+                                    sessionRecorder.record(
+                                        nowMs,
+                                        SessionEventType.APP_PROCESS_START,
+                                        "store_backend" to AppLocalStoreProvider.activeStoreBackendLabel
+                                    )
                                     sessionSummary = sessionRecorder.computeSummary(
                                         externalIntervalStats = scanCoordinator.intervalTracker.allStats(),
                                         externalTierDurationsMs = powerRuntimeController.tierDurationsMs(),
@@ -1633,7 +1645,8 @@ private fun CanBagiAppRoot() {
                                         outboxPendingCount = outboxForSummary.pendingCount,
                                         outboxOldestAgeSec = outboxForSummary.oldestPendingAgeSec,
                                         configuredSosTxPower = txPowerPolicy.effectiveSosTxPower().reportCode,
-                                        configuredCarrierTxPower = txPowerPolicy.effectiveCarrierTxPower().reportCode
+                                        configuredCarrierTxPower = txPowerPolicy.effectiveCarrierTxPower().reportCode,
+                                        configuredStoreBackend = AppLocalStoreProvider.activeStoreBackendLabel
                                     )
                                 },
                                 onRefreshSummary = {
@@ -1652,7 +1665,8 @@ private fun CanBagiAppRoot() {
                                         outboxPendingCount = ob.pendingCount,
                                         outboxOldestAgeSec = ob.oldestPendingAgeSec,
                                         configuredSosTxPower = txPowerPolicy.effectiveSosTxPower().reportCode,
-                                        configuredCarrierTxPower = txPowerPolicy.effectiveCarrierTxPower().reportCode
+                                        configuredCarrierTxPower = txPowerPolicy.effectiveCarrierTxPower().reportCode,
+                                        configuredStoreBackend = AppLocalStoreProvider.activeStoreBackendLabel
                                     )
                                 },
                                 onShareReport = {
@@ -1707,7 +1721,8 @@ private fun CanBagiAppRoot() {
                                             outboxOldestAgeSec = ob.oldestPendingAgeSec,
                                             advExperimentTableText = advExperimentState.tableText,
                                             configuredSosTxPower = txPowerPolicy.effectiveSosTxPower().reportCode,
-                                            configuredCarrierTxPower = txPowerPolicy.effectiveCarrierTxPower().reportCode
+                                            configuredCarrierTxPower = txPowerPolicy.effectiveCarrierTxPower().reportCode,
+                                            configuredStoreBackend = AppLocalStoreProvider.activeStoreBackendLabel
                                         )
                                         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", reportFile)
                                         val share = Intent(Intent.ACTION_SEND).apply {
