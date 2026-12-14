@@ -14,10 +14,10 @@
 | `:core` | 9 | **29** | 0 | 0 |
 | `:server` | 8 | **40** | 0 | 0 |
 | `:sim` | 2 | **10** | 0 | 0 |
-| `:app` | 80 | **276** | 0 | 0 |
-| **JVM/Robolectric Toplam** | 107 | **392** | 0 | 0 |
+| `:app` | 81 | **286** | 0 | 0 |
+| **JVM/Robolectric Toplam** | 108 | **402** | 0 | 0 |
 | `/panel` (Vitest) | 1 (`panel.test.tsx`) | **8** | 0 | 0 |
-| **GENEL TOPLAM** | — | **400** | 0 | 0 |
+| **GENEL TOPLAM** | — | **410** | 0 | 0 |
 
 ## Modül: `:protocol` (37 test)
 | Test Sınıfı | Test | Başarısız | Atlanan |
@@ -62,7 +62,7 @@
 | `SimulatorTest` | 2 | 0 | 0 |
 | `SimV2Test` | 8 | 0 | 0 |
 
-## Modül: `:app` (276 test)
+## Modül: `:app` (286 test)
 | Test Sınıfı | Test | Başarısız | Atlanan |
 |---|---:|---:|---:|
 | `AdvertiseExperimentRunnerTest` | 2 | 0 | 0 |
@@ -81,6 +81,7 @@
 | `ErrorPathsAndMessagesTest` | 3 | 0 | 0 |
 | `FakeBleAirwayRelayTest` | 2 | 0 | 0 |
 | `Faz144ReviewHardeningTest` | 9 | 0 | 0 |
+| `Faz145FullAuditFixesTest` | 10 | 0 | 0 |
 | `FollowSignalBandAndDetailsTest` | 2 | 0 | 0 |
 | `FollowSignalResilienceTest` | 5 | 0 | 0 |
 | `ForegroundScanCoordinatorTest` | 4 | 0 | 0 |
