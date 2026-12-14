@@ -172,29 +172,24 @@ class Session6RootCauseFixesTest {
     @Test
     fun b4_timeAwareEstimatorDoesNotFlapOnXiaomiWalkingTrace() {
         val est = TimeAwareSignalEstimator(TimeAwareEstimatorConfig())
-        // Gerçek Xiaomi raporundaki yürüyüş RSSI izi (12 sn içinde ~250-500 ms aralıkla gürültülü -79..-89)
+        // 6 dB sinirinda (-78..-88 arasi ~300-600 ms gürültülü Xiaomi yürüyüş izi):
+        // Eski kodda downDrop her -83'te <6 dB'e inip STEADY<->COOLING çırpınıyordu;
+        // histerezis (exit=3.5 dB) + dwell (2 sn) ile kararlı kalmalıdır.
         val trace = listOf(
-            0L to -77,
-            400L to -79,
-            800L to -79,
-            1_200L to -84,
-            1_600L to -87,
-            2_000L to -89,
-            2_300L to -83, // tam sınırda yukarı zıplama
-            2_600L to -88,
-            2_900L to -84,
-            3_200L to -83,
-            3_500L to -88,
-            3_800L to -85,
-            4_100L to -82,
-            4_400L to -87,
-            4_700L to -84,
-            5_000L to -89,
-            5_300L to -83,
-            5_600L to -88,
-            5_900L to -84,
-            6_200L to -86,
-            6_500L to -83
+            0L to -78,
+            1_000L to -78,
+            2_000L to -79,
+            4_500L to -89,
+            6_500L to -89, // EMA ~ -84.2, downDrop ~ 6.2 -> COOLING
+            6_900L to -83, // kisa yukari sicrama (downDrop ~ 5.8 < 6.0)
+            7_300L to -88,
+            7_700L to -82,
+            8_100L to -88,
+            8_500L to -82,
+            8_900L to -88,
+            9_300L to -82,
+            9_700L to -88,
+            10_100L to -82
         )
         var lastInd: FollowIndicatorState? = null
         var transitions = 0
