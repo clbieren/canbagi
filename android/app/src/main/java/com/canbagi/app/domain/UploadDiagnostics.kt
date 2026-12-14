@@ -10,6 +10,8 @@ import java.net.UnknownHostException
 enum class UploadFailureReason(val code: String, val shortTr: String) {
     NONE("NONE", "Tamam"),
     URL_NOT_CONFIGURED("URL_NOT_CONFIGURED", "URL ayarlı değil"),
+    DNS_ERROR("DNS_ERROR", "DNS çözümlenemedi"),
+    CONNECT_REFUSED("CONNECT_REFUSED", "Bağlantı reddedildi"),
     DNS_OR_CONNECT_REFUSED("DNS_OR_CONNECT_REFUSED", "DNS/bağlantı reddedildi"),
     TIMEOUT("TIMEOUT", "Zaman aşımı"),
     AUTH_401_403("AUTH_401_403", "Yetki/oturum hatası (401/403)"),
@@ -32,13 +34,16 @@ object UploadErrorClassifier {
         if (urlBlank) return UploadFailureReason.URL_NOT_CONFIGURED
         return when (e) {
             is SocketTimeoutException -> UploadFailureReason.TIMEOUT
-            is UnknownHostException, is ConnectException -> UploadFailureReason.DNS_OR_CONNECT_REFUSED
+            is UnknownHostException -> UploadFailureReason.DNS_ERROR
+            is ConnectException -> UploadFailureReason.CONNECT_REFUSED
             else -> {
                 val msg = (e.message ?: "").lowercase()
                 when {
                     msg.contains("timed out") || msg.contains("timeout") -> UploadFailureReason.TIMEOUT
-                    msg.contains("refused") || msg.contains("unreachable") || msg.contains("resolve") || msg.contains("unknownhost") ->
-                        UploadFailureReason.DNS_OR_CONNECT_REFUSED
+                    msg.contains("unknownhost") || msg.contains("resolve") || msg.contains("dns") ->
+                        UploadFailureReason.DNS_ERROR
+                    msg.contains("refused") || msg.contains("unreachable") ->
+                        UploadFailureReason.CONNECT_REFUSED
                     else -> UploadFailureReason.OTHER
                 }
             }
@@ -54,7 +59,9 @@ object UploadErrorClassifier {
             lower.contains("http_4") || lower.contains("kalıcı ret") -> UploadFailureReason.HTTP_4XX
             lower.contains("http_5") -> UploadFailureReason.HTTP_5XX
             lower.contains("zaman aşımı") || lower.contains("timeout") -> UploadFailureReason.TIMEOUT
-            lower.contains("reddedildi") || lower.contains("ulaşılamadı") || lower.contains("refused") -> UploadFailureReason.DNS_OR_CONNECT_REFUSED
+            lower.contains("dns") || lower.contains("çözümlenemedi") -> UploadFailureReason.DNS_ERROR
+            lower.contains("reddedildi") || lower.contains("refused") -> UploadFailureReason.CONNECT_REFUSED
+            lower.contains("ulaşılamadı") -> UploadFailureReason.DNS_OR_CONNECT_REFUSED
             else -> UploadFailureReason.OTHER
         }
     }
@@ -180,5 +187,47 @@ class UploadDiagnosticsCoordinator(
             "uploaded" to uploadedCount,
             "reason" to detail?.take(80)
         )
+    }
+}
+
+/**
+ * Faz 14.4 M2 — Doğrudan/kuyrukta yükleme tetiklemelerinde deneme+sonuç kaydı
+ * ve çevrimiçi başarısızlıkta WorkManager backoff yedeğini tetikler.
+ */
+object DirectUploadOutcomeRecorder {
+    fun recordOutcome(
+        sessionRecorder: SessionRecorder?,
+        nowMs: Long,
+        reason: String,
+        pendingCount: Int,
+        ok: Boolean,
+        httpCode: Int? = null,
+        failureReason: UploadFailureReason = UploadFailureReason.NONE,
+        uploadedCount: Int = 0,
+        detailNote: String? = null,
+        durationMs: Long = 0L,
+        isOnline: Boolean = true,
+        enqueueWorkManagerFallback: () -> Unit = {}
+    ) {
+        sessionRecorder?.record(
+            nowMs,
+            SessionEventType.UPLOAD_ATTEMPT,
+            "reason" to reason,
+            "pending" to pendingCount,
+            "result" to "STARTED"
+        )
+        sessionRecorder?.record(
+            nowMs,
+            SessionEventType.UPLOAD_RESULT,
+            "ok" to ok,
+            "http_code" to (httpCode?.toString() ?: "none"),
+            "duration_ms" to durationMs,
+            "reason_code" to failureReason.code,
+            "uploaded" to uploadedCount,
+            "reason" to detailNote?.take(80)
+        )
+        if (!ok && isOnline) {
+            enqueueWorkManagerFallback()
+        }
     }
 }

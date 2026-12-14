@@ -134,4 +134,5 @@
     <string name="wiz4_btn_skip">Atla</string>
     <!-- Faz 9.5 G4 / G5 / G9c (≤120 karakter, jargonsuz) -->
     <string name="wiz4_step1_android_only">Şu an yalnızca Android telefonlarda çalışır.</string>
+    <string name="notification_volunteer_listening">Çevredeki çağrılar dinleniyor</string>
 </resources>

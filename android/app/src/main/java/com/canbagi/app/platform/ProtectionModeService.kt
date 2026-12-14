@@ -30,11 +30,17 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
+enum class ProtectionServiceMode {
+    SOS_BROADCAST,
+    VOLUNTEER_LISTENING
+}
+
 data class ProtectionModeState(
     val isActive: Boolean = false,
     val powerTier: PowerTier = PowerTier.TIER_HIGH_50_PLUS,
     val heartbeatCount: Int = 0,
-    val lastSummary: String = "Koruma modu kapalı"
+    val lastSummary: String = "Koruma modu kapalı",
+    val mode: ProtectionServiceMode = ProtectionServiceMode.SOS_BROADCAST
 )
 
 /**
@@ -90,8 +96,13 @@ class ProtectionModeService : Service() {
                 _state.value = _state.value.copy(powerTier = profile.tier)
             }
             else -> {
+                val targetMode = if (intent?.action == ACTION_START_VOLUNTEER) {
+                    ProtectionServiceMode.VOLUNTEER_LISTENING
+                } else {
+                    ProtectionServiceMode.SOS_BROADCAST
+                }
                 startCount.incrementAndGet()
-                startForegroundSafe()
+                startForegroundSafe(targetMode)
                 uptimeTracker.start(SystemClock.elapsedRealtime())
                 unobserveBattery?.invoke()
                 val batSrc = AndroidBatterySource(applicationContext)
@@ -109,7 +120,12 @@ class ProtectionModeService : Service() {
                     isActive = true,
                     powerTier = initProfile.tier,
                     heartbeatCount = 0,
-                    lastSummary = "Koruma modu başlatıldı (TEST)"
+                    lastSummary = if (targetMode == ProtectionServiceMode.VOLUNTEER_LISTENING) {
+                        "Çevredeki çağrılar dinleniyor"
+                    } else {
+                        "Koruma modu başlatıldı (TEST)"
+                    },
+                    mode = targetMode
                 )
             }
         }
@@ -145,16 +161,21 @@ class ProtectionModeService : Service() {
         }
     }
 
-    private fun startForegroundSafe() {
+    private fun startForegroundSafe(mode: ProtectionServiceMode = ProtectionServiceMode.SOS_BROADCAST) {
         val manager = getSystemService(NotificationManager::class.java)
         manager?.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, "CanBağı Koruma Modu", NotificationManager.IMPORTANCE_LOW)
         )
         val policy = SosScreenPowerPolicy.forActiveSos()
+        val notifText = if (mode == ProtectionServiceMode.VOLUNTEER_LISTENING) {
+            getString(R.string.notification_volunteer_listening)
+        } else {
+            getString(R.string.notification_protection_active)
+        }
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
             .setContentTitle(getString(R.string.app_name))
-            .setContentText(getString(R.string.notification_protection_active))
+            .setContentText(notifText)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setVisibility(policy.lockScreenVisibility)
             .setOngoing(policy.ongoingNotification)
@@ -185,6 +206,7 @@ class ProtectionModeService : Service() {
         const val CHANNEL_ID = "canbagi_protection_mode"
         const val NOTIFICATION_ID = 2001
         const val ACTION_START = "com.canbagi.app.platform.PROTECTION_START"
+        const val ACTION_START_VOLUNTEER = "canbagi_volunteer_listening"
         const val ACTION_STOP = "com.canbagi.app.platform.PROTECTION_STOP"
         const val ACTION_UPDATE_BATTERY = "com.canbagi.app.platform.PROTECTION_BATTERY"
         const val EXTRA_BATTERY_PCT = "battery_pct"
@@ -204,6 +226,13 @@ class ProtectionModeService : Service() {
             ContextCompat.startForegroundService(
                 context,
                 Intent(context, ProtectionModeService::class.java).setAction(ACTION_START)
+            )
+        }
+
+        fun startVolunteerListening(context: Context) {
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, ProtectionModeService::class.java).setAction(ACTION_START_VOLUNTEER)
             )
         }
 

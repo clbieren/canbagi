@@ -21,6 +21,12 @@ android {
         // ADR-007: Geçici test Company ID ve test servis UUID yapılandırması (kod içine gömülmez)
         buildConfigField("int", "TEST_COMPANY_ID", "0xFFFF")
         buildConfigField("String", "TEST_SERVICE_UUID", "\"0000cb01-0000-1000-8000-00805f9b34fb\"")
+        val gitSha = runCatching {
+            providers.exec {
+                commandLine("git", "rev-parse", "--short", "HEAD")
+            }.standardOutput.asText.get().trim().ifBlank { "unknown" }
+        }.getOrDefault("unknown")
+        buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
     }
 
     flavorDimensions += "scanPolicy"

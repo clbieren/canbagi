@@ -100,6 +100,7 @@ class VolunteerCapturePipeline(
 
     private val sampleCountsByKisaId = ConcurrentHashMap<String, AtomicInteger>()
     private val lastGattAttemptByKisaIdMs = ConcurrentHashMap<String, Long>()
+    private val lastGattAttemptRssiByKisaId = ConcurrentHashMap<String, Int>()
     private val resolvedAtByKisaSeq = ConcurrentHashMap<String, Long>()
     private val highestResolvedSeqByKisaId = ConcurrentHashMap<String, Int>()
     private val lastResolvedAttemptByKisaIdMs = ConcurrentHashMap<String, Long>()
@@ -159,6 +160,9 @@ class VolunteerCapturePipeline(
         if (seenCount >= 3) hints.add(GattHintReason.REPEATED_SAMPLES_3)
 
         val lastAttempt = lastGattAttemptByKisaIdMs[kisaIdHex]
+        val prevAttemptRssi = lastGattAttemptRssiByKisaId[kisaIdHex]
+        val strongRssiImprovement = prevAttemptRssi != null && (frame.rssiDbm - prevAttemptRssi) >= 15
+        val earlyImprovedRetry = strongRssiImprovement && lastAttempt != null && (nowMs - lastAttempt) >= 10_000L
         val errCount = consecutiveErrorsByKisaId[kisaIdHex] ?: 0
         val requiredErrorBackoffMs = if (errCount <= 0) {
             0L
@@ -166,7 +170,7 @@ class VolunteerCapturePipeline(
             val shift = (errCount - 1).coerceAtMost(4)
             (gattErrorBackoffBaseMs * (1L shl shift)).coerceAtMost(gattErrorBackoffCapMs)
         }
-        val errorBackoffElapsed = lastAttempt == null || (nowMs - lastAttempt) >= requiredErrorBackoffMs
+        val errorBackoffElapsed = lastAttempt == null || (nowMs - lastAttempt) >= requiredErrorBackoffMs || earlyImprovedRetry
 
         val resolvedSeqKey = "$kisaIdHex:${beacon.seq}"
         val resolvedAtMs = resolvedAtByKisaSeq[resolvedSeqKey]
@@ -197,6 +201,7 @@ class VolunteerCapturePipeline(
             }
             gattInFlight = true
             lastGattAttemptByKisaIdMs[kisaIdHex] = nowMs
+            lastGattAttemptRssiByKisaId[kisaIdHex] = frame.rssiDbm
             val gattStartMs = nowMs
             gattAttemptCount++
             sessionRecorder?.record(

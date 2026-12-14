@@ -54,8 +54,8 @@ class UploadSelfDiagnosticsTest {
 
         // Tüm hata sınıfları
         assertEquals("URL bos iken URL_NOT_CONFIGURED donmelidir", UploadFailureReason.URL_NOT_CONFIGURED, UploadErrorClassifier.fromException(IllegalArgumentException("empty"), urlBlank = true))
-        assertEquals("UnknownHost DNS_OR_CONNECT_REFUSED olmalidir", UploadFailureReason.DNS_OR_CONNECT_REFUSED, UploadErrorClassifier.fromException(UnknownHostException("host"), urlBlank = false))
-        assertEquals("ConnectException DNS_OR_CONNECT_REFUSED olmalidir", UploadFailureReason.DNS_OR_CONNECT_REFUSED, UploadErrorClassifier.fromException(ConnectException("refused"), urlBlank = false))
+        assertEquals("UnknownHost DNS_ERROR olmalidir", UploadFailureReason.DNS_ERROR, UploadErrorClassifier.fromException(UnknownHostException("host"), urlBlank = false))
+        assertEquals("ConnectException CONNECT_REFUSED olmalidir", UploadFailureReason.CONNECT_REFUSED, UploadErrorClassifier.fromException(ConnectException("refused"), urlBlank = false))
         assertEquals("SocketTimeout TIMEOUT olmalidir", UploadFailureReason.TIMEOUT, UploadErrorClassifier.fromException(SocketTimeoutException("timeout"), urlBlank = false))
         assertEquals("401 AUTH_401_403 olmalidir", UploadFailureReason.AUTH_401_403, UploadErrorClassifier.fromHttpCode(401))
         assertEquals("403 AUTH_401_403 olmalidir", UploadFailureReason.AUTH_401_403, UploadErrorClassifier.fromHttpCode(403))

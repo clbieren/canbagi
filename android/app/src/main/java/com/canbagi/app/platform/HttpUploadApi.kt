@@ -252,7 +252,10 @@ class HttpUploadApi(
                 HealthCheckResult(false, "Zaman aşımı (${elapsedMs} ms): güvenlik duvarı / port 8080 kontrol edin", null, elapsedMs, UploadFailureReason.TIMEOUT)
             } catch (e: java.net.ConnectException) {
                 val elapsedMs = (System.nanoTime() - t0) / 1_000_000L
-                HealthCheckResult(false, "Bağlantı reddedildi: sunucu kapalı veya IP erişilemez", null, elapsedMs, UploadFailureReason.DNS_OR_CONNECT_REFUSED)
+                HealthCheckResult(false, "Bağlantı reddedildi: sunucu kapalı veya IP erişilemez", null, elapsedMs, UploadFailureReason.CONNECT_REFUSED)
+            } catch (e: java.net.UnknownHostException) {
+                val elapsedMs = (System.nanoTime() - t0) / 1_000_000L
+                HealthCheckResult(false, "DNS çözümlenemedi: sunucu adresini kontrol edin", null, elapsedMs, UploadFailureReason.DNS_ERROR)
             } catch (e: Exception) {
                 val elapsedMs = (System.nanoTime() - t0) / 1_000_000L
                 HealthCheckResult(false, "Bağlantı hatası: ${e.message ?: e.javaClass.simpleName}", null, elapsedMs, UploadErrorClassifier.fromException(e, false))

@@ -16,22 +16,26 @@ class ScanRestartGuard(
     val maxStartsPerWindow: Int = 5,
     val windowMs: Long = 30_000L,
     val baseBackoffMs: Long = 1_000L,
-    val maxBackoffMs: Long = 30_000L
+    val maxBackoffMs: Long = 30_000L,
+    private val persistenceFile: java.io.File? = null
 ) {
     private val startTimestamps = ArrayDeque<Long>()
+
+    init {
+        loadFromDisk()
+    }
 
     @Synchronized
     fun tryAcquireStart(): ScanStartDecision {
         val now = clock.monotonicMs()
-        while (startTimestamps.isNotEmpty() && (now - startTimestamps.first()) >= windowMs) {
-            startTimestamps.removeFirst()
-        }
+        pruneLocked(now)
         if (startTimestamps.size >= maxStartsPerWindow) {
             val oldest = startTimestamps.first()
             val retryAfter = (windowMs - (now - oldest)).coerceAtLeast(1L)
             return ScanStartDecision.RateLimited(retryAfter)
         }
         startTimestamps.addLast(now)
+        saveToDiskLocked()
         return ScanStartDecision.Allowed
     }
 
@@ -43,10 +47,37 @@ class ScanRestartGuard(
     @Synchronized
     fun recentStartCount(): Int {
         val now = clock.monotonicMs()
-        while (startTimestamps.isNotEmpty() && (now - startTimestamps.first()) >= windowMs) {
+        pruneLocked(now)
+        return startTimestamps.size
+    }
+
+    private fun pruneLocked(now: Long) {
+        while (startTimestamps.isNotEmpty() &&
+            (startTimestamps.first() > now || (now - startTimestamps.first()) >= windowMs)
+        ) {
             startTimestamps.removeFirst()
         }
-        return startTimestamps.size
+    }
+
+    private fun loadFromDisk() {
+        val f = persistenceFile ?: return
+        if (!f.exists() || f.length() == 0L) return
+        val now = clock.monotonicMs()
+        runCatching {
+            f.readLines(Charsets.UTF_8)
+                .mapNotNull { it.trim().toLongOrNull() }
+                .filter { ts -> ts <= now && (now - ts) < windowMs }
+                .sorted()
+                .forEach { startTimestamps.addLast(it) }
+        }
+    }
+
+    private fun saveToDiskLocked() {
+        val f = persistenceFile ?: return
+        runCatching {
+            f.parentFile?.mkdirs()
+            f.writeText(startTimestamps.joinToString("\n"), Charsets.UTF_8)
+        }
     }
 }
 

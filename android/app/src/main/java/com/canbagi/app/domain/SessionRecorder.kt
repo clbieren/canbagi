@@ -44,7 +44,8 @@ enum class SessionEventType {
     RELAY_SESSION_START,
     RELAY_SESSION_END,
     RELAY_RECORD_RECEIVED,
-    RELAY_DIRECT_MERGE
+    RELAY_DIRECT_MERGE,
+    GATT_SERVER_EVENT
 }
 
 data class SessionEvent(
@@ -131,7 +132,16 @@ data class SessionSummary(
     val lastAdvTxPower: String = "NA",
     val lastCarrierTxPower: String = "NA",
     // Faz 14.3 B3 aktif depo arka ucu
-    val storeBackendLabel: String = "NA"
+    val storeBackendLabel: String = "NA",
+    // Faz 14.4 M4/M5/M9 teshis ve zaman cipasi
+    val buildInfoLine: String = "NA",
+    val anchorEpochMs: Long? = null,
+    val anchorMonotonicMs: Long? = null,
+    val lastExitInfoLine: String = "NA",
+    val lastCrashLine: String = "NA",
+    val gattServerServicesAdded: Int = 0,
+    val gattServerConnections: Int = 0,
+    val gattServerReads: Int = 0
 ) {
     fun formatText(): String {
         val tiers = when {
@@ -154,6 +164,12 @@ data class SessionSummary(
         }
         return buildString {
             appendLine("=== CANBAGI SEANS OZETI ===")
+            if (buildInfoLine != "NA" && buildInfoLine.isNotBlank()) {
+                appendLine("Derleme: $buildInfoLine")
+            }
+            if (anchorEpochMs != null && anchorMonotonicMs != null) {
+                appendLine("Zaman cipasi: epoch_ms=$anchorEpochMs, monotonic_ms=$anchorMonotonicMs")
+            }
             if (sessionRole.isNotBlank()) {
                 appendLine("Rol: ${sessionRole.trim()}")
             }
@@ -197,6 +213,9 @@ data class SessionSummary(
             }
             appendLine("Surec baslatma: $processRestartCount")
             appendLine("Depo: $storeBackendLabel")
+            appendLine("Son cikis (ExitInfo): $lastExitInfoLine")
+            appendLine("Son cokme (Crash): $lastCrashLine")
+            appendLine("GATT sunucu olaylari: servis=$gattServerServicesAdded, baglanti=$gattServerConnections, okuma=$gattServerReads")
             appendLine("Pil ayari intent: $batteryOptIntentStatus")
             if (batteryOptIntentStatus != "acildi") {
                 appendLine("Pil muafiyeti uyarisi: Pil ayari acilmadi; pil muafiyetli uzun seans icin gecersiz uyarisi")
@@ -311,7 +330,12 @@ class SessionRecorder(
         outboxOldestAgeSec: Long? = null,
         configuredSosTxPower: String = "NA",
         configuredCarrierTxPower: String = "NA",
-        configuredStoreBackend: String = "NA"
+        configuredStoreBackend: String = "NA",
+        buildInfoLine: String = "NA",
+        anchorEpochMs: Long? = null,
+        anchorMonotonicMs: Long? = null,
+        lastExitInfoLine: String = "NA",
+        lastCrashLine: String = "NA"
     ): SessionSummary {
         val lines = readRawLines()
         var advStartMs: Long? = null
@@ -370,6 +394,9 @@ class SessionRecorder(
         var lastAdvTxPower = configuredSosTxPower
         var lastCarrierTxPower = configuredCarrierTxPower
         var storeBackendLabel = configuredStoreBackend
+        var gattSrvServices = 0
+        var gattSrvConns = 0
+        var gattSrvReads = 0
 
         fun closeCurrentBlockIfAny() {
             if (restarts > 0 || curBlockEvents > 0) {
@@ -541,6 +568,13 @@ class SessionRecorder(
                     extractStringField(line, "latency_ms")?.toLongOrNull()?.let { relayLatenciesMs.add(it) }
                 }
                 SessionEventType.RELAY_DIRECT_MERGE.name -> relayDirectMergeCount++
+                SessionEventType.GATT_SERVER_EVENT.name -> {
+                    when (extractStringField(line, "op")) {
+                        "service_added" -> gattSrvServices++
+                        "connected" -> gattSrvConns++
+                        "read" -> gattSrvReads++
+                    }
+                }
                 SessionEventType.PREREQ_CHANGE.name -> {
                     extractStringField(line, "step")?.takeIf { it.isNotBlank() }?.let { step ->
                         onboardingSteps.add("$step@${tMs}ms")
@@ -645,7 +679,15 @@ class SessionRecorder(
             relayDirectMergeCount = relayDirectMergeCount,
             lastAdvTxPower = lastAdvTxPower,
             lastCarrierTxPower = lastCarrierTxPower,
-            storeBackendLabel = storeBackendLabel
+            storeBackendLabel = storeBackendLabel,
+            buildInfoLine = buildInfoLine,
+            anchorEpochMs = anchorEpochMs,
+            anchorMonotonicMs = anchorMonotonicMs,
+            lastExitInfoLine = lastExitInfoLine,
+            lastCrashLine = lastCrashLine,
+            gattServerServicesAdded = gattSrvServices,
+            gattServerConnections = gattSrvConns,
+            gattServerReads = gattSrvReads
         )
     }
 
@@ -673,7 +715,12 @@ class SessionRecorder(
         advExperimentTableText: String = "",
         configuredSosTxPower: String = "NA",
         configuredCarrierTxPower: String = "NA",
-        configuredStoreBackend: String = "NA"
+        configuredStoreBackend: String = "NA",
+        buildInfoLine: String = "NA",
+        anchorEpochMs: Long? = null,
+        anchorMonotonicMs: Long? = null,
+        lastExitInfoLine: String = "NA",
+        lastCrashLine: String = "NA"
     ): File {
         val summary = computeSummary(
             externalIntervalStats = externalIntervalStats,
@@ -690,7 +737,12 @@ class SessionRecorder(
             outboxOldestAgeSec = outboxOldestAgeSec,
             configuredSosTxPower = configuredSosTxPower,
             configuredCarrierTxPower = configuredCarrierTxPower,
-            configuredStoreBackend = configuredStoreBackend
+            configuredStoreBackend = configuredStoreBackend,
+            buildInfoLine = buildInfoLine,
+            anchorEpochMs = anchorEpochMs,
+            anchorMonotonicMs = anchorMonotonicMs,
+            lastExitInfoLine = lastExitInfoLine,
+            lastCrashLine = lastCrashLine
         )
         val lines = readRawLines()
         targetFile.parentFile?.mkdirs()

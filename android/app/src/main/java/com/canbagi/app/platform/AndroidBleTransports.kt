@@ -548,7 +548,8 @@ class AndroidBleScanner(
 
 class AndroidGattServerTransport(
     private val context: Context,
-    private var syncHandler: com.canbagi.app.domain.RelayGattSessionHandler? = null
+    private var syncHandler: com.canbagi.app.domain.RelayGattSessionHandler? = null,
+    private val sessionRecorder: SessionRecorder? = null
 ) : GattServerTransport {
     private var server: BluetoothGattServer? = null
     private val activeDevices = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
@@ -570,6 +571,12 @@ class AndroidGattServerTransport(
                 val addr = device.address ?: return
                 if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
                     activeDevices.add(addr)
+                    sessionRecorder?.record(
+                        android.os.SystemClock.elapsedRealtime(),
+                        com.canbagi.app.domain.SessionEventType.GATT_SERVER_EVENT,
+                        "op" to "connected",
+                        "peer" to com.canbagi.app.domain.RelayGattSessionHandler.hash4Hex(addr)
+                    )
                     syncHandler?.onConnectionStateChanged(addr, connected = true)
                 } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                     activeDevices.remove(addr)
@@ -579,12 +586,26 @@ class AndroidGattServerTransport(
             }
 
             override fun onServiceAdded(status: Int, service: BluetoothGattService) {
+                sessionRecorder?.record(
+                    android.os.SystemClock.elapsedRealtime(),
+                    com.canbagi.app.domain.SessionEventType.GATT_SERVER_EVENT,
+                    "op" to "service_added",
+                    "uuid" to service.uuid.toString().take(8),
+                    "status" to status
+                )
                 serviceQueue?.onServiceAdded(status)
             }
 
             override fun onMtuChanged(device: BluetoothDevice, mtu: Int) {
                 val addr = device.address ?: return
                 peerMtuByAddr[addr] = mtu
+                sessionRecorder?.record(
+                    android.os.SystemClock.elapsedRealtime(),
+                    com.canbagi.app.domain.SessionEventType.GATT_SERVER_EVENT,
+                    "op" to "mtu",
+                    "peer" to com.canbagi.app.domain.RelayGattSessionHandler.hash4Hex(addr),
+                    "mtu" to mtu
+                )
                 syncHandler?.onMtuChanged(addr, mtu)
             }
 
@@ -603,6 +624,14 @@ class AndroidGattServerTransport(
                         } else {
                             payload.copyOfRange(offset, minOf(payload.size, offset + maxChunk))
                         }
+                        sessionRecorder?.record(
+                            android.os.SystemClock.elapsedRealtime(),
+                            com.canbagi.app.domain.SessionEventType.GATT_SERVER_EVENT,
+                            "op" to "read",
+                            "peer" to com.canbagi.app.domain.RelayGattSessionHandler.hash4Hex(device.address ?: ""),
+                            "offset" to offset,
+                            "len" to slice.size
+                        )
                         server?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, slice)
                     } else {
                         server?.sendResponse(device, requestId, BluetoothGatt.GATT_FAILURE, offset, null)

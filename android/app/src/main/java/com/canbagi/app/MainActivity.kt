@@ -180,6 +180,7 @@ class MainActivity : ComponentActivity() {
 private fun CanBagiAppRoot() {
     val context = LocalContext.current
     val appCtx = context.applicationContext
+    val activityRef = context as? ComponentActivity
     val scope = rememberCoroutineScope()
 
     val haptic = LocalHapticFeedback.current
@@ -213,6 +214,16 @@ private fun CanBagiAppRoot() {
         )
     }
     val localStore = remember { AppLocalStoreProvider.get(appCtx) }
+    val buildInfoLabel = remember { "v${BuildConfig.VERSION_NAME} (${BuildConfig.GIT_SHA})" }
+    val lastExitInfoSummary = remember {
+        com.canbagi.app.platform.AndroidExitDiagnostics.installCrashHandler(appCtx.cacheDir)
+        com.canbagi.app.platform.AndroidExitDiagnostics.readLastExitInfoSummary(appCtx)
+    }
+    val lastCrashSummary = remember {
+        com.canbagi.app.platform.AndroidExitDiagnostics.consumeLastCrashSummary(appCtx.cacheDir)
+    }
+    val anchorEpochMs = remember { System.currentTimeMillis() }
+    val anchorMonotonicMs = remember { SystemClock.elapsedRealtime() }
     val sessionRecorder = remember {
         SessionRecorder(
             logFile = File(appCtx.cacheDir, "session_reports/session_events.jsonl"),
@@ -227,7 +238,9 @@ private fun CanBagiAppRoot() {
                     "prev_screen" to (previousProcessHint.prevScreenOn?.toString() ?: "NA"),
                     "prev_fg" to (previousProcessHint.prevInForeground?.toString() ?: "NA"),
                     "prev_fgs" to (previousProcessHint.prevFgsActive?.toString() ?: "NA"),
-                    "store_backend" to AppLocalStoreProvider.activeStoreBackendLabel
+                    "store_backend" to AppLocalStoreProvider.activeStoreBackendLabel,
+                    "exit_info" to lastExitInfoSummary.take(80),
+                    "crash" to lastCrashSummary.take(80)
                 )
             }
             val snap = batterySource.current()
@@ -261,7 +274,7 @@ private fun CanBagiAppRoot() {
             configuredTxPower = txPowerPolicy.effectiveSosTxPower()
         }
     }
-    val sharedGattServer = remember { AndroidGattServerTransport(appCtx) }
+    val sharedGattServer = remember { AndroidGattServerTransport(appCtx, sessionRecorder = sessionRecorder) }
     lateinit var onOwnFullPacketEmittedRef: (String, Int, String, Int, Int?, Boolean, ByteArray) -> Unit
     val victimController = remember {
         VictimSosController(
@@ -306,7 +319,14 @@ private fun CanBagiAppRoot() {
 
     var sessionSummary by remember {
         mutableStateOf(
-            sessionRecorder.computeSummary(configuredStoreBackend = AppLocalStoreProvider.activeStoreBackendLabel)
+            sessionRecorder.computeSummary(
+                configuredStoreBackend = AppLocalStoreProvider.activeStoreBackendLabel,
+                buildInfoLine = buildInfoLabel,
+                anchorEpochMs = anchorEpochMs,
+                anchorMonotonicMs = anchorMonotonicMs,
+                lastExitInfoLine = lastExitInfoSummary,
+                lastCrashLine = lastCrashSummary
+            )
         )
     }
 
@@ -635,7 +655,11 @@ private fun CanBagiAppRoot() {
                         if (url.isNotBlank() && consentStore.load().accepted) {
                             var lastErr: String? = null
                             var regRes: RegistrationResult? = null
-                            withContext(Dispatchers.IO) {
+                            var lastHttpCode: Int? = null
+                            var lastDurMs = 0L
+                            var failReason = UploadFailureReason.NONE
+                            val api = HttpUploadApi(baseUrl = url, allowInsecureHttpForTest = BuildConfig.DEBUG)
+                            val summary = withContext(Dispatchers.IO) {
                                 val effConn = effectiveConnectivityMonitor(url, confirmedReachable = (serverReachability == ServerReachability.REACHABLE))
                                 OfflineReconnectSyncCoordinator.executeReconnectSync(
                                     consentAccepted = true,
@@ -649,16 +673,39 @@ private fun CanBagiAppRoot() {
                                         r is RegistrationResult.Registered
                                     },
                                     syncOutbox = {
-                                        val api = HttpUploadApi(baseUrl = url, allowInsecureHttpForTest = BuildConfig.DEBUG)
                                         val syncer = VerifiedOutboxSyncer(localStore, api, effConn, SystemClockImpl())
                                         val s = syncer.syncOnce()
                                         lastErr = syncer.lastErrorNote
+                                        lastHttpCode = api.lastHttpCode
+                                        lastDurMs = api.lastDurationMs
+                                        failReason = if (api.lastFailureReason != UploadFailureReason.NONE) {
+                                            api.lastFailureReason
+                                        } else {
+                                            UploadErrorClassifier.fromSyncErrorNote(lastErr)
+                                        }
                                         s
                                     }
                                 )
                             }
                             regRes?.let { applyRegistrationResultUi(it) }
                             nearbyRepo.onStoreChanged()
+                            val uploaded = summary?.uploadedCount ?: 0
+                            val ok = uploaded > 0 && lastErr == null
+                            val pendingNow = uploadDiagnostics.snapshotOutbox(localStore).pendingCount
+                            com.canbagi.app.domain.DirectUploadOutcomeRecorder.recordOutcome(
+                                sessionRecorder = sessionRecorder,
+                                nowMs = SystemClock.elapsedRealtime(),
+                                reason = "on_enqueue",
+                                pendingCount = pendingNow,
+                                ok = ok,
+                                httpCode = lastHttpCode,
+                                failureReason = if (ok) UploadFailureReason.NONE else failReason,
+                                uploadedCount = uploaded,
+                                detailNote = lastErr ?: "Tamam",
+                                durationMs = lastDurMs,
+                                isOnline = connectivityMonitor.isInternetAvailable(),
+                                enqueueWorkManagerFallback = { OutboxSyncWorker.enqueueWhenConnected(appCtx) }
+                            )
                             serverReachability = if (lastErr == null) ServerReachability.REACHABLE else ServerReachability.UNREACHABLE
                         } else {
                             serverReachability = if (url.isBlank()) ServerReachability.NOT_CONFIGURED else prev
@@ -699,8 +746,20 @@ private fun CanBagiAppRoot() {
         uploadTrigger.triggerIfOnline()
         evaluateCarrierBeaconRef()
     }
-    LaunchedEffect(isSosActive, relayEnabled, consentRecord.accepted, liveBluetoothEnabled, victimUiState.batteryPercent) {
+    LaunchedEffect(isSosActive, relayEnabled, consentRecord.accepted, missingPermissions, liveBluetoothEnabled) {
         evaluateCarrierBeaconRef()
+        val canVolunteerFgs = !isSosActive &&
+            consentRecord.accepted &&
+            missingPermissions.isEmpty() &&
+            liveBluetoothEnabled &&
+            relayEnabled
+        if (canVolunteerFgs) {
+            ProtectionModeService.startVolunteerListening(context)
+        } else if (!isSosActive && ProtectionModeService.state.value.isActive &&
+            ProtectionModeService.state.value.mode == com.canbagi.app.platform.ProtectionServiceMode.VOLUNTEER_LISTENING
+        ) {
+            ProtectionModeService.stop(context)
+        }
     }
 
     val gattExecutor = remember { java.util.concurrent.Executors.newSingleThreadExecutor() }
@@ -757,7 +816,10 @@ private fun CanBagiAppRoot() {
     val scanCoordinator = remember {
         ForegroundScanCoordinator(
             scanner = bleScannerWithRaw,
-            restartGuard = ScanRestartGuard(SystemClockImpl()),
+            restartGuard = ScanRestartGuard(
+                clock = SystemClockImpl(),
+                persistenceFile = File(appCtx.cacheDir, "session_reports/scan_starts.txt")
+            ),
             clock = SystemClockImpl(),
             scheduleDelayed = { delayMs, action -> mainHandler.postDelayed(action, delayMs) },
             postToMain = { block ->
@@ -1174,12 +1236,17 @@ private fun CanBagiAppRoot() {
             rawMetricsTracker.saveToPersistence()
             throttledBeaconLogger.flush()
             unobserve()
-            scanCoordinator.stopAll()
-            gattClient.cancelAll()
-            carrierBeaconController.stop("ON_DISPOSE")
-            captureExecutor.shutdownNow()
-            gattExecutor.shutdownNow()
-            relayExecutor.shutdownNow()
+            val volunteerFgsRunning = ProtectionModeService.state.value.isActive &&
+                ProtectionModeService.state.value.mode == com.canbagi.app.platform.ProtectionServiceMode.VOLUNTEER_LISTENING
+            val changingConfigs = activityRef?.isChangingConfigurations == true
+            if (com.canbagi.app.domain.ActivityDisposePolicy.shouldStopBleResources(changingConfigs, volunteerFgsRunning)) {
+                scanCoordinator.stopAll()
+                gattClient.cancelAll()
+                carrierBeaconController.stop("ON_DISPOSE")
+                captureExecutor.shutdownNow()
+                gattExecutor.shutdownNow()
+                relayExecutor.shutdownNow()
+            }
         }
     }
 
@@ -1646,7 +1713,12 @@ private fun CanBagiAppRoot() {
                                         outboxOldestAgeSec = outboxForSummary.oldestPendingAgeSec,
                                         configuredSosTxPower = txPowerPolicy.effectiveSosTxPower().reportCode,
                                         configuredCarrierTxPower = txPowerPolicy.effectiveCarrierTxPower().reportCode,
-                                        configuredStoreBackend = AppLocalStoreProvider.activeStoreBackendLabel
+                                        configuredStoreBackend = AppLocalStoreProvider.activeStoreBackendLabel,
+                                        buildInfoLine = buildInfoLabel,
+                                        anchorEpochMs = anchorEpochMs,
+                                        anchorMonotonicMs = anchorMonotonicMs,
+                                        lastExitInfoLine = lastExitInfoSummary,
+                                        lastCrashLine = lastCrashSummary
                                     )
                                 },
                                 onRefreshSummary = {
@@ -1666,7 +1738,12 @@ private fun CanBagiAppRoot() {
                                         outboxOldestAgeSec = ob.oldestPendingAgeSec,
                                         configuredSosTxPower = txPowerPolicy.effectiveSosTxPower().reportCode,
                                         configuredCarrierTxPower = txPowerPolicy.effectiveCarrierTxPower().reportCode,
-                                        configuredStoreBackend = AppLocalStoreProvider.activeStoreBackendLabel
+                                        configuredStoreBackend = AppLocalStoreProvider.activeStoreBackendLabel,
+                                        buildInfoLine = buildInfoLabel,
+                                        anchorEpochMs = anchorEpochMs,
+                                        anchorMonotonicMs = anchorMonotonicMs,
+                                        lastExitInfoLine = lastExitInfoSummary,
+                                        lastCrashLine = lastCrashSummary
                                     )
                                 },
                                 onShareReport = {
@@ -1722,7 +1799,12 @@ private fun CanBagiAppRoot() {
                                             advExperimentTableText = advExperimentState.tableText,
                                             configuredSosTxPower = txPowerPolicy.effectiveSosTxPower().reportCode,
                                             configuredCarrierTxPower = txPowerPolicy.effectiveCarrierTxPower().reportCode,
-                                            configuredStoreBackend = AppLocalStoreProvider.activeStoreBackendLabel
+                                            configuredStoreBackend = AppLocalStoreProvider.activeStoreBackendLabel,
+                                            buildInfoLine = buildInfoLabel,
+                                            anchorEpochMs = anchorEpochMs,
+                                            anchorMonotonicMs = anchorMonotonicMs,
+                                            lastExitInfoLine = lastExitInfoSummary,
+                                            lastCrashLine = lastCrashSummary
                                         )
                                         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", reportFile)
                                         val share = Intent(Intent.ACTION_SEND).apply {
@@ -1822,7 +1904,15 @@ private fun CanBagiAppRoot() {
                                 sessionSummary = sessionRecorder.computeSummary(
                                     externalIntervalStats = scanCoordinator.intervalTracker.allStats(),
                                     externalTierDurationsMs = powerRuntimeController.tierDurationsMs(),
-                                    serverConfigured = serverUrl.isNotBlank()
+                                    serverConfigured = serverUrl.isNotBlank(),
+                                    buildInfoLine = buildInfoLabel,
+                                    anchorEpochMs = anchorEpochMs,
+                                    anchorMonotonicMs = anchorMonotonicMs,
+                                    lastExitInfoLine = lastExitInfoSummary,
+                                    lastCrashLine = lastCrashSummary,
+                                    configuredStoreBackend = AppLocalStoreProvider.activeStoreBackendLabel,
+                                    configuredSosTxPower = txPowerPolicy.effectiveSosTxPower().reportCode,
+                                    configuredCarrierTxPower = txPowerPolicy.effectiveCarrierTxPower().reportCode
                                 )
                                 showDevPanel = true
                             }
