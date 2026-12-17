@@ -87,7 +87,7 @@ class FollowSignalBandAndDetailsTest {
             }
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Isınıyor").assertIsDisplayed()
+        composeRule.onNodeWithText("Yaklaşıyorsunuz").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("follow_signal_band_label").assertIsDisplayed()
         composeRule.onNodeWithText("Çok güçlü").assertIsDisplayed()
 

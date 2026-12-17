@@ -1,6 +1,7 @@
 package com.canbagi.app.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -44,6 +45,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -154,64 +158,122 @@ fun NearbyAroundMeScreen(
                 }
             }
         } else {
-            // Özet kartı (sabit üst): büyük rakam birincil metin renginde (Faz 10.1 G3 — kırmızı yalnızca SOS/hata için)
+            // Özet kartı (sabit üst): üstte canlı enstrüman durum şeridi + büyük rakam birincil metin renginde (Faz 10.1 G3)
+            val summaryAccentColor = if (!bluetoothEnabled || !hasRequiredPermissions || !scanListeningActive) {
+                colors.warning
+            } else {
+                colors.success
+            }
             Card(
                 colors = CardDefaults.cardColors(containerColor = colors.surface),
                 shape = CanBagiTokens.Shapes.card,
+                border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.outline),
                 elevation = CardDefaults.cardElevation(CanBagiTokens.Spacing.elevationNone),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("nearby_summary_card")
             ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(CanBagiTokens.Spacing.accentBarWidth)
+                        .background(summaryAccentColor)
+                )
                 Column(
                     modifier = Modifier.padding(
                         horizontal = CanBagiTokens.Spacing.itemGap,
-                        vertical = CanBagiTokens.Spacing.compactGap
+                        vertical = CanBagiTokens.Spacing.innerPadding
                     ),
                     verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap)
                 ) {
                     if (sorted.isEmpty()) {
-                        Text(
-                            text = stringResource(R.string.volunteer_empty_title),
-                            style = CanBagiTokens.Type.subtitle,
-                            color = colors.textPrimary
-                        )
-                        Text(
-                            text = stringResource(R.string.volunteer_empty_sub),
-                            style = CanBagiTokens.Type.secondary,
-                            color = colors.textSecondary
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.tinyGap)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.volunteer_empty_title),
+                                    style = CanBagiTokens.Type.subtitle,
+                                    color = colors.textPrimary
+                                )
+                                Text(
+                                    text = stringResource(R.string.volunteer_empty_sub),
+                                    style = CanBagiTokens.Type.secondary,
+                                    color = colors.textSecondary
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(CanBagiTokens.Spacing.compactGap))
+                            MiniScanningRadar(
+                                isListening = bluetoothEnabled && hasRequiredPermissions && scanListeningActive
+                            )
+                        }
                     } else {
                         val activeCount = sorted.count { !it.isNotHeard && !it.isRelayed }
                         val relayedCount = sorted.count { it.isRelayed }
                         Row(
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.itemGap)
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(
-                                text = activeCount.toString(),
-                                style = CanBagiTokens.Type.largeTitle,
-                                color = colors.textPrimary,
-                                modifier = Modifier.testTag("nearby_summary_count_number")
-                            )
-                            Text(
-                                text = stringResource(R.string.nearby_summary_count, activeCount),
-                                style = CanBagiTokens.Type.subtitle,
-                                color = colors.textPrimary
-                            )
-                        }
-                        if (relayedCount > 0) {
-                            Text(
-                                text = stringResource(R.string.nearby_summary_relayed_line, relayedCount),
-                                style = CanBagiTokens.Type.secondaryBold,
-                                color = colors.info,
-                                modifier = Modifier.testTag("nearby_summary_relayed_line")
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.tinyGap)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.innerPadding)
+                                ) {
+                                    Surface(
+                                        color = colors.segmentedTrack,
+                                        shape = CanBagiTokens.Shapes.iconBadge,
+                                        border = BorderStroke(CanBagiTokens.Spacing.hairlineWidth, colors.outline)
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .heightIn(min = CanBagiTokens.Sizes.iconBadgeSize)
+                                                .padding(
+                                                    horizontal = CanBagiTokens.Spacing.itemGap,
+                                                    vertical = CanBagiTokens.Spacing.tinyGap
+                                                )
+                                        ) {
+                                            Text(
+                                                text = activeCount.toString(),
+                                                style = CanBagiTokens.Type.largeTitle,
+                                                color = colors.textPrimary,
+                                                modifier = Modifier.testTag("nearby_summary_count_number")
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = stringResource(R.string.nearby_summary_count, activeCount),
+                                        style = CanBagiTokens.Type.subtitle,
+                                        color = colors.textPrimary
+                                    )
+                                }
+                                if (relayedCount > 0) {
+                                    Text(
+                                        text = stringResource(R.string.nearby_summary_relayed_line, relayedCount),
+                                        style = CanBagiTokens.Type.secondaryBold,
+                                        color = colors.info,
+                                        modifier = Modifier.testTag("nearby_summary_relayed_line")
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(CanBagiTokens.Spacing.compactGap))
+                            MiniScanningRadar(
+                                isListening = bluetoothEnabled && hasRequiredPermissions && scanListeningActive
                             )
                         }
                     }
 
                     HorizontalDivider(
-                        thickness = CanBagiTokens.Spacing.borderWidth,
+                        thickness = CanBagiTokens.Spacing.hairlineWidth,
                         color = colors.outline
                     )
 
@@ -314,6 +376,10 @@ fun NearbyAroundMeScreen(
             Card(
                 colors = CardDefaults.cardColors(containerColor = colors.warningContainer),
                 shape = CanBagiTokens.Shapes.card,
+                border = BorderStroke(
+                    CanBagiTokens.Spacing.borderWidth,
+                    colors.warning.copy(alpha = CanBagiTokens.Motion.subtleBorderAlpha)
+                ),
                 elevation = CardDefaults.cardElevation(CanBagiTokens.Spacing.elevationNone),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -353,16 +419,20 @@ fun NearbyAroundMeScreen(
                 verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.itemGap)
             ) {
                 if (sorted.isNotEmpty()) {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = colors.surface),
-                        shape = CanBagiTokens.Shapes.card,
-                        elevation = CardDefaults.cardElevation(CanBagiTokens.Spacing.elevationNone),
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("nearby_calls_list_card")
+                            .testTag("nearby_calls_list_card"),
+                        verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.innerPadding)
                     ) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            sorted.forEachIndexed { idx, item ->
+                        sorted.forEach { item ->
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = colors.surface),
+                                shape = CanBagiTokens.Shapes.card,
+                                border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.outline),
+                                elevation = CardDefaults.cardElevation(CanBagiTokens.Spacing.elevationNone),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
                                 NearbyCallRow(
                                     item = item,
                                     onClick = {
@@ -373,13 +443,6 @@ fun NearbyAroundMeScreen(
                                         }
                                     }
                                 )
-                                if (idx < sorted.lastIndex) {
-                                    HorizontalDivider(
-                                        thickness = CanBagiTokens.Spacing.borderWidth,
-                                        color = colors.outline,
-                                        modifier = Modifier.padding(horizontal = CanBagiTokens.Spacing.itemGap)
-                                    )
-                                }
                             }
                         }
                     }
@@ -435,6 +498,7 @@ fun NearbyAroundMeScreen(
                         color = colors.textSecondary
                     )
                 }
+                Spacer(modifier = Modifier.height(CanBagiTokens.Spacing.itemGap))
             }
         }
     }
@@ -683,9 +747,15 @@ private fun NearbyCallRow(
 ) {
     val colors = LocalCanBagiColors.current
     val rowAlpha = if (item.isStale || item.isNotHeard) CanBagiTokens.Motion.staleRowAlpha else 1f
+    val rowAccentColor = when {
+        item.isRelayed -> colors.info
+        item.signalLevel == SignalStrengthLevel.STRONG -> colors.success
+        item.signalLevel == SignalStrengthLevel.MEDIUM -> colors.info
+        else -> colors.warning
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.itemGap),
+        horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.innerPadding),
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
@@ -701,9 +771,43 @@ private fun NearbyCallRow(
                 }
             }
     ) {
+        Box(
+            modifier = Modifier
+                .width(CanBagiTokens.Spacing.accentBarWidth)
+                .height(CanBagiTokens.Sizes.iconBadgeSize)
+                .clip(CanBagiTokens.Shapes.accentBar)
+                .background(rowAccentColor)
+        )
         if (!item.isRelayed) {
-            Box(modifier = Modifier.testTag("signal_bars_${item.recordKey}")) {
+            val badgeBg = when (item.signalLevel) {
+                SignalStrengthLevel.STRONG -> colors.successContainer
+                SignalStrengthLevel.MEDIUM -> colors.infoContainer
+                SignalStrengthLevel.WEAK -> colors.warningContainer
+            }
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(CanBagiTokens.Sizes.iconBadgeSize)
+                    .clip(CanBagiTokens.Shapes.iconBadge)
+                    .background(badgeBg)
+                    .testTag("signal_bars_${item.recordKey}")
+            ) {
                 SignalStrengthBars(level = item.signalLevel)
+            }
+        } else {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(CanBagiTokens.Sizes.iconBadgeSize)
+                    .clip(CanBagiTokens.Shapes.iconBadge)
+                    .background(colors.infoContainer)
+            ) {
+                Icon(
+                    imageVector = CanBagiIcons.Radar,
+                    contentDescription = null,
+                    tint = colors.info,
+                    modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard)
+                )
             }
         }
 
@@ -727,7 +831,7 @@ private fun NearbyCallRow(
                 )
                 if (item.isNotHeard) {
                     Surface(
-                        color = colors.surface,
+                        color = colors.segmentedTrack,
                         shape = CanBagiTokens.Shapes.pill
                     ) {
                         Text(
@@ -782,15 +886,25 @@ private fun NearbyCallRow(
                 )
             }
             if (!item.isRelayed) {
-                Text(
-                    text = item.signalLevel.label,
-                    style = CanBagiTokens.Type.secondaryBold,
-                    color = when (item.signalLevel) {
-                        SignalStrengthLevel.STRONG -> colors.success
-                        SignalStrengthLevel.MEDIUM -> colors.info
-                        SignalStrengthLevel.WEAK -> colors.textSecondary
-                    }
-                )
+                val (sigFg, sigBg) = when (item.signalLevel) {
+                    SignalStrengthLevel.STRONG -> colors.success to colors.successContainer
+                    SignalStrengthLevel.MEDIUM -> colors.info to colors.infoContainer
+                    SignalStrengthLevel.WEAK -> colors.textSecondary to colors.segmentedTrack
+                }
+                Surface(
+                    color = sigBg,
+                    shape = CanBagiTokens.Shapes.chip
+                ) {
+                    Text(
+                        text = item.signalLevel.label,
+                        style = CanBagiTokens.Type.secondaryBold,
+                        color = sigFg,
+                        modifier = Modifier.padding(
+                            horizontal = CanBagiTokens.Spacing.compactGap,
+                            vertical = CanBagiTokens.Spacing.tinyGap
+                        )
+                    )
+                }
             }
             Text(
                 text = if (item.uploadedToServer) {
@@ -876,7 +990,8 @@ fun FollowSignalScreen(
 ) {
     val colors = LocalCanBagiColors.current
     val screenHeightDp = LocalConfiguration.current.screenHeightDp
-    val circleDiameter = if (screenHeightDp < CanBagiTokens.Sizes.compactScreenHeightThreshold.value) {
+    val isCompact = screenHeightDp < CanBagiTokens.Sizes.compactScreenHeightThreshold.value
+    val circleDiameter = if (isCompact) {
         CanBagiTokens.Sizes.followCircleDiameterCompact
     } else {
         CanBagiTokens.Sizes.followCircleDiameter
@@ -903,29 +1018,38 @@ fun FollowSignalScreen(
         FollowIndicatorState.MEASURING -> stringResource(R.string.follow_state_measuring)
         FollowIndicatorState.NO_SIGNAL -> stringResource(R.string.follow_state_no_signal)
     }
-    val ringWidth = when {
-        uiState.indicator == FollowIndicatorState.NO_SIGNAL -> CanBagiTokens.Spacing.ringStrokeThin
-        uiState.signalLevel == SignalStrengthLevel.STRONG -> CanBagiTokens.Spacing.ringStrokeWidth
-        uiState.signalLevel == SignalStrengthLevel.MEDIUM -> CanBagiTokens.Spacing.compactGap
-        else -> CanBagiTokens.Spacing.ringStrokeThin
-    }
-    val ringBorderAlpha = if (uiState.indicator == FollowIndicatorState.NO_SIGNAL) {
-        CanBagiTokens.Motion.mutedRingAlpha
-    } else {
-        1f
-    }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background)
-            .windowInsetsPadding(topInsets)
             .testTag("follow_signal_screen")
     ) {
-        // Üst başlık: geri oku + "Çağrıyı takip et"
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        indicatorRingColor.copy(
+                            alpha = if (colors.isDark) CanBagiTokens.Motion.ambientGlowDarkAlpha else CanBagiTokens.Motion.ambientGlowAlpha
+                        ),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width / 2f, size.height * 0.34f),
+                    radius = size.width * 0.72f
+                ),
+                center = Offset(size.width / 2f, size.height * 0.34f),
+                radius = size.width * 0.72f
+            )
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(topInsets)
+        ) {
+        // Üst başlık: dairesel geri düğmesi + "Çağrıyı takip et"
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap),
+            horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.innerPadding),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(
@@ -933,18 +1057,24 @@ fun FollowSignalScreen(
                     vertical = CanBagiTokens.Spacing.compactGap
                 )
         ) {
-            IconButton(
-                onClick = onBack,
-                modifier = Modifier
-                    .size(CanBagiTokens.Sizes.minTouchTarget)
-                    .testTag("follow_top_back_btn")
-                    .semantics { contentDescription = "Çevremde listesine geri dön" }
+            Surface(
+                color = colors.surface,
+                shape = CanBagiTokens.Shapes.button,
+                border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.outline)
             ) {
-                Icon(
-                    imageVector = CanBagiIcons.ArrowBack,
-                    contentDescription = "Geri",
-                    tint = colors.textPrimary
-                )
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier
+                        .size(CanBagiTokens.Sizes.minTouchTarget)
+                        .testTag("follow_top_back_btn")
+                        .semantics { contentDescription = "Çevremde listesine geri dön" }
+                ) {
+                    Icon(
+                        imageVector = CanBagiIcons.ArrowBack,
+                        contentDescription = "Geri",
+                        tint = colors.textPrimary
+                    )
+                }
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -1022,46 +1152,38 @@ fun FollowSignalScreen(
                 }
             }
 
-            // Ortada büyük daire gösterge (240dp / kısa ekranda 200dp — metin rengi ASLA alpha ile soluklaştırılmaz!)
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(circleDiameter)
-                    .clip(CanBagiTokens.Shapes.button)
-                    .background(colors.surface)
-                    .border(ringWidth, indicatorRingColor.copy(alpha = ringBorderAlpha), CanBagiTokens.Shapes.button)
-                    .testTag("follow_indicator_circle")
-                    .semantics {
-                        liveRegion = LiveRegionMode.Polite
-                        val bandPart = if (uiState.indicator != FollowIndicatorState.NO_SIGNAL && uiState.signalBand.label.isNotEmpty()) {
-                            ", ${uiState.signalBand.label}"
-                        } else ""
-                        contentDescription = "$indicatorLabel$bandPart, ${uiState.signalLevel.label}"
-                    }
+            // 36 çentikli oksüz akustik sonar göstergesi (metin rengi ASLA alpha ile soluklaştırılmaz!)
+            SonarSignalVisualizer(
+                uiState = uiState,
+                circleDiameter = circleDiameter,
+                isCompact = isCompact,
+                indicatorLabel = indicatorLabel,
+                indicatorTextColor = indicatorTextColor,
+                indicatorRingColor = indicatorRingColor
+            )
+
+            // Yüksek kontrastlı Durum Telemetri Bandı ("Yaklaşıyorsunuz" / "Uzaklaşıyorsunuz" / "Aynı" / "Ölçülüyor" / "Sinyal yok")
+            Surface(
+                color = colors.surface,
+                shape = CanBagiTokens.Shapes.card,
+                border = BorderStroke(
+                    CanBagiTokens.Spacing.borderWidth,
+                    indicatorRingColor.copy(alpha = CanBagiTokens.Motion.subtleBorderAlpha)
+                ),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap)
-                ) {
-                    Text(
-                        text = indicatorLabel,
-                        style = CanBagiTokens.Type.largeTitle,
-                        color = indicatorTextColor,
-                        textAlign = TextAlign.Center
-                    )
-                    if (uiState.indicator != FollowIndicatorState.NO_SIGNAL && uiState.signalBand.label.isNotEmpty()) {
-                        Text(
-                            text = uiState.signalBand.label,
-                            style = CanBagiTokens.Type.statusTitle,
-                            color = colors.textPrimary,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.testTag("follow_signal_band_label")
+                Text(
+                    text = indicatorLabel,
+                    style = CanBagiTokens.Type.statusTitle,
+                    color = indicatorTextColor,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            horizontal = CanBagiTokens.Spacing.itemGap,
+                            vertical = CanBagiTokens.Spacing.innerPadding
                         )
-                    }
-                    if (uiState.indicator != FollowIndicatorState.NO_SIGNAL) {
-                        SignalStrengthBars(level = uiState.signalLevel)
-                    }
-                }
+                )
             }
 
             Text(
@@ -1071,23 +1193,38 @@ fun FollowSignalScreen(
                 textAlign = TextAlign.Center
             )
 
-            // Gerçek "Son duyulma" sayacı
+            // Gerçek "Son duyulma" sayacı (zarif hap)
             val lastHeardText = if (uiState.secondsSinceLastSeen != null) {
                 stringResource(R.string.follow_last_heard, uiState.secondsSinceLastSeen.toInt())
             } else {
                 stringResource(R.string.follow_last_heard_none)
             }
-            Text(
-                text = lastHeardText,
-                style = CanBagiTokens.Type.secondaryBold,
-                color = colors.textSecondary,
-                modifier = Modifier.testTag("follow_last_heard")
-            )
+            Surface(
+                color = colors.surface,
+                shape = CanBagiTokens.Shapes.pill,
+                border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.outline)
+            ) {
+                Text(
+                    text = lastHeardText,
+                    style = CanBagiTokens.Type.secondaryBold,
+                    color = colors.textSecondary,
+                    modifier = Modifier
+                        .padding(
+                            horizontal = CanBagiTokens.Spacing.itemGap,
+                            vertical = CanBagiTokens.Spacing.compactGap
+                        )
+                        .testTag("follow_last_heard")
+                )
+            }
 
             // Sabit uyarı kartı (17sp — 14sp DEĞİL)
             Card(
                 colors = CardDefaults.cardColors(containerColor = colors.warningContainer),
                 shape = CanBagiTokens.Shapes.card,
+                border = BorderStroke(
+                    CanBagiTokens.Spacing.borderWidth,
+                    colors.warning.copy(alpha = CanBagiTokens.Motion.subtleBorderAlpha)
+                ),
                 elevation = CardDefaults.cardElevation(CanBagiTokens.Spacing.elevationNone),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1164,10 +1301,21 @@ fun FollowSignalScreen(
                         ),
                     verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap)
                 ) {
-                    OutlinedButton(
+                    Button(
                         onClick = onCall112,
-                        shape = CanBagiTokens.Shapes.button,
-                        border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.primaryAction),
+                        shape = CanBagiTokens.Shapes.actionRounded,
+                        border = BorderStroke(
+                            CanBagiTokens.Spacing.borderWidth,
+                            colors.primaryAction.copy(alpha = CanBagiTokens.Motion.subtleBorderAlpha)
+                        ),
+                        elevation = ButtonDefaults.buttonElevation(
+                            defaultElevation = CanBagiTokens.Spacing.elevationNone,
+                            pressedElevation = CanBagiTokens.Spacing.elevationNone
+                        ),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.errorContainer,
+                            contentColor = colors.primaryAction
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = CanBagiTokens.Sizes.secondaryButtonHeight)
@@ -1190,8 +1338,12 @@ fun FollowSignalScreen(
 
                     OutlinedButton(
                         onClick = onBack,
-                        shape = CanBagiTokens.Shapes.button,
+                        shape = CanBagiTokens.Shapes.actionRounded,
                         border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.outline),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = colors.surface,
+                            contentColor = colors.textPrimary
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
@@ -1206,6 +1358,7 @@ fun FollowSignalScreen(
                     }
                 }
             }
+        }
         }
     }
 }

@@ -68,6 +68,8 @@ import com.canbagi.app.domain.BluetoothStateRecoveryManager
 import com.canbagi.app.domain.CarrierBeaconController
 import com.canbagi.app.domain.CarrierBeaconState
 import com.canbagi.app.domain.ConnectivityMonitor
+import com.canbagi.app.domain.ConsentRecord
+import com.canbagi.app.domain.EmergencySmsDraftBuilder
 import com.canbagi.app.domain.ExperimentRunState
 import com.canbagi.app.domain.FollowIndicatorState
 import com.canbagi.app.domain.FollowEstimatorRepository
@@ -87,6 +89,7 @@ import com.canbagi.app.domain.RawRadioMetricsTracker
 import com.canbagi.app.domain.ReconnectUploadLatencyTracker
 import com.canbagi.app.domain.RelayGattSessionHandler
 import com.canbagi.app.domain.RelayScheduler
+import com.canbagi.app.domain.RescueBeaconAuxController
 import com.canbagi.app.domain.ScanBlockReason
 import com.canbagi.app.domain.ScanExperimentRunner
 import com.canbagi.app.domain.ScanOrchestrator
@@ -120,12 +123,15 @@ import com.canbagi.app.platform.AndroidCarrierBeaconTransport
 import com.canbagi.app.platform.AndroidConnectivityMonitor
 import com.canbagi.app.platform.AndroidDeviceHealthChecker
 import com.canbagi.app.platform.AndroidEmergencyDialer
+import com.canbagi.app.platform.AndroidEmergencySmsLauncher
 import com.canbagi.app.platform.AndroidGattClientTransport
 import com.canbagi.app.platform.AndroidGattServerTransport
 import com.canbagi.app.platform.AndroidRelayGattClientTransport
 import com.canbagi.app.platform.AndroidKeystoreHmacStore
 import com.canbagi.app.platform.AndroidLocationManagerGateway
 import com.canbagi.app.platform.AndroidLocationSource
+import com.canbagi.app.platform.AndroidSosWhistlePlayer
+import com.canbagi.app.platform.AndroidTorchController
 import com.canbagi.app.platform.AppCryptoProvider
 import com.canbagi.app.platform.AppLocalStoreProvider
 import com.canbagi.app.platform.BatteryOptimizationHelper
@@ -201,6 +207,16 @@ private fun CanBagiAppRoot() {
     val consentStore = remember { SharedPrefsConsentStore(appCtx) }
     var consentRecord by remember { mutableStateOf(consentStore.load()) }
     var showWizard by remember { mutableStateOf(!consentRecord.onboardingCompleted) }
+    var showEmergencyConsentSheet by remember { mutableStateOf(false) }
+
+    val smsLauncher = remember { AndroidEmergencySmsLauncher(appCtx) }
+    val auxController = remember {
+        RescueBeaconAuxController(
+            audioSink = AndroidSosWhistlePlayer(),
+            flashSink = AndroidTorchController(appCtx)
+        )
+    }
+    var auxState by remember { mutableStateOf(auxController.state) }
 
     val batterySource = remember { AndroidBatterySource(appCtx) }
     val batteryLogThrottle = remember { BatteryLogThrottle(minIntervalMs = 30_000L) }
@@ -357,6 +373,7 @@ private fun CanBagiAppRoot() {
     DisposableEffect(Unit) {
         val unobserveBat = batterySource.observe { snap ->
             victimUiState = victimController.updateBattery(snap.percent, snap.isCharging)
+            auxState = auxController.onBatteryChanged(snap.percent, snap.isCharging)
             val nowMs = SystemClock.elapsedRealtime()
             val sosOn = victimUiState.sosState == SosState.ACTIVE || victimUiState.sosState == SosState.PENDING_SEND
             evaluatePowerAndApplyAdv(snap.percent, snap.isCharging, sosOn, nowMs)
@@ -377,6 +394,7 @@ private fun CanBagiAppRoot() {
         }
         onDispose {
             ProtectionModeService.onServiceTickCallback = null
+            auxState = auxController.stopAll()
             unobserveBat()
         }
     }
@@ -1875,33 +1893,73 @@ private fun CanBagiAppRoot() {
                             )
                         }
                     } else if (selectedTab == 0) {
+                        val launchSos = {
+                            if (advExperimentState.isRunning) advExperimentRunner.cancelExperiment()
+                            if (consentStore.load().accepted) {
+                                ProtectionDesiredStore.setDesired(context, true)
+                                ProtectionModeService.start(context)
+                            }
+                            victimUiState = victimController.triggerSos { updated -> victimUiState = updated }
+                            if (victimUiState.protectionModeActive) {
+                                scanCoordinator.onSosActiveChanged(true)
+                                powerRuntimeController.onSosStarted(victimUiState.batteryPercent, victimUiState.isCharging)
+                                val dec = victimController.currentAdvModeDecision
+                                sessionRecorder.record(
+                                    SystemClock.elapsedRealtime(),
+                                    SessionEventType.ADV_START,
+                                    "adv_mode" to dec.mode.phaseLabel,
+                                    "tx_power" to txPowerPolicy.effectiveSosTxPower().reportCode,
+                                    "carrier_tx_power" to txPowerPolicy.effectiveCarrierTxPower().reportCode,
+                                    "interval_ms" to dec.mode.approxIntervalMs,
+                                    "phase" to dec.phase
+                                )
+                            }
+                        }
                         VictimSosSection(
                             state = victimUiState,
                             onSelectPeople = { victimUiState = victimController.selectPeopleCount(it) },
+                            onToggleTriageTag = { tag -> victimUiState = victimController.toggleTriageTag(tag) },
                             onTriggerSos = {
-                                if (advExperimentState.isRunning) advExperimentRunner.cancelExperiment()
-                                if (consentStore.load().accepted) {
-                                    ProtectionDesiredStore.setDesired(context, true)
-                                    ProtectionModeService.start(context)
+                                if (!consentStore.load().accepted) {
+                                    showEmergencyConsentSheet = true
+                                } else {
+                                    launchSos()
                                 }
-                                victimUiState = victimController.triggerSos { updated -> victimUiState = updated }
-                                if (victimUiState.protectionModeActive) {
-                                    scanCoordinator.onSosActiveChanged(true)
-                                    powerRuntimeController.onSosStarted(victimUiState.batteryPercent, victimUiState.isCharging)
-                                    val dec = victimController.currentAdvModeDecision
-                                    sessionRecorder.record(
-                                        SystemClock.elapsedRealtime(),
-                                        SessionEventType.ADV_START,
-                                        "adv_mode" to dec.mode.phaseLabel,
-                                        "tx_power" to txPowerPolicy.effectiveSosTxPower().reportCode,
-                                        "carrier_tx_power" to txPowerPolicy.effectiveCarrierTxPower().reportCode,
-                                        "interval_ms" to dec.mode.approxIntervalMs,
-                                        "phase" to dec.phase
-                                    )
+                            },
+                            showEmergencyConsentSheet = showEmergencyConsentSheet,
+                            onAcceptEmergencyConsent = {
+                                consentRecord = consentStore.saveConsent(
+                                    accepted = true,
+                                    epochSec = System.currentTimeMillis() / 1000L,
+                                    version = ConsentRecord.EMERGENCY_CONSENT_VERSION
+                                )
+                                consentStore.markOnboardingCompleted()
+                                onboardingFlowTracker.markConsentAccepted()
+                                showEmergencyConsentSheet = false
+                                scanOrchestrator.evaluateAndEnsureScanning(ScanTrigger.CONSENT_GRANTED, currentScanPrereqs())
+                                launchSos()
+                            },
+                            onDismissEmergencyConsent = { showEmergencyConsentSheet = false },
+                            auxState = auxState,
+                            onToggleWhistle = { auxState = auxController.toggleWhistle() },
+                            onToggleFlash = { auxState = auxController.toggleFlash() },
+                            onOpenSmsDraft = {
+                                val body = EmergencySmsDraftBuilder.buildBody(
+                                    peopleCount = victimUiState.peopleCount,
+                                    triageTags = victimUiState.triageTags,
+                                    latitude = victimUiState.lastKnownLatitude,
+                                    longitude = victimUiState.lastKnownLongitude,
+                                    accuracyMeters = victimUiState.locationAccuracyMeters,
+                                    locationAgeSeconds = victimUiState.locationAgeSeconds,
+                                    isMockLocation = victimUiState.isMockLocation
+                                )
+                                if (!smsLauncher.openSmsDraft(body)) {
+                                    Toast.makeText(context, "SMS uygulaması bulunamadı", Toast.LENGTH_SHORT).show()
                                 }
                             },
                             onCall112 = { victimUiState = victimController.open112Dialer() },
                             onCancelSos = {
+                                auxState = auxController.stopAll()
                                 scanCoordinator.onSosActiveChanged(false)
                                 victimUiState = victimController.cancelSosAndStop()
                                 powerRuntimeController.onSosStopped()
@@ -1911,6 +1969,7 @@ private fun CanBagiAppRoot() {
                                 stoppedFeedbackVisible = true
                             },
                             onMarkSafe = {
+                                auxState = auxController.stopAll()
                                 scanCoordinator.onSosActiveChanged(false)
                                 victimUiState = victimController.markSafeAndStop()
                                 powerRuntimeController.onSosStopped()

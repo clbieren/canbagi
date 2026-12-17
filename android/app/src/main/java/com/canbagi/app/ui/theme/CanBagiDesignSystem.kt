@@ -47,6 +47,7 @@ data class CanBagiColorPalette(
     val textSecondary: Color,
     val primaryAction: Color,
     val primaryActionGradientTop: Color,
+    val primaryActionGradientBottom: Color,
     val onPrimaryAction: Color,
     val success: Color,
     val successContainer: Color,
@@ -62,60 +63,71 @@ data class CanBagiColorPalette(
 object CanBagiTokens {
     val LightColors = CanBagiColorPalette(
         isDark = false,
-        background = Color(0xFFF2F2F7),
+        background = Color(0xFFF5F6F8),
         surface = Color(0xFFFFFFFF),
-        segmentedTrack = Color(0xFFE5E5EA),
-        textPrimary = Color(0xFF000000),
-        textSecondary = Color(0xFF6C6C70),
-        primaryAction = Color(0xFFD70015),
-        primaryActionGradientTop = Color(0xFFE31722),
+        segmentedTrack = Color(0xFFE8ECF1),
+        textPrimary = Color(0xFF0F172A),
+        textSecondary = Color(0xFF475569),
+        primaryAction = Color(0xFFC81E2B),
+        primaryActionGradientTop = Color(0xFFE12D39),
+        primaryActionGradientBottom = Color(0xFFA61420),
         onPrimaryAction = Color(0xFFFFFFFF),
-        // WCAG AA düzeltmesi: #248A3D -> #1B7230 (#E8F5E9 üzerinde 3.91 -> 5.21 >= 4.5; bkz. docs/DESIGN_SYSTEM.md)
-        success = Color(0xFF1B7230),
-        successContainer = Color(0xFFE8F5E9),
-        warning = Color(0xFFC93400),
-        warningContainer = Color(0xFFFFF1E6),
-        error = Color(0xFFD70015),
-        errorContainer = Color(0xFFFDECEA),
-        info = Color(0xFF0040DD),
-        infoContainer = Color(0xFFE8F0FE),
-        outline = Color(0xFFC6C6C8)
+        success = Color(0xFF116B3E),
+        successContainer = Color(0xFFE6F4EC),
+        warning = Color(0xFF9A4300),
+        warningContainer = Color(0xFFFEF3E6),
+        error = Color(0xFFC81E2B),
+        errorContainer = Color(0xFFFDECEC),
+        info = Color(0xFF1D4ED8),
+        infoContainer = Color(0xFFEBF2FE),
+        outline = Color(0xFFDCE1E8)
     )
 
     val DarkColors = CanBagiColorPalette(
         isDark = true,
         background = Color(0xFF000000),
-        surface = Color(0xFF1C1C1E),
-        segmentedTrack = Color(0xFF2C2C2E),
-        textPrimary = Color(0xFFFFFFFF),
-        textSecondary = Color(0xFFAEAEB2),
-        primaryAction = Color(0xFFFF453A),
-        primaryActionGradientTop = Color(0xFFFF5E54),
+        surface = Color(0xFF111318),
+        segmentedTrack = Color(0xFF1B1F27),
+        textPrimary = Color(0xFFF8FAFC),
+        textSecondary = Color(0xFF94A3B8),
+        primaryAction = Color(0xFFFF4D58),
+        primaryActionGradientTop = Color(0xFFFF6B73),
+        primaryActionGradientBottom = Color(0xFFE03440),
         onPrimaryAction = Color(0xFF000000),
-        success = Color(0xFF30D158),
-        successContainer = Color(0xFF1C1C1E),
-        warning = Color(0xFFFF9F0A),
-        warningContainer = Color(0xFF1C1C1E),
-        error = Color(0xFFFF453A),
-        errorContainer = Color(0xFF1C1C1E),
-        info = Color(0xFF0A84FF),
-        infoContainer = Color(0xFF1C1C1E),
-        outline = Color(0xFF38383A)
+        success = Color(0xFF34D399),
+        successContainer = Color(0xFF0B261C),
+        warning = Color(0xFFFBBF24),
+        warningContainer = Color(0xFF291D07),
+        error = Color(0xFFFF5A65),
+        errorContainer = Color(0xFF2B1014),
+        info = Color(0xFF60A5FA),
+        infoContainer = Color(0xFF0E1E36),
+        outline = Color(0xFF252A34)
     )
 
     object Spacing {
         val gridUnit: Dp = 8.dp
         val screenPadding: Dp = 20.dp
+        val cardPadding: Dp = 16.dp
+        val innerPadding: Dp = 12.dp
+        val ringInnerPadding: Dp = 14.dp
         val itemGap: Dp = 16.dp
         val sectionGap: Dp = 24.dp
         val compactGap: Dp = 8.dp
         val tinyGap: Dp = 4.dp
         val borderWidth: Dp = 1.dp
+        val orbInnerBorderWidth: Dp = 1.5.dp
         val hairlineWidth: Dp = 0.5.dp
         val ringStrokeWidth: Dp = 12.dp
         val ringStrokeThin: Dp = 4.dp
         val sosHaloOuterPadding: Dp = 10.dp
         val sosHaloInnerPadding: Dp = 8.dp
+        val accentBarWidth: Dp = 4.dp
+        val dialTickLength: Dp = 6.dp
+        val dialTickMajorLength: Dp = 10.dp
+        val dialStrokeWidth: Dp = 10.dp
+        val dockHorizontalInset: Dp = 16.dp
+        val dockVerticalPadding: Dp = 6.dp
         val elevationNone: Dp = 0.dp
         val elevationSubtle: Dp = 2.dp
         val elevationOrb: Dp = 12.dp
@@ -135,6 +147,17 @@ object CanBagiTokens {
         val segmentedHeight: Dp = 56.dp
         val peopleChipSize: Dp = 56.dp
         val bottomBarHeight: Dp = 56.dp
+        val iconBadgeSize: Dp = 40.dp
+        val iconBadgeSmall: Dp = 36.dp
+        val brandMarkSize: Dp = 32.dp
+        val wizardHeroHeight: Dp = 148.dp
+        val miniRadarSize: Dp = 56.dp
+        val beaconSpecularPadding: Dp = 12.dp
+        val keyCapHeight: Dp = 56.dp
+        val progressSegmentHeight: Dp = 6.dp
+        val navPillWidth: Dp = 56.dp
+        val navPillHeight: Dp = 30.dp
+        val statusDotSize: Dp = 8.dp
         val grabberWidth: Dp = 36.dp
         val grabberHeight: Dp = 5.dp
         val iconStandard: Dp = 24.dp
@@ -149,12 +172,17 @@ object CanBagiTokens {
 
     object Shapes {
         val card = RoundedCornerShape(20.dp)
+        val iconBadge = RoundedCornerShape(12.dp)
+        val chip = RoundedCornerShape(10.dp)
+        val dock = RoundedCornerShape(28.dp)
+        val keyCap = RoundedCornerShape(14.dp)
+        val accentBar = RoundedCornerShape(4.dp)
         val button = CircleShape
         val actionRounded = RoundedCornerShape(16.dp)
         val pill = CircleShape
         val segmented = RoundedCornerShape(14.dp)
         val segmentedItem = RoundedCornerShape(11.dp)
-        val bottomSheet = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+        val bottomSheet = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
         val grabber = CircleShape
         val signalBar = RoundedCornerShape(2.dp)
     }
@@ -173,59 +201,83 @@ object CanBagiTokens {
         const val sosOuterHaloAlpha: Float = 0.08f
         const val sosInnerHaloAlpha: Float = 0.15f
         const val sosSubTextAlpha: Float = 0.90f
+        const val subtleBorderAlpha: Float = 0.25f
+        const val orbSpecularAlpha: Float = 0.28f
+        const val radarOuterWashAlpha: Float = 0.08f
+        const val radarMidRingAlpha: Float = 0.22f
+        const val dialTickAlpha: Float = 0.22f
+        const val dialTrackAlpha: Float = 0.14f
+        const val dialCrosshairAlpha: Float = 0.30f
+        const val ambientGlowAlpha: Float = 0.14f
+        const val ambientGlowDarkAlpha: Float = 0.22f
+        const val sonarRing1Alpha: Float = 0.10f
+        const val sonarRing2Alpha: Float = 0.18f
+        const val sonarRing3Alpha: Float = 0.28f
+        const val domeHighlightAlpha: Float = 0.34f
     }
 
     object Type {
         val largeTitle = TextStyle(
             fontFamily = FontFamily.SansSerif,
             fontWeight = FontWeight.Bold,
-            fontSize = 34.sp,
-            lineHeight = 41.sp
+            fontSize = 32.sp,
+            lineHeight = 38.sp,
+            letterSpacing = (-0.6).sp
         )
         val mainTitle = TextStyle(
             fontFamily = FontFamily.SansSerif,
             fontWeight = FontWeight.Bold,
-            fontSize = 32.sp,
-            lineHeight = 38.sp
+            fontSize = 28.sp,
+            lineHeight = 34.sp,
+            letterSpacing = (-0.5).sp
         )
         val statusTitle = TextStyle(
             fontFamily = FontFamily.SansSerif,
             fontWeight = FontWeight.Bold,
-            fontSize = 28.sp,
-            lineHeight = 34.sp
+            fontSize = 26.sp,
+            lineHeight = 32.sp,
+            letterSpacing = (-0.4).sp
         )
         val subtitle = TextStyle(
             fontFamily = FontFamily.SansSerif,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 20.sp,
-            lineHeight = 26.sp
+            fontSize = 18.sp,
+            lineHeight = 24.sp
         )
         val buttonLabel = TextStyle(
             fontFamily = FontFamily.SansSerif,
             fontWeight = FontWeight.Bold,
-            fontSize = 20.sp,
-            lineHeight = 26.sp
+            fontSize = 17.sp,
+            lineHeight = 22.sp
         )
         val body = TextStyle(
             fontFamily = FontFamily.SansSerif,
             fontWeight = FontWeight.Normal,
-            fontSize = 20.sp,
-            lineHeight = 26.sp
+            fontSize = 17.sp,
+            lineHeight = 23.sp
         )
         val bodyBold = body.copy(fontWeight = FontWeight.Bold)
         val secondary = TextStyle(
             fontFamily = FontFamily.SansSerif,
             fontWeight = FontWeight.Normal,
-            fontSize = 17.sp,
-            lineHeight = 22.sp
+            fontSize = 15.sp,
+            lineHeight = 20.sp
         )
         val secondaryBold = secondary.copy(fontWeight = FontWeight.SemiBold)
         /** Yalnızca "Ayrıntılar" içinde kullanılır. */
         val note = TextStyle(
             fontFamily = FontFamily.SansSerif,
             fontWeight = FontWeight.Normal,
-            fontSize = 14.sp,
-            lineHeight = 19.sp
+            fontSize = 13.sp,
+            lineHeight = 18.sp
+        )
+        /** Kısa enstrüman adım sayacı ("01 / 04") için. */
+        val telemetryLabel = TextStyle(
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+            fontSize = 13.sp,
+            lineHeight = 17.sp,
+            letterSpacing = 1.sp
         )
     }
 }
@@ -440,6 +492,96 @@ object CanBagiIcons {
                 lineToRelative(3f, 3f)
                 lineToRelative(3f, -3f)
                 curveToRelative(-1.65f, -1.66f, -4.34f, -1.66f, -6f, 0f)
+                close()
+            }
+        }.build()
+    }
+
+    /** Yayın/sinyal dalgalı acil durum simgesi ("Yardım İste" alt sekmesi için). */
+    val SosBeacon: ImageVector by lazy {
+        ImageVector.Builder("SosBeacon", 24.dp, 24.dp, 24f, 24f).apply {
+            path(fill = SolidColor(Color.Black), pathFillType = PathFillType.NonZero) {
+                // Merkez daire (r=3 at 12,12)
+                moveTo(12f, 9f)
+                curveTo(10.34f, 9f, 9f, 10.34f, 9f, 12f)
+                reflectiveCurveToRelative(1.34f, 3f, 3f, 3f)
+                reflectiveCurveToRelative(3f, -1.34f, 3f, -3f)
+                reflectiveCurveToRelative(-1.34f, -3f, -3f, -3f)
+                close()
+                // İç yaylar (sol ve sağ)
+                moveTo(7.76f, 16.24f)
+                lineTo(6.34f, 17.66f)
+                curveTo(4.9f, 16.21f, 4f, 14.21f, 4f, 12f)
+                reflectiveCurveToRelative(0.9f, -4.21f, 2.34f, -5.66f)
+                lineTo(7.76f, 7.76f)
+                curveTo(6.67f, 8.84f, 6f, 10.34f, 6f, 12f)
+                reflectiveCurveToRelative(0.67f, 3.16f, 1.76f, 4.24f)
+                close()
+                moveTo(16.24f, 7.76f)
+                lineTo(17.66f, 6.34f)
+                curveTo(19.1f, 7.79f, 20f, 9.79f, 20f, 12f)
+                reflectiveCurveToRelative(-0.9f, 4.21f, -2.34f, 5.66f)
+                lineToRelative(-1.42f, -1.42f)
+                curveTo(17.33f, 15.16f, 18f, 13.66f, 18f, 12f)
+                reflectiveCurveToRelative(-0.67f, -3.16f, -1.76f, -4.24f)
+                close()
+                // Dış üst/alt kavisler
+                moveTo(3.51f, 20.49f)
+                curveTo(1.34f, 18.31f, 0f, 15.31f, 0f, 12f)
+                reflectiveCurveToRelative(1.34f, -6.31f, 3.51f, -8.49f)
+                lineToRelative(1.42f, 1.42f)
+                curveTo(3.12f, 6.74f, 2f, 9.24f, 2f, 12f)
+                reflectiveCurveToRelative(1.12f, 5.26f, 2.93f, 7.07f)
+                lineToRelative(-1.42f, 1.42f)
+                close()
+                moveTo(20.49f, 3.51f)
+                curveTo(22.66f, 5.69f, 24f, 8.69f, 24f, 12f)
+                reflectiveCurveToRelative(-1.34f, 6.31f, -3.51f, 8.49f)
+                lineToRelative(-1.42f, -1.42f)
+                curveTo(20.88f, 17.26f, 22f, 14.76f, 22f, 12f)
+                reflectiveCurveToRelative(-1.12f, -5.26f, -2.93f, -7.07f)
+                lineToRelative(1.42f, -1.42f)
+                close()
+            }
+        }.build()
+    }
+
+    /** Eş merkezli radar/sinyal arama simgesi ("Çevremde" alt sekmesi için). */
+    val Radar: ImageVector by lazy {
+        ImageVector.Builder("Radar", 24.dp, 24.dp, 24f, 24f).apply {
+            path(fill = SolidColor(Color.Black), pathFillType = PathFillType.EvenOdd) {
+                // Dış halka
+                moveTo(12f, 2f)
+                curveTo(6.48f, 2f, 2f, 6.48f, 2f, 12f)
+                reflectiveCurveToRelative(4.48f, 10f, 10f, 10f)
+                reflectiveCurveToRelative(10f, -4.48f, 10f, -10f)
+                reflectiveCurveTo(17.52f, 2f, 12f, 2f)
+                close()
+                moveTo(12f, 20f)
+                curveToRelative(-4.42f, 0f, -8f, -3.58f, -8f, -8f)
+                reflectiveCurveToRelative(3.58f, -8f, 8f, -8f)
+                reflectiveCurveToRelative(8f, 3.58f, 8f, 8f)
+                reflectiveCurveToRelative(-3.58f, 8f, -8f, 8f)
+                close()
+                // Orta halka
+                moveTo(12f, 6f)
+                curveToRelative(-3.31f, 0f, -6f, 2.69f, -6f, 6f)
+                reflectiveCurveToRelative(2.69f, 6f, 6f, 6f)
+                reflectiveCurveToRelative(6f, -2.69f, 6f, -6f)
+                reflectiveCurveToRelative(-2.69f, -6f, -6f, -6f)
+                close()
+                moveTo(12f, 16f)
+                curveToRelative(-2.21f, 0f, -4f, -1.79f, -4f, -4f)
+                reflectiveCurveToRelative(1.79f, -4f, 4f, -4f)
+                reflectiveCurveToRelative(4f, 1.79f, 4f, 4f)
+                reflectiveCurveToRelative(-1.79f, 4f, -4f, 4f)
+                close()
+                // Merkez nokta
+                moveTo(12f, 10f)
+                curveToRelative(-1.1f, 0f, -2f, 0.9f, -2f, 2f)
+                reflectiveCurveToRelative(0.9f, 2f, 2f, 2f)
+                reflectiveCurveToRelative(2f, -0.9f, 2f, -2f)
+                reflectiveCurveToRelative(-0.9f, -2f, -2f, -2f)
                 close()
             }
         }.build()

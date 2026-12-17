@@ -78,8 +78,8 @@
 
     <!-- Ara (Çağrıyı Takip Et) Ekranı (Faz 10 G4) -->
     <string name="follow_title">Çağrıyı takip et</string>
-    <string name="follow_state_warming">Isınıyor</string>
-    <string name="follow_state_cooling">Soğuyor</string>
+    <string name="follow_state_warming">Yaklaşıyorsunuz</string>
+    <string name="follow_state_cooling">Uzaklaşıyorsunuz</string>
     <string name="follow_state_steady">Aynı</string>
     <string name="follow_state_measuring">Ölçülüyor</string>
     <string name="follow_state_no_signal">Sinyal yok</string>
@@ -135,4 +135,28 @@
     <!-- Faz 9.5 G4 / G5 / G9c (≤120 karakter, jargonsuz) -->
     <string name="wiz4_step1_android_only">Şu an yalnızca Android telefonlarda çalışır.</string>
     <string name="notification_volunteer_listening">Çevredeki çağrılar dinleniyor</string>
+
+    <!-- Triage durum etiketleri, yakın arama araçları ve acil durum rızası (ADR-018) -->
+    <string name="label_triage_optional">Durum bilgisi (isteğe bağlı)</string>
+    <string name="triage_injured">Yaralı var</string>
+    <string name="triage_child_elderly">Çocuk / yaşlı</string>
+    <string name="triage_medication">İlaç gerekli</string>
+    <string name="active_aux_tools_title">Yakın arama araçları</string>
+    <string name="btn_aux_whistle">Düdük</string>
+    <string name="btn_aux_whistle_on">Düdük açık</string>
+    <string name="btn_aux_flash">Flaş</string>
+    <string name="btn_aux_flash_on">Flaş açık</string>
+    <string name="btn_aux_sms">SMS Taslağı</string>
+    <string name="aux_battery_protected">Pil koruması: flaş veya düdük sınırlandı.</string>
+
+    <string name="emergency_consent_title">Acil durum izni</string>
+    <string name="emergency_consent_draft_badge">TASLAK: hukuki görüş bekliyor</string>
+    <string name="emergency_consent_item1">Yalnızca rastgele cihaz kimliği, kişi sayısı, seçtiğiniz durum bilgisi, pil ve varsa konumunuz paylaşılır.</string>
+    <string name="emergency_consent_item2">Adınız, soyadınız, TC kimlik ve telefon numaranız ASLA alınmaz.</string>
+    <string name="emergency_consent_item3">Bilgiler yalnızca yardım çağrınızı yakındaki telefonlar üzerinden yetkili merkeze iletmek için işlenir; izninizi istediğiniz an geri çekebilirsiniz.</string>
+    <string name="emergency_consent_read_full">Tam aydınlatma metnini oku (KVKK)</string>
+    <string name="emergency_consent_full_legal">6698 sayılı Kişisel Verilerin Korunması Kanunu (KVKK) m. 10 uyarınca aydınlatma (TASLAK): (1) Veri Sorumlusu: Canlı/pilot dağıtım öncesinde yetkili kurum unvanı burada ilan edilecektir. (2) İşlenen Veriler ve Ölçülülük (m. 4): Ad, soyad, telefon numarası, T.C. kimlik ve rehber ASLA işlenmez; yalnızca rastgele cihaz kimliği, kişi sayısı, seçilen durum etiketi, pil seviyesi ve varsa yaklaşık/hassas konum işlenir. (3) Amaç ve Hukuki Sebep (m. 5/1 ve m. 5/2-b): Yardım çağrısının yakındaki gönüllü cihazlar üzerinden yetkili arama-kurtarma merkezine ulaştırılması amacıyla açık rızanıza (m. 5/1) ve fiili imkânsızlık veya hayati tehlike hâlinde hayat ya da beden bütünlüğünün korunması zorunluluğuna (m. 5/2-b) dayanılarak işlenir. (4) Aktarım ve Saklama (m. 8): Kayıtlar yalnızca yakındaki aktarıcı cihazlar ve yetkili sunucuyla paylaşılır; kapanan olaylarda konum anonimleştirme ve silme süreleri kurum hukuk birimi onayıyla kesinleşir. (5) Haklarınız (m. 11): İzninizi istediğiniz an geri çekebilir, veri silme/bilgi talebinde bulunabilirsiniz. İzin vermeden de 112\'yi arama hakkınız her zaman saklıdır.</string>
+    <string name="emergency_consent_btn_accept">Onayla ve Çağrıyı Başlat</string>
+    <string name="emergency_consent_btn_112">İzin vermeden 112\'yi ara</string>
+    <string name="emergency_consent_btn_cancel">Vazgeç</string>
 </resources>

@@ -60,6 +60,23 @@ class AndroidEmergencyDialer(private val context: Context) : EmergencyDialer {
     }
 }
 
+/**
+ * Çevrimdışı/GSM ara sıra geldiğinde kullanıcının kendi SMS uygulamasını koordinatlı taslakla açar.
+ * `SEND_SMS` izni İSTEMEZ ve kullanıcı onayı olmadan gizli gönderim YAPMAZ.
+ */
+class AndroidEmergencySmsLauncher(private val context: Context) {
+    fun openSmsDraft(body: String): Boolean {
+        return runCatching {
+            val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")).apply {
+                putExtra("sms_body", body)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
+    }
+}
+
 class AndroidConnectivityMonitor(
     private val context: Context,
     debounceMs: Long = 1_000L,

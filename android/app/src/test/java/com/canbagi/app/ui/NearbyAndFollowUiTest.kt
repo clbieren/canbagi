@@ -250,7 +250,7 @@ class NearbyAndFollowUiTest {
         showFollow = true
         composeRule.waitForIdle()
         assertEquals("Ara ekranı açılınca FLAG_KEEP_SCREEN_ON true olmalı", listOf(true), keepEvents)
-        composeRule.onNodeWithText("Isınıyor").assertIsDisplayed()
+        composeRule.onNodeWithText("Yaklaşıyorsunuz").assertIsDisplayed()
         composeRule.onNodeWithText("Son duyulma: 2 sn önce").assertIsDisplayed()
         val all = collectAllVisibleText()
         for (forbidden in listOf("metre", "mesafe", "RSSI", "BLE", "39.", "32.")) {

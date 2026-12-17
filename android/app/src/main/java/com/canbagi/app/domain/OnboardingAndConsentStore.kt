@@ -10,12 +10,17 @@ data class ConsentRecord(
 ) {
     companion object {
         const val CURRENT_CONSENT_VERSION = "kvkk-taslak-v1"
+        const val EMERGENCY_CONSENT_VERSION = "kvkk-acil-v1"
     }
 }
 
 interface ConsentStore {
     fun load(): ConsentRecord
-    fun saveConsent(accepted: Boolean, epochSec: Long): ConsentRecord
+    fun saveConsent(
+        accepted: Boolean,
+        epochSec: Long,
+        version: String = ConsentRecord.CURRENT_CONSENT_VERSION
+    ): ConsentRecord
     fun markOnboardingCompleted(): ConsentRecord
 }
 
@@ -24,10 +29,10 @@ class InMemoryConsentStore(initial: ConsentRecord = ConsentRecord()) : ConsentSt
 
     override fun load(): ConsentRecord = current
 
-    override fun saveConsent(accepted: Boolean, epochSec: Long): ConsentRecord {
+    override fun saveConsent(accepted: Boolean, epochSec: Long, version: String): ConsentRecord {
         current = current.copy(
             accepted = accepted,
-            version = ConsentRecord.CURRENT_CONSENT_VERSION,
+            version = version,
             acceptedEpochSec = if (accepted) epochSec else 0L
         )
         return current
@@ -50,11 +55,11 @@ class SharedPrefsConsentStore(context: Context) : ConsentStore {
         onboardingCompleted = prefs.getBoolean(KEY_ONBOARDING_DONE, false)
     )
 
-    override fun saveConsent(accepted: Boolean, epochSec: Long): ConsentRecord {
+    override fun saveConsent(accepted: Boolean, epochSec: Long, version: String): ConsentRecord {
         val ts = if (accepted) epochSec else 0L
         prefs.edit()
             .putBoolean(KEY_ACCEPTED, accepted)
-            .putString(KEY_VERSION, ConsentRecord.CURRENT_CONSENT_VERSION)
+            .putString(KEY_VERSION, version)
             .putLong(KEY_EPOCH_SEC, ts)
             .apply()
         return load()

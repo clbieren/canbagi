@@ -315,7 +315,7 @@ class AndroidScreenshotsTest {
                 )
             }
         }
-        composeRule.onNodeWithText("Isınıyor").assertIsDisplayed()
+        composeRule.onNodeWithText("Yaklaşıyorsunuz").assertIsDisplayed()
         composeRule.onNodeWithTag("btn_call_112").assertIsDisplayed()
         savePng("12_ara_isiniyor.png")
     }
@@ -330,7 +330,7 @@ class AndroidScreenshotsTest {
                 )
             }
         }
-        composeRule.onNodeWithText("Soğuyor").assertIsDisplayed()
+        composeRule.onNodeWithText("Uzaklaşıyorsunuz").assertIsDisplayed()
         composeRule.onNodeWithTag("btn_call_112").assertIsDisplayed()
         savePng("13_ara_soguyor.png")
     }
@@ -360,7 +360,7 @@ class AndroidScreenshotsTest {
                 )
             }
         }
-        composeRule.onNodeWithText("Isınıyor").assertIsDisplayed()
+        composeRule.onNodeWithText("Yaklaşıyorsunuz").assertIsDisplayed()
         composeRule.onNodeWithTag("btn_call_112").assertIsDisplayed()
         composeRule.onNodeWithTag("btn_follow_back").assertIsDisplayed()
         savePng("15_ara_yazi_200.png")
@@ -460,7 +460,7 @@ class AndroidScreenshotsTest {
                 )
             }
         }
-        composeRule.onNodeWithText("Isınıyor").assertIsDisplayed()
+        composeRule.onNodeWithText("Yaklaşıyorsunuz").assertIsDisplayed()
         savePng("25_ara_isiniyor_koyu.png")
     }
 
@@ -474,7 +474,7 @@ class AndroidScreenshotsTest {
                 )
             }
         }
-        composeRule.onNodeWithText("Soğuyor").assertIsDisplayed()
+        composeRule.onNodeWithText("Uzaklaşıyorsunuz").assertIsDisplayed()
         savePng("26_ara_soguyor_koyu.png")
     }
 
@@ -655,7 +655,7 @@ class CompactScreenScreenshotsTest {
                 )
             }
         }
-        composeRule.onNodeWithText("Isınıyor").assertIsDisplayed()
+        composeRule.onNodeWithText("Yaklaşıyorsunuz").assertIsDisplayed()
         composeRule.onNodeWithTag("btn_call_112").assertIsDisplayed()
         composeRule.onNodeWithTag("btn_follow_back").assertIsDisplayed()
         saveCompactPng("22_kucuk_ekran_ara.png")

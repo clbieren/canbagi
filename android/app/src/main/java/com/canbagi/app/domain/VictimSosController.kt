@@ -125,6 +125,7 @@ object WarningBannerSelector {
 data class VictimSosUiState(
     val sosState: SosState = SosState.IDLE,
     val peopleCount: Int = 1,
+    val triageTags: Set<TriageTag> = emptySet(),
     val batteryPercent: Int? = null,
     val isCharging: Boolean = false,
     val powerTier: PowerTier = PowerTier.TIER_HIGH_50_PLUS,
@@ -140,6 +141,8 @@ data class VictimSosUiState(
     val locationAccuracyMeters: Int? = null,
     val locationAgeSeconds: Int? = null,
     val locationStatusNote: String = "",
+    val lastKnownLatitude: Double? = null,
+    val lastKnownLongitude: Double? = null,
     val sosStartedMonotonicMs: Long? = null,
     val lastBroadcastMonotonicMs: Long? = null,
     val broadcastStalled: Boolean = false,
@@ -216,6 +219,16 @@ class VictimSosController(
 
     fun selectPeopleCount(count: Int): VictimSosUiState {
         uiState = uiState.copy(peopleCount = count.coerceIn(1, 14))
+        return uiState
+    }
+
+    fun toggleTriageTag(tag: TriageTag): VictimSosUiState {
+        val next = if (tag in uiState.triageTags) {
+            uiState.triageTags - tag
+        } else {
+            uiState.triageTags + tag
+        }
+        uiState = uiState.copy(triageTags = next)
         return uiState
     }
 
@@ -430,7 +443,7 @@ class VictimSosController(
             batteryPercent = uiState.batteryPercent,
             location = loc?.point,
             accuracyMeters = effectiveAcc,
-            note = if (isTestBuild) "TEST-SOS" else "",
+            note = TriageNoteCodec.encodeNote(uiState.triageTags, isTestBuild),
             initialSeq = initialSeq
         )
         sessionRecorder?.record(
@@ -460,6 +473,8 @@ class VictimSosController(
             locationAccuracyMeters = effectiveAcc,
             locationAgeSeconds = fixAgeSec,
             locationStatusNote = locNote,
+            lastKnownLatitude = loc?.point?.latitude,
+            lastKnownLongitude = loc?.point?.longitude,
             sosStartedMonotonicMs = nowMs,
             lastBroadcastMonotonicMs = if (advStarted) (advertiser.lastSuccessMonotonicMs() ?: nowMs) else null,
             broadcastStalled = !advStarted,
@@ -529,7 +544,7 @@ class VictimSosController(
             batteryPercent = uiState.batteryPercent,
             location = valid.point,
             accuracyMeters = effectiveAcc,
-            note = if (isTestBuild) "TEST-SOS" else ""
+            note = TriageNoteCodec.encodeNote(uiState.triageTags, isTestBuild)
         )
         latestFullPacketBytes = emission.encodedBytes
         notifyFullPacketEmitted(emission)
@@ -546,6 +561,8 @@ class VictimSosController(
             locationAccuracyMeters = effectiveAcc,
             locationAgeSeconds = fixAgeSec,
             locationStatusNote = buildLocationNote(true, true, valid, effectiveAcc, fixAgeSec, stale, false),
+            lastKnownLatitude = valid.point.latitude,
+            lastKnownLongitude = valid.point.longitude,
             lastBroadcastMonotonicMs = if (advStarted) nowMs else uiState.lastBroadcastMonotonicMs
         )
         return true
@@ -715,6 +732,8 @@ class VictimSosController(
             uiState = uiState.copy(
                 sosState = tombstone.state,
                 protectionModeActive = false,
+                lastKnownLatitude = null,
+                lastKnownLongitude = null,
                 statusNote = "İptal edildi (imzalı tombstone üretildi)"
             )
         }
@@ -745,6 +764,8 @@ class VictimSosController(
             uiState = uiState.copy(
                 sosState = tombstone.state,
                 protectionModeActive = false,
+                lastKnownLatitude = null,
+                lastKnownLongitude = null,
                 statusNote = "Güvendeyim (imzalı tombstone üretildi)"
             )
         }

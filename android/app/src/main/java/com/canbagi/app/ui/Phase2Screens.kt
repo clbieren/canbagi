@@ -6,13 +6,13 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -49,7 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -64,12 +64,16 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import com.canbagi.app.BuildConfig
 import com.canbagi.app.R
 import com.canbagi.app.domain.BroadcastLiveness
 import com.canbagi.app.domain.PriorityBannerKind
 import com.canbagi.app.domain.PriorityWarningBanner
+import com.canbagi.app.domain.RescueBeaconAuxState
 import com.canbagi.app.domain.SessionSummary
+import com.canbagi.app.domain.TriageNoteCodec
+import com.canbagi.app.domain.TriageTag
 import com.canbagi.app.domain.VictimSosUiState
 import com.canbagi.app.ui.theme.CanBagiIcons
 import com.canbagi.app.ui.theme.CanBagiTokens
@@ -143,7 +147,15 @@ fun VictimSosSection(
     initialStopSheetStep: StopSheetStep = StopSheetStep.HIDDEN,
     criticalHealthWarning: String? = null,
     showDevGear: Boolean = false,
-    onOpenDevSettings: () -> Unit = {}
+    onOpenDevSettings: () -> Unit = {},
+    onToggleTriageTag: (TriageTag) -> Unit = {},
+    showEmergencyConsentSheet: Boolean = false,
+    onAcceptEmergencyConsent: () -> Unit = {},
+    onDismissEmergencyConsent: () -> Unit = {},
+    auxState: RescueBeaconAuxState = RescueBeaconAuxState(),
+    onToggleWhistle: () -> Unit = {},
+    onToggleFlash: () -> Unit = {},
+    onOpenSmsDraft: () -> Unit = {}
 ) {
     val isActive = state.sosState == SosState.ACTIVE || state.sosState == SosState.PENDING_SEND
     if (isActive) {
@@ -158,10 +170,14 @@ fun VictimSosSection(
             reduceMotion = reduceMotion,
             initialStopSheetStep = initialStopSheetStep,
             criticalHealthWarning = criticalHealthWarning,
+            auxState = auxState,
             onCall112 = onCall112,
             onCancelSos = onCancelSos,
             onMarkSafe = onMarkSafe,
-            onRestartBroadcast = onRestartBroadcast
+            onRestartBroadcast = onRestartBroadcast,
+            onToggleWhistle = onToggleWhistle,
+            onToggleFlash = onToggleFlash,
+            onOpenSmsDraft = onOpenSmsDraft
         )
     } else {
         ReadySosScreen(
@@ -173,7 +189,11 @@ fun VictimSosSection(
             onWarningAction = onWarningAction,
             onSelectPeople = onSelectPeople,
             onTriggerSos = onTriggerSos,
-            onCall112 = onCall112
+            onCall112 = onCall112,
+            onToggleTriageTag = onToggleTriageTag,
+            showEmergencyConsentSheet = showEmergencyConsentSheet,
+            onAcceptEmergencyConsent = onAcceptEmergencyConsent,
+            onDismissEmergencyConsent = onDismissEmergencyConsent
         )
     }
 }
@@ -194,32 +214,64 @@ fun ReadySosScreen(
     onSelectPeople: (Int) -> Unit,
     onTriggerSos: () -> Unit,
     onCall112: () -> Unit,
-    topInsets: WindowInsets = WindowInsets.statusBars
+    topInsets: WindowInsets = WindowInsets.statusBars,
+    onToggleTriageTag: (TriageTag) -> Unit = {},
+    showEmergencyConsentSheet: Boolean = false,
+    onAcceptEmergencyConsent: () -> Unit = {},
+    onDismissEmergencyConsent: () -> Unit = {}
 ) {
     val colors = LocalCanBagiColors.current
     val haptic = LocalHapticFeedback.current
     val screenHeightDp = LocalConfiguration.current.screenHeightDp
-    val sosDiameter = if (screenHeightDp < CanBagiTokens.Sizes.compactScreenHeightThreshold.value) {
+    val isCompact = screenHeightDp < CanBagiTokens.Sizes.compactScreenHeightThreshold.value
+    val sosDiameter = if (isCompact) {
         CanBagiTokens.Sizes.sosButtonDiameterCompact
     } else {
         CanBagiTokens.Sizes.sosButtonDiameter
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background)
-            .windowInsetsPadding(topInsets)
     ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        colors.primaryAction.copy(alpha = CanBagiTokens.Motion.sosOuterHaloAlpha),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width / 2f, size.height * 0.36f),
+                    radius = size.width * 0.72f
+                ),
+                center = Offset(size.width / 2f, size.height * 0.36f),
+                radius = size.width * 0.72f
+            )
+        }
+        if (showEmergencyConsentSheet) {
+            EmergencyConsentSheetOverlay(
+                onAccept = onAcceptEmergencyConsent,
+                onCall112 = onCall112,
+                onDismiss = onDismissEmergencyConsent
+            )
+        } else {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(topInsets)
+        ) {
         Column(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(CanBagiTokens.Spacing.screenPadding)
+                .padding(if (isCompact) CanBagiTokens.Spacing.innerPadding else CanBagiTokens.Spacing.screenPadding)
                 .testTag("ready_scrollable_content"),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.itemGap)
+            verticalArrangement = Arrangement.spacedBy(
+                if (isCompact) CanBagiTokens.Spacing.compactGap else CanBagiTokens.Spacing.itemGap
+            )
         ) {
         // Apple HIG Navigation Bar: üst satırda kompakt durum/araçlar, altında tam genişlik Büyük Başlık
         Column(
@@ -231,9 +283,11 @@ fun ReadySosScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val batteryLow = state.batteryPercent != null && state.batteryPercent <= 20
                 Surface(
                     color = colors.surface,
-                    shape = CanBagiTokens.Shapes.pill
+                    shape = CanBagiTokens.Shapes.pill,
+                    border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.outline)
                 ) {
                     Row(
                         modifier = Modifier.padding(
@@ -246,7 +300,7 @@ fun ReadySosScreen(
                         Icon(
                             imageVector = CanBagiIcons.Battery,
                             contentDescription = "Pil seviyesi",
-                            tint = colors.textSecondary,
+                            tint = if (batteryLow) colors.warning else colors.success,
                             modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard)
                         )
                         Text(
@@ -265,7 +319,11 @@ fun ReadySosScreen(
                     if (BuildConfig.DEBUG) {
                         Surface(
                             color = colors.infoContainer,
-                            shape = CanBagiTokens.Shapes.pill
+                            shape = CanBagiTokens.Shapes.pill,
+                            border = BorderStroke(
+                                CanBagiTokens.Spacing.borderWidth,
+                                colors.info.copy(alpha = CanBagiTokens.Motion.subtleBorderAlpha)
+                            )
                         ) {
                             Text(
                                 text = stringResource(R.string.badge_test_mode_small),
@@ -279,27 +337,40 @@ fun ReadySosScreen(
                         }
                     }
                     if (showDevGear) {
-                        IconButton(
-                            onClick = onOpenDevSettings,
-                            modifier = Modifier
-                                .size(CanBagiTokens.Sizes.minTouchTarget)
-                                .semantics { contentDescription = "Geliştirici ve rapor ayarları" }
+                        Surface(
+                            color = colors.surface,
+                            shape = CanBagiTokens.Shapes.button,
+                            border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.outline)
                         ) {
-                            Icon(
-                                imageVector = CanBagiIcons.Settings,
-                                contentDescription = "Ayarlar",
-                                tint = colors.textSecondary
-                            )
+                            IconButton(
+                                onClick = onOpenDevSettings,
+                                modifier = Modifier
+                                    .size(CanBagiTokens.Sizes.minTouchTarget)
+                                    .semantics { contentDescription = "Geliştirici ve rapor ayarları" }
+                            ) {
+                                Icon(
+                                    imageVector = CanBagiIcons.Settings,
+                                    contentDescription = "Ayarlar",
+                                    tint = colors.textSecondary
+                                )
+                            }
                         }
                     }
                 }
             }
             if (screenHeightDp >= CanBagiTokens.Sizes.compactScreenHeightThreshold.value) {
-                Text(
-                    text = "CanBağı",
-                    style = CanBagiTokens.Type.largeTitle,
-                    color = colors.textPrimary
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.innerPadding),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    CanBagiBrandMark()
+                    Text(
+                        text = "CanBağı",
+                        style = CanBagiTokens.Type.largeTitle,
+                        color = colors.textPrimary
+                    )
+                }
             }
         }
 
@@ -402,80 +473,18 @@ fun ReadySosScreen(
 
         Spacer(modifier = Modifier.height(CanBagiTokens.Spacing.tinyGap))
 
-        // Apple HIG odak küresi: çift yumuşak hale + tonal kırmızı derinlik + yumuşak gölge
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .clip(CanBagiTokens.Shapes.button)
-                .background(colors.primaryAction.copy(alpha = CanBagiTokens.Motion.sosOuterHaloAlpha))
-                .padding(CanBagiTokens.Spacing.sosHaloOuterPadding)
-        ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .clip(CanBagiTokens.Shapes.button)
-                    .background(colors.primaryAction.copy(alpha = CanBagiTokens.Motion.sosInnerHaloAlpha))
-                    .padding(CanBagiTokens.Spacing.sosHaloInnerPadding)
-            ) {
-                Button(
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onTriggerSos()
-                    },
-                    shape = CanBagiTokens.Shapes.button,
-                    contentPadding = PaddingValues(CanBagiTokens.Spacing.elevationNone),
-                    elevation = ButtonDefaults.buttonElevation(
-                        defaultElevation = CanBagiTokens.Spacing.elevationNone,
-                        pressedElevation = CanBagiTokens.Spacing.elevationNone
-                    ),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color.Transparent,
-                        contentColor = colors.onPrimaryAction
-                    ),
-                    modifier = Modifier
-                        .size(sosDiameter)
-                        .shadow(
-                            elevation = CanBagiTokens.Spacing.elevationOrb,
-                            shape = CanBagiTokens.Shapes.button,
-                            ambientColor = colors.primaryAction,
-                            spotColor = colors.primaryAction
-                        )
-                        .clip(CanBagiTokens.Shapes.button)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(colors.primaryActionGradientTop, colors.primaryAction)
-                            )
-                        )
-                        .testTag("sos_main_circle_button")
-                        .semantics { contentDescription = "Enkazdayım yardım çağrısı oluştur" }
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.tinyGap)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.btn_sos_main_title),
-                            style = CanBagiTokens.Type.mainTitle,
-                            color = colors.onPrimaryAction,
-                            textAlign = TextAlign.Center
-                        )
-                        Text(
-                            text = stringResource(R.string.btn_sos_main_sub),
-                            style = CanBagiTokens.Type.body,
-                            color = colors.onPrimaryAction.copy(alpha = CanBagiTokens.Motion.sosSubTextAlpha),
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                }
-            }
-        }
+        TacticalBeaconTrigger(
+            sosDiameter = sosDiameter,
+            onTriggerSos = onTriggerSos
+        )
 
         Spacer(modifier = Modifier.height(CanBagiTokens.Spacing.tinyGap))
 
-        // Apple HIG Inset Grouped Kart: "Kaç kişisiniz?" + gerçek iOS UISegmentedControl (kırmızı blok yok; beyaz yükseltilmiş seçili hap)
+        // Enstrüman Tuş Takımı: "Kaç kişisiniz?" + 4 fiziksel tuş (1 / 2 / 3 / 4+)
         Card(
             colors = CardDefaults.cardColors(containerColor = colors.surface),
             shape = CanBagiTokens.Shapes.card,
+            border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.outline),
             elevation = CardDefaults.cardElevation(CanBagiTokens.Spacing.elevationNone),
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -490,44 +499,96 @@ fun ReadySosScreen(
                     style = CanBagiTokens.Type.secondaryBold,
                     color = colors.textPrimary
                 )
-                Surface(
-                    color = colors.segmentedTrack,
-                    shape = CanBagiTokens.Shapes.segmented,
-                    shadowElevation = CanBagiTokens.Spacing.elevationNone,
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = CanBagiTokens.Sizes.segmentedHeight)
-                        .testTag("people_segmented_selector")
+                        .heightIn(min = CanBagiTokens.Sizes.keyCapHeight)
+                        .testTag("people_segmented_selector"),
+                    horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap)
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(CanBagiTokens.Spacing.tinyGap),
-                        horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.tinyGap)
-                    ) {
-                        listOf(1 to "1", 2 to "2", 3 to "3", 4 to "4+").forEach { (count, label) ->
-                            val selected = (count < 4 && state.peopleCount == count) || (count == 4 && state.peopleCount >= 4)
-                            Surface(
-                                color = if (selected) colors.surface else Color.Transparent,
-                                shape = CanBagiTokens.Shapes.segmentedItem,
-                                shadowElevation = if (selected) CanBagiTokens.Spacing.elevationSubtle else CanBagiTokens.Spacing.elevationNone,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = CanBagiTokens.Sizes.segmentedHeight)
-                                    .clip(CanBagiTokens.Shapes.segmentedItem)
-                                    .clickable {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onSelectPeople(count)
-                                    }
-                                    .semantics { contentDescription = "$label kişi seç" }
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = label,
-                                        style = if (selected) CanBagiTokens.Type.buttonLabel else CanBagiTokens.Type.body,
-                                        color = colors.textPrimary
-                                    )
+                    listOf(1 to "1", 2 to "2", 3 to "3", 4 to "4+").forEach { (count, label) ->
+                        val selected = (count < 4 && state.peopleCount == count) || (count == 4 && state.peopleCount >= 4)
+                        Surface(
+                            color = if (selected) colors.textPrimary else colors.segmentedTrack,
+                            shape = CanBagiTokens.Shapes.keyCap,
+                            border = BorderStroke(
+                                CanBagiTokens.Spacing.borderWidth,
+                                if (selected) colors.textPrimary else colors.outline
+                            ),
+                            shadowElevation = CanBagiTokens.Spacing.elevationNone,
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = CanBagiTokens.Sizes.keyCapHeight)
+                                .clip(CanBagiTokens.Shapes.keyCap)
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSelectPeople(count)
                                 }
+                                .semantics { contentDescription = "$label kişi seç" }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = label,
+                                    style = if (selected) CanBagiTokens.Type.buttonLabel else CanBagiTokens.Type.body,
+                                    color = if (selected) colors.surface else colors.textPrimary
+                                )
+                            }
+                        }
+                    }
+                }
+                HorizontalDivider(
+                    thickness = CanBagiTokens.Spacing.hairlineWidth,
+                    color = colors.outline
+                )
+                Text(
+                    text = stringResource(R.string.label_triage_optional),
+                    style = CanBagiTokens.Type.secondaryBold,
+                    color = colors.textSecondary
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("triage_tags_row"),
+                    horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap)
+                ) {
+                    TriageTag.entries.forEach { tag ->
+                        val selected = tag in state.triageTags
+                        val label = when (tag) {
+                            TriageTag.INJURED -> stringResource(R.string.triage_injured)
+                            TriageTag.CHILD_OR_ELDERLY -> stringResource(R.string.triage_child_elderly)
+                            TriageTag.MEDICATION_NEEDED -> stringResource(R.string.triage_medication)
+                        }
+                        Surface(
+                            color = if (selected) colors.errorContainer else colors.segmentedTrack,
+                            shape = CanBagiTokens.Shapes.chip,
+                            border = BorderStroke(
+                                CanBagiTokens.Spacing.borderWidth,
+                                if (selected) colors.primaryAction else colors.outline
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
+                                .clip(CanBagiTokens.Shapes.chip)
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onToggleTriageTag(tag)
+                                }
+                                .testTag("triage_chip_${tag.wireCode}")
+                                .semantics { contentDescription = "$label durumu seç" }
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(
+                                    horizontal = CanBagiTokens.Spacing.compactGap,
+                                    vertical = CanBagiTokens.Spacing.tinyGap
+                                )
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = if (selected) CanBagiTokens.Type.secondaryBold else CanBagiTokens.Type.secondary,
+                                    color = if (selected) colors.primaryAction else colors.textPrimary,
+                                    textAlign = TextAlign.Center
+                                )
                             }
                         }
                     }
@@ -568,6 +629,10 @@ fun ReadySosScreen(
                     Button(
                         onClick = onCall112,
                         shape = CanBagiTokens.Shapes.actionRounded,
+                        border = BorderStroke(
+                            CanBagiTokens.Spacing.borderWidth,
+                            colors.primaryAction.copy(alpha = CanBagiTokens.Motion.subtleBorderAlpha)
+                        ),
                         elevation = ButtonDefaults.buttonElevation(
                             defaultElevation = CanBagiTokens.Spacing.elevationNone,
                             pressedElevation = CanBagiTokens.Spacing.elevationNone
@@ -604,6 +669,188 @@ fun ReadySosScreen(
                 }
             }
         }
+        }
+        }
+    }
+}
+
+/**
+ * ADR-018 — Tek dokunuşlu acil durum rızası alt sayfası (`kvkk-acil-v1`, TASLAK: hukuki görüş bekliyor).
+ */
+@Composable
+fun EmergencyConsentSheetOverlay(
+    onAccept: () -> Unit,
+    onCall112: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = LocalCanBagiColors.current
+    var fullLegalOpen by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.background.copy(alpha = 0.72f))
+    ) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .clickable(onClick = onDismiss)
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(CanBagiTokens.Shapes.bottomSheet)
+                .background(colors.surface, CanBagiTokens.Shapes.bottomSheet)
+                .border(CanBagiTokens.Spacing.borderWidth, colors.outline, CanBagiTokens.Shapes.bottomSheet)
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(CanBagiTokens.Spacing.screenPadding)
+                .testTag("emergency_consent_sheet"),
+            verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.innerPadding)
+        ) {
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(CanBagiTokens.Sizes.grabberWidth)
+                            .height(CanBagiTokens.Sizes.grabberHeight)
+                            .clip(CanBagiTokens.Shapes.grabber)
+                            .background(colors.outline)
+                    )
+                }
+
+                Text(
+                    text = stringResource(R.string.emergency_consent_title),
+                    style = CanBagiTokens.Type.statusTitle,
+                    color = colors.textPrimary
+                )
+
+                Surface(
+                    color = colors.warningContainer,
+                    shape = CanBagiTokens.Shapes.chip,
+                    border = BorderStroke(
+                        CanBagiTokens.Spacing.borderWidth,
+                        colors.warning.copy(alpha = CanBagiTokens.Motion.subtleBorderAlpha)
+                    )
+                ) {
+                    Text(
+                        text = stringResource(R.string.emergency_consent_draft_badge),
+                        style = CanBagiTokens.Type.secondaryBold,
+                        color = colors.warning,
+                        modifier = Modifier.padding(
+                            horizontal = CanBagiTokens.Spacing.innerPadding,
+                            vertical = CanBagiTokens.Spacing.compactGap
+                        )
+                    )
+                }
+
+                Text(
+                    text = stringResource(R.string.emergency_consent_item1),
+                    style = CanBagiTokens.Type.secondary,
+                    color = colors.textPrimary
+                )
+                Text(
+                    text = stringResource(R.string.emergency_consent_item2),
+                    style = CanBagiTokens.Type.secondaryBold,
+                    color = colors.textPrimary
+                )
+                Text(
+                    text = stringResource(R.string.emergency_consent_item3),
+                    style = CanBagiTokens.Type.secondary,
+                    color = colors.textSecondary
+                )
+
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = colors.segmentedTrack),
+                    shape = CanBagiTokens.Shapes.card,
+                    elevation = CardDefaults.cardElevation(CanBagiTokens.Spacing.elevationNone),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(CanBagiTokens.Spacing.innerPadding)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
+                                .clickable { fullLegalOpen = !fullLegalOpen }
+                                .testTag("btn_emergency_consent_read_full")
+                        ) {
+                            Text(
+                                text = stringResource(R.string.emergency_consent_read_full),
+                                style = CanBagiTokens.Type.secondaryBold,
+                                color = colors.info,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                imageVector = if (fullLegalOpen) CanBagiIcons.ExpandLess else CanBagiIcons.ExpandMore,
+                                contentDescription = null,
+                                tint = colors.info
+                            )
+                        }
+                        if (fullLegalOpen) {
+                            Text(
+                                text = stringResource(R.string.emergency_consent_full_legal),
+                                style = CanBagiTokens.Type.note,
+                                color = colors.textSecondary,
+                                modifier = Modifier.padding(top = CanBagiTokens.Spacing.compactGap)
+                            )
+                        }
+                    }
+                }
+
+                Button(
+                    onClick = onAccept,
+                    shape = CanBagiTokens.Shapes.actionRounded,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.primaryAction,
+                        contentColor = colors.onPrimaryAction
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = CanBagiTokens.Sizes.secondaryButtonHeight)
+                        .testTag("btn_emergency_consent_accept")
+                ) {
+                    Text(
+                        text = stringResource(R.string.emergency_consent_btn_accept),
+                        style = CanBagiTokens.Type.buttonLabel
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = onCall112,
+                    shape = CanBagiTokens.Shapes.actionRounded,
+                    border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.outline),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
+                        .testTag("btn_emergency_consent_112")
+                ) {
+                    Text(
+                        text = stringResource(R.string.emergency_consent_btn_112),
+                        style = CanBagiTokens.Type.buttonLabel,
+                        color = colors.textPrimary
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = onDismiss,
+                    shape = CanBagiTokens.Shapes.actionRounded,
+                    border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.outline),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
+                        .testTag("btn_emergency_consent_cancel")
+                ) {
+                    Text(
+                        text = stringResource(R.string.emergency_consent_btn_cancel),
+                        style = CanBagiTokens.Type.buttonLabel,
+                        color = colors.textSecondary
+                    )
+                }
+        }
     }
 }
 
@@ -622,16 +869,21 @@ fun ActiveSosScreen(
     initialStopSheetStep: StopSheetStep = StopSheetStep.HIDDEN,
     initialTipVisible: Boolean = true,
     criticalHealthWarning: String? = null,
+    auxState: RescueBeaconAuxState = RescueBeaconAuxState(),
     onCall112: () -> Unit,
     onCancelSos: () -> Unit,
     onMarkSafe: () -> Unit,
     onRestartBroadcast: () -> Unit,
-    topInsets: WindowInsets = WindowInsets.statusBars
+    topInsets: WindowInsets = WindowInsets.statusBars,
+    onToggleWhistle: () -> Unit = {},
+    onToggleFlash: () -> Unit = {},
+    onOpenSmsDraft: () -> Unit = {}
 ) {
     val colors = LocalCanBagiColors.current
     val haptic = LocalHapticFeedback.current
     val screenHeightDp = LocalConfiguration.current.screenHeightDp
-    val statusCircleDiameter = if (screenHeightDp < CanBagiTokens.Sizes.compactScreenHeightThreshold.value) {
+    val isCompact = screenHeightDp < CanBagiTokens.Sizes.compactScreenHeightThreshold.value
+    val statusCircleDiameter = if (isCompact) {
         CanBagiTokens.Sizes.activeStatusCircleDiameterCompact
     } else {
         CanBagiTokens.Sizes.activeStatusCircleDiameter
@@ -664,23 +916,46 @@ fun ActiveSosScreen(
         anim
     }
 
-    Column(
+    val activeAmbientColor = if (liveness.isStalled) colors.error else colors.success
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background)
-            .windowInsetsPadding(topInsets)
     ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        activeAmbientColor.copy(alpha = CanBagiTokens.Motion.sosOuterHaloAlpha),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width / 2f, size.height * 0.25f),
+                    radius = size.width * 0.65f
+                ),
+                center = Offset(size.width / 2f, size.height * 0.25f),
+                radius = size.width * 0.65f
+            )
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(topInsets)
+        ) {
         Column(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(CanBagiTokens.Spacing.screenPadding)
+                .padding(if (isCompact) CanBagiTokens.Spacing.innerPadding else CanBagiTokens.Spacing.screenPadding)
                 .testTag("active_scrollable_content"),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.itemGap)
+            verticalArrangement = Arrangement.spacedBy(
+                if (isCompact) CanBagiTokens.Spacing.compactGap else CanBagiTokens.Spacing.itemGap
+            )
         ) {
-            // En üstte büyük durum: [check_circle yeşil] "Çağrınız yayında"
+            // En üstte büyük durum: yumuşak konteyner rozeti içinde onay simgesi + "Çağrınız yayında"
+            val headerTint = if (liveness.isStalled) colors.error else colors.success
+            val headerBg = if (liveness.isStalled) colors.errorContainer else colors.successContainer
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap),
@@ -689,12 +964,25 @@ fun ActiveSosScreen(
                     contentDescription = "Çağrı yayında"
                 }
             ) {
-                Icon(
-                    imageVector = CanBagiIcons.CheckCircle,
-                    contentDescription = null,
-                    tint = colors.success,
-                    modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard)
-                )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(CanBagiTokens.Sizes.iconBadgeSmall)
+                        .clip(CanBagiTokens.Shapes.button)
+                        .background(headerBg)
+                        .border(
+                            CanBagiTokens.Spacing.borderWidth,
+                            headerTint.copy(alpha = CanBagiTokens.Motion.subtleBorderAlpha),
+                            CanBagiTokens.Shapes.button
+                        )
+                ) {
+                    Icon(
+                        imageVector = if (liveness.isStalled) CanBagiIcons.Error else CanBagiIcons.CheckCircle,
+                        contentDescription = null,
+                        tint = headerTint,
+                        modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard)
+                    )
+                }
                 Text(
                     text = stringResource(R.string.status_active_title),
                     style = CanBagiTokens.Type.statusTitle,
@@ -728,56 +1016,28 @@ fun ActiveSosScreen(
                 )
             } else {
 
-            // Ortada 160dp (küçük ekranda <700dp -> 120dp) TIKLANAMAZ nabız halkalı durum dairesi (G5, Faz 9.4 G2)
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(statusCircleDiameter)
-                    .testTag("active_status_circle")
-                    .semantics {
-                        contentDescription = if (reduceMotion) "Yayın aktif durum halkası sabit" else "Yayın aktif nabız halkası"
-                    }
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .alpha(pulseAlpha)
-                        .clip(CanBagiTokens.Shapes.button)
-                        .background(if (liveness.isStalled) colors.error else colors.success)
-                        .testTag("active_pulse_ring")
-                        .semantics { this[PulseAlphaSemanticsKey] = pulseAlpha }
-                )
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(statusCircleDiameter - CanBagiTokens.Spacing.sectionGap)
-                        .clip(CanBagiTokens.Shapes.button)
-                        .background(colors.surface)
-                        .border(
-                            CanBagiTokens.Spacing.borderWidth,
-                            if (liveness.isStalled) colors.error else colors.success,
-                            CanBagiTokens.Shapes.button
-                        )
-                ) {
-                    Icon(
-                        imageVector = if (liveness.isStalled) CanBagiIcons.Error else CanBagiIcons.Check,
-                        contentDescription = null,
-                        tint = if (liveness.isStalled) colors.error else colors.success,
-                        modifier = Modifier.size(CanBagiTokens.Sizes.iconLarge)
-                    )
-                }
-            }
+            // Ortada 160dp (küçük ekranda <700dp -> 120dp) TIKLANAMAZ nabız halkalı yayın radarı (G5, Faz 9.4 G2)
+            ActiveBroadcastRadar(
+                diameter = statusCircleDiameter,
+                pulseAlpha = pulseAlpha,
+                isStalled = liveness.isStalled,
+                reduceMotion = reduceMotion
+            )
 
             // Üç satırlık Durum Listesi (Konum / Yayın / Pil)
+            val statusBadgeSize = if (isCompact) CanBagiTokens.Sizes.navPillHeight else CanBagiTokens.Sizes.iconBadgeSmall
             Card(
                 colors = CardDefaults.cardColors(containerColor = colors.surface),
                 shape = CanBagiTokens.Shapes.card,
+                border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.outline),
                 elevation = CardDefaults.cardElevation(CanBagiTokens.Spacing.elevationNone),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
-                    modifier = Modifier.padding(CanBagiTokens.Spacing.itemGap),
-                    verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.itemGap)
+                    modifier = Modifier.padding(if (isCompact) CanBagiTokens.Spacing.innerPadding else CanBagiTokens.Spacing.itemGap),
+                    verticalArrangement = Arrangement.spacedBy(
+                        if (isCompact) CanBagiTokens.Spacing.compactGap else CanBagiTokens.Spacing.innerPadding
+                    )
                 ) {
                     // 1) Konum satırı (yalnızca bu satır eski konumda sarı olur — G6b)
                     val (locText, locWarning) = formatActiveLocationRow(state)
@@ -785,6 +1045,11 @@ fun ActiveSosScreen(
                         !state.hasLocation && !state.isLocationFetching -> colors.error
                         locWarning -> colors.warning
                         else -> colors.success
+                    }
+                    val locBadgeBg = when {
+                        !state.hasLocation && !state.isLocationFetching -> colors.errorContainer
+                        locWarning -> colors.warningContainer
+                        else -> colors.successContainer
                     }
                     val locIcon = if (state.hasLocation) CanBagiIcons.LocationOn else CanBagiIcons.LocationOff
                     val locEndIcon = when {
@@ -795,6 +1060,8 @@ fun ActiveSosScreen(
                     }
                     StatusListRow(
                         leadingIcon = locIcon,
+                        badgeBackground = locBadgeBg,
+                        badgeSize = statusBadgeSize,
                         text = locText,
                         trailingIcon = locEndIcon,
                         tint = locColor,
@@ -802,21 +1069,34 @@ fun ActiveSosScreen(
                         contentDesc = "Konum durumu: $locText"
                     )
 
+                    HorizontalDivider(
+                        thickness = CanBagiTokens.Spacing.hairlineWidth,
+                        color = colors.outline
+                    )
+
                     // 2) Yayın satırı (G2: durduysa kırmızı ve tıklanabilir)
                     if (liveness.isStalled) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap),
+                            horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.innerPadding),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
                                 .clip(CanBagiTokens.Shapes.card)
                                 .clickable { onRestartBroadcast() }
-                                .padding(vertical = CanBagiTokens.Spacing.compactGap)
+                                .padding(vertical = CanBagiTokens.Spacing.tinyGap)
                                 .testTag("broadcast_stalled_row")
                                 .semantics { contentDescription = "Yayın durdu yeniden başlat" }
                         ) {
-                            Icon(CanBagiIcons.Error, contentDescription = null, tint = colors.error, modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard))
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(statusBadgeSize)
+                                    .clip(CanBagiTokens.Shapes.button)
+                                    .background(colors.errorContainer)
+                            ) {
+                                Icon(CanBagiIcons.Error, contentDescription = null, tint = colors.error, modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard))
+                            }
                             Text(
                                 text = stringResource(R.string.status_broadcast_stopped_tap),
                                 style = CanBagiTokens.Type.bodyBold,
@@ -828,6 +1108,8 @@ fun ActiveSosScreen(
                     } else {
                         StatusListRow(
                             leadingIcon = CanBagiIcons.Bluetooth,
+                            badgeBackground = colors.successContainer,
+                            badgeSize = statusBadgeSize,
                             text = stringResource(R.string.status_broadcast_running),
                             trailingIcon = CanBagiIcons.CheckCircle,
                             tint = colors.success,
@@ -835,6 +1117,11 @@ fun ActiveSosScreen(
                             contentDesc = "Yayın durumu: Yayın sürüyor"
                         )
                     }
+
+                    HorizontalDivider(
+                        thickness = CanBagiTokens.Spacing.hairlineWidth,
+                        color = colors.outline
+                    )
 
                     // 3) Pil satırı (G6e: ≤%15 uyarısı PowerStateMachine kademesinden gelir)
                     val lowBat = state.isLowBatteryThrottled || (state.batteryPercent != null && state.batteryPercent <= 15)
@@ -845,6 +1132,8 @@ fun ActiveSosScreen(
                     }
                     StatusListRow(
                         leadingIcon = CanBagiIcons.Battery,
+                        badgeBackground = if (lowBat) colors.warningContainer else colors.segmentedTrack,
+                        badgeSize = statusBadgeSize,
                         text = batText,
                         trailingIcon = if (lowBat) CanBagiIcons.Warning else CanBagiIcons.CheckCircle,
                         tint = if (lowBat) colors.warning else colors.textSecondary,
@@ -854,8 +1143,14 @@ fun ActiveSosScreen(
 
                     // 4) Faz 9.5 G4: Aktif çağrı sırasında kritik ayar bozulursa (Bluetooth kapandı / arka plan kısıtlı) kırmızı uyarı
                     if (criticalHealthWarning != null) {
+                        HorizontalDivider(
+                            thickness = CanBagiTokens.Spacing.hairlineWidth,
+                            color = colors.outline
+                        )
                         StatusListRow(
                             leadingIcon = CanBagiIcons.Error,
+                            badgeBackground = colors.errorContainer,
+                            badgeSize = statusBadgeSize,
                             text = criticalHealthWarning,
                             trailingIcon = CanBagiIcons.Error,
                             tint = colors.error,
@@ -870,6 +1165,7 @@ fun ActiveSosScreen(
             Card(
                 colors = CardDefaults.cardColors(containerColor = colors.surface),
                 shape = CanBagiTokens.Shapes.card,
+                border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.outline),
                 elevation = CardDefaults.cardElevation(CanBagiTokens.Spacing.elevationNone),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -909,10 +1205,105 @@ fun ActiveSosScreen(
                             Text(stringResource(R.string.active_power_tip), style = CanBagiTokens.Type.secondary, color = colors.info)
                             Text(stringResource(R.string.label_sos_elapsed, elapsedMin), style = CanBagiTokens.Type.secondary, color = colors.textSecondary)
                             Text("Kişi sayısı: ${state.peopleCount}", style = CanBagiTokens.Type.secondary, color = colors.textSecondary)
+                            if (state.triageTags.isNotEmpty()) {
+                                Text(
+                                    text = "Durum bilgisi: ${TriageNoteCodec.formatHumanTurkish(state.triageTags)}",
+                                    style = CanBagiTokens.Type.secondary,
+                                    color = colors.textSecondary
+                                )
+                            }
                             Text(runningMinutesText, style = CanBagiTokens.Type.secondary, color = colors.textSecondary)
                             Text(accText, style = CanBagiTokens.Type.secondary, color = colors.textSecondary)
                             Text(stringResource(R.string.details_airplane_tip), style = CanBagiTokens.Type.secondary, color = colors.textSecondary)
                         }
+                    }
+                }
+            }
+
+            // Yakın arama araçları (Düdük + Flaş + Çevrimdışı SMS Taslağı — "Ayrıntılar" kartının altında yer alır)
+            Card(
+                colors = CardDefaults.cardColors(containerColor = colors.surface),
+                shape = CanBagiTokens.Shapes.card,
+                border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.outline),
+                elevation = CardDefaults.cardElevation(CanBagiTokens.Spacing.elevationNone),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("active_aux_tools_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(if (isCompact) CanBagiTokens.Spacing.innerPadding else CanBagiTokens.Spacing.itemGap),
+                    verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap)
+                ) {
+                    Text(
+                        text = stringResource(R.string.active_aux_tools_title),
+                        style = CanBagiTokens.Type.secondaryBold,
+                        color = colors.textPrimary
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap)
+                    ) {
+                        Button(
+                            onClick = onToggleWhistle,
+                            shape = CanBagiTokens.Shapes.actionRounded,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (auxState.whistleEnabled) colors.warning else colors.segmentedTrack,
+                                contentColor = if (auxState.whistleEnabled) colors.onPrimaryAction else colors.textPrimary
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
+                                .testTag("btn_aux_whistle")
+                        ) {
+                            Text(
+                                text = stringResource(if (auxState.whistleEnabled) R.string.btn_aux_whistle_on else R.string.btn_aux_whistle),
+                                style = CanBagiTokens.Type.secondaryBold,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                        Button(
+                            onClick = onToggleFlash,
+                            enabled = auxState.flashSupported,
+                            shape = CanBagiTokens.Shapes.actionRounded,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (auxState.flashEnabled) colors.info else colors.segmentedTrack,
+                                contentColor = if (auxState.flashEnabled) colors.onPrimaryAction else colors.textPrimary
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
+                                .testTag("btn_aux_flash")
+                        ) {
+                            Text(
+                                text = stringResource(if (auxState.flashEnabled) R.string.btn_aux_flash_on else R.string.btn_aux_flash),
+                                style = CanBagiTokens.Type.secondaryBold,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = onOpenSmsDraft,
+                            shape = CanBagiTokens.Shapes.actionRounded,
+                            border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.outline),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
+                                .testTag("btn_active_sms_draft")
+                        ) {
+                            Text(
+                                text = stringResource(R.string.btn_aux_sms),
+                                style = CanBagiTokens.Type.secondaryBold,
+                                color = colors.textPrimary,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                    if (auxState.whistleAutoPausedForBattery || auxState.flashAutoPausedForBattery) {
+                        Text(
+                            text = stringResource(R.string.aux_battery_protected),
+                            style = CanBagiTokens.Type.secondary,
+                            color = colors.warning,
+                            modifier = Modifier.testTag("aux_battery_protected_note")
+                        )
                     }
                 }
             }
@@ -977,10 +1368,21 @@ fun ActiveSosScreen(
                             ),
                         verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap)
                     ) {
-                        OutlinedButton(
+                        Button(
                             onClick = onCall112,
-                            shape = CanBagiTokens.Shapes.button,
-                            border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.primaryAction),
+                            shape = CanBagiTokens.Shapes.actionRounded,
+                            border = BorderStroke(
+                                CanBagiTokens.Spacing.borderWidth,
+                                colors.primaryAction.copy(alpha = CanBagiTokens.Motion.subtleBorderAlpha)
+                            ),
+                            elevation = ButtonDefaults.buttonElevation(
+                                defaultElevation = CanBagiTokens.Spacing.elevationNone,
+                                pressedElevation = CanBagiTokens.Spacing.elevationNone
+                            ),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.errorContainer,
+                                contentColor = colors.primaryAction
+                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = CanBagiTokens.Sizes.secondaryButtonHeight)
@@ -998,8 +1400,12 @@ fun ActiveSosScreen(
 
                         OutlinedButton(
                             onClick = { sheetStep = StopSheetStep.WHY_STOP },
-                            shape = CanBagiTokens.Shapes.button,
+                            shape = CanBagiTokens.Shapes.actionRounded,
                             border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.outline),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = colors.surface,
+                                contentColor = colors.textPrimary
+                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = CanBagiTokens.Sizes.secondaryButtonHeight)
@@ -1016,12 +1422,15 @@ fun ActiveSosScreen(
                 }
             }
         }
+        }
     }
 }
 
 @Composable
 private fun StatusListRow(
     leadingIcon: ImageVector,
+    badgeBackground: Color,
+    badgeSize: Dp,
     text: String,
     trailingIcon: ImageVector,
     tint: Color,
@@ -1030,12 +1439,27 @@ private fun StatusListRow(
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap),
+        horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.innerPadding),
         modifier = Modifier
             .fillMaxWidth()
             .semantics { contentDescription = contentDesc }
     ) {
-        Icon(leadingIcon, contentDescription = null, tint = tint, modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard))
+        Box(
+            modifier = Modifier
+                .width(CanBagiTokens.Spacing.accentBarWidth)
+                .height(badgeSize)
+                .clip(CanBagiTokens.Shapes.accentBar)
+                .background(tint)
+        )
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(badgeSize)
+                .clip(CanBagiTokens.Shapes.button)
+                .background(badgeBackground)
+        ) {
+            Icon(leadingIcon, contentDescription = null, tint = tint, modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard))
+        }
         Text(
             text = text,
             style = CanBagiTokens.Type.body,
@@ -1095,10 +1519,10 @@ fun StopSosBottomSheetOverlay(
                         style = CanBagiTokens.Type.statusTitle,
                         color = colors.textPrimary
                     )
-                    // BASKIN (dolu bilgi renginde, 72dp, EN ÜSTTE)
+                    // BASKIN (dolu bilgi renginde, 64dp+, EN ÜSTTE)
                     Button(
                         onClick = onKeepRunning,
-                        shape = CanBagiTokens.Shapes.button,
+                        shape = CanBagiTokens.Shapes.actionRounded,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = colors.info,
                             contentColor = if (colors.isDark) colors.background else colors.onPrimaryAction
@@ -1113,8 +1537,12 @@ fun StopSosBottomSheetOverlay(
                     }
                     OutlinedButton(
                         onClick = onChooseCancel,
-                        shape = CanBagiTokens.Shapes.button,
+                        shape = CanBagiTokens.Shapes.actionRounded,
                         border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.outline),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = colors.segmentedTrack,
+                            contentColor = colors.textPrimary
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = CanBagiTokens.Sizes.bottomSheetButtonHeight)
@@ -1124,8 +1552,12 @@ fun StopSosBottomSheetOverlay(
                     }
                     OutlinedButton(
                         onClick = onChooseSafe,
-                        shape = CanBagiTokens.Shapes.button,
+                        shape = CanBagiTokens.Shapes.actionRounded,
                         border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.outline),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = colors.segmentedTrack,
+                            contentColor = colors.textPrimary
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = CanBagiTokens.Sizes.bottomSheetButtonHeight)
@@ -1139,7 +1571,7 @@ fun StopSosBottomSheetOverlay(
                     Text(stringResource(R.string.sheet_cancel_body), style = CanBagiTokens.Type.body, color = colors.textSecondary)
                     Button(
                         onClick = onKeepRunning,
-                        shape = CanBagiTokens.Shapes.button,
+                        shape = CanBagiTokens.Shapes.actionRounded,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = colors.info,
                             contentColor = if (colors.isDark) colors.background else colors.onPrimaryAction
@@ -1154,14 +1586,21 @@ fun StopSosBottomSheetOverlay(
                     }
                     OutlinedButton(
                         onClick = onConfirmCancel,
-                        shape = CanBagiTokens.Shapes.button,
-                        border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.outline),
+                        shape = CanBagiTokens.Shapes.actionRounded,
+                        border = BorderStroke(
+                            CanBagiTokens.Spacing.borderWidth,
+                            colors.error.copy(alpha = CanBagiTokens.Motion.subtleBorderAlpha)
+                        ),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = colors.errorContainer,
+                            contentColor = colors.error
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = CanBagiTokens.Sizes.bottomSheetButtonHeight)
                             .semantics { contentDescription = "Evet çağrıyı durdur" }
                     ) {
-                        Text(stringResource(R.string.sheet_cancel_confirm), style = CanBagiTokens.Type.buttonLabel, color = colors.textPrimary)
+                        Text(stringResource(R.string.sheet_cancel_confirm), style = CanBagiTokens.Type.buttonLabel, color = colors.error)
                     }
                 }
                 StopSheetStep.CONFIRM_SAFE -> {
@@ -1169,7 +1608,7 @@ fun StopSosBottomSheetOverlay(
                     Text(stringResource(R.string.sheet_safe_body), style = CanBagiTokens.Type.body, color = colors.textSecondary)
                     Button(
                         onClick = onKeepRunning,
-                        shape = CanBagiTokens.Shapes.button,
+                        shape = CanBagiTokens.Shapes.actionRounded,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = colors.info,
                             contentColor = if (colors.isDark) colors.background else colors.onPrimaryAction
@@ -1184,14 +1623,21 @@ fun StopSosBottomSheetOverlay(
                     }
                     OutlinedButton(
                         onClick = onConfirmSafe,
-                        shape = CanBagiTokens.Shapes.button,
-                        border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.outline),
+                        shape = CanBagiTokens.Shapes.actionRounded,
+                        border = BorderStroke(
+                            CanBagiTokens.Spacing.borderWidth,
+                            colors.success.copy(alpha = CanBagiTokens.Motion.subtleBorderAlpha)
+                        ),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = colors.successContainer,
+                            contentColor = colors.success
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = CanBagiTokens.Sizes.bottomSheetButtonHeight)
                             .semantics { contentDescription = "Evet güvendeyim" }
                     ) {
-                        Text(stringResource(R.string.sheet_safe_confirm), style = CanBagiTokens.Type.buttonLabel, color = colors.textPrimary)
+                        Text(stringResource(R.string.sheet_safe_confirm), style = CanBagiTokens.Type.buttonLabel, color = colors.success)
                     }
                 }
                 StopSheetStep.HIDDEN -> Unit
@@ -1516,25 +1962,36 @@ fun CanBagiBottomNavBar(
     nearbyBadgeCount: Int = 0
 ) {
     val colors = LocalCanBagiColors.current
-    Surface(
-        color = colors.surface.copy(alpha = CanBagiTokens.Motion.bottomBarSurfaceAlpha),
-        shadowElevation = CanBagiTokens.Spacing.elevationNone,
+    val dockBg = if (colors.isDark) colors.surface else colors.textPrimary
+    Box(
         modifier = Modifier
             .fillMaxWidth()
+            .background(colors.background)
+            .navigationBarsPadding()
+            .padding(
+                horizontal = CanBagiTokens.Spacing.dockHorizontalInset,
+                vertical = CanBagiTokens.Spacing.dockVerticalPadding
+            )
             .testTag("canbagi_bottom_nav_bar")
     ) {
-        Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding()) {
-            HorizontalDivider(thickness = CanBagiTokens.Spacing.borderWidth, color = colors.outline)
+        Surface(
+            color = dockBg,
+            shape = CanBagiTokens.Shapes.dock,
+            border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.outline),
+            shadowElevation = CanBagiTokens.Spacing.elevationSubtle,
+            modifier = Modifier.fillMaxWidth()
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(CanBagiTokens.Sizes.bottomBarHeight),
-                horizontalArrangement = Arrangement.SpaceEvenly,
+                    .height(CanBagiTokens.Sizes.bottomBarHeight)
+                    .padding(horizontal = CanBagiTokens.Spacing.compactGap),
+                horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 CanBagiBottomNavTab(
                     label = stringResource(R.string.nav_ask_help),
-                    icon = CanBagiIcons.Call,
+                    icon = CanBagiIcons.SosBeacon,
                     selected = selectedTab == 0,
                     badgeText = null,
                     onClick = { onSelectTab(0) },
@@ -1542,7 +1999,7 @@ fun CanBagiBottomNavBar(
                 )
                 CanBagiBottomNavTab(
                     label = stringResource(R.string.nav_nearby),
-                    icon = CanBagiIcons.LocationOn,
+                    icon = CanBagiIcons.Radar,
                     selected = selectedTab == 1,
                     badgeText = com.canbagi.app.domain.NearbyBadgeTracker.formatBadge(nearbyBadgeCount),
                     onClick = { onSelectTab(1) },
@@ -1563,42 +2020,44 @@ private fun CanBagiBottomNavTab(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalCanBagiColors.current
-    val tint = if (selected) colors.info else colors.textSecondary
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+    val selectedPillBg = if (colors.isDark) colors.infoContainer else colors.surface
+    val unselectedContent = if (colors.isDark) colors.textSecondary else colors.outline
+    val tint = if (selected) colors.info else unselectedContent
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap, Alignment.CenterHorizontally),
         modifier = modifier
-            .height(CanBagiTokens.Sizes.bottomBarHeight)
+            .height(CanBagiTokens.Sizes.bottomBarHeight - CanBagiTokens.Spacing.compactGap)
+            .clip(CanBagiTokens.Shapes.dock)
+            .background(if (selected) selectedPillBg else Color.Transparent)
             .clickable(onClick = onClick)
+            .padding(horizontal = CanBagiTokens.Spacing.compactGap)
             .semantics { contentDescription = "$label sekmesi" }
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.tinyGap)
-        ) {
-            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard))
-            if (badgeText != null) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .heightIn(min = CanBagiTokens.Sizes.badgeMinSize)
-                        .clip(CanBagiTokens.Shapes.pill)
-                        .background(colors.primaryAction)
-                        .padding(horizontal = CanBagiTokens.Spacing.compactGap)
-                        .testTag("nearby_tab_badge")
-                ) {
-                    Text(
-                        text = badgeText,
-                        style = CanBagiTokens.Type.note,
-                        color = colors.onPrimaryAction
-                    )
-                }
-            }
-        }
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(CanBagiTokens.Sizes.iconStandard))
         Text(
             text = label,
             style = if (selected) CanBagiTokens.Type.secondaryBold else CanBagiTokens.Type.secondary,
-            color = tint
+            color = tint,
+            maxLines = 1
         )
+        if (badgeText != null) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .heightIn(min = CanBagiTokens.Sizes.badgeMinSize)
+                    .clip(CanBagiTokens.Shapes.pill)
+                    .background(colors.primaryAction)
+                    .padding(horizontal = CanBagiTokens.Spacing.compactGap)
+                    .testTag("nearby_tab_badge")
+            ) {
+                Text(
+                    text = badgeText,
+                    style = CanBagiTokens.Type.note,
+                    color = colors.onPrimaryAction
+                )
+            }
+        }
     }
 }
