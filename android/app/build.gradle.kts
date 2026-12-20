@@ -21,6 +21,8 @@ android {
         // ADR-007: Geçici test Company ID ve test servis UUID yapılandırması (kod içine gömülmez)
         buildConfigField("int", "TEST_COMPANY_ID", "0xFFFF")
         buildConfigField("String", "TEST_SERVICE_UUID", "\"0000cb01-0000-1000-8000-00805f9b34fb\"")
+        // Çoklu atlama (hop > 1) varsayılan KAPALI; release derlemesinde her zaman kilitli false
+        buildConfigField("boolean", "MULTI_HOP_ENABLED", "false")
         val gitSha = runCatching {
             providers.exec {
                 commandLine("git", "rev-parse", "--short", "HEAD")
@@ -48,10 +50,25 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = true
+            buildConfigField("boolean", "MULTI_HOP_ENABLED", "false")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+        }
+        create("demoMultiHop") {
+            initWith(getByName("debug"))
+            matchingFallbacks += listOf("debug")
+            applicationIdSuffix = ".demomultihop"
+            versionNameSuffix = "-demomultihop"
+            buildConfigField("boolean", "MULTI_HOP_ENABLED", "true")
+        }
+    }
+
+    sourceSets {
+        getByName("demoMultiHop") {
+            java.srcDirs("src/debug/java")
+            res.srcDirs("src/debug/res")
         }
     }
 

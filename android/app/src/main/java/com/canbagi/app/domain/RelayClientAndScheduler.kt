@@ -118,7 +118,11 @@ class RelayScheduler(
         val pendingAcks = syncEngine.exportServerAcks()
         val ackFrameBytes = if (pendingAcks.isNotEmpty()) {
             SyncCodec.encodeTransfer(
-                TransferFrame(multiHopEnabled = false, records = emptyList(), serverAcks = pendingAcks),
+                TransferFrame(
+                    multiHopEnabled = syncEngine.isMultiHopEnabled(),
+                    records = emptyList(),
+                    serverAcks = pendingAcks
+                ),
                 maxTransferBytes = 4096
             )
         } else null

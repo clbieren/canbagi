@@ -113,6 +113,8 @@ class VolunteerCapturePipeline(
     @Volatile
     private var gattInFlight: Boolean = false
 
+    fun isGattInFlight(): Boolean = gattInFlight
+
     @Volatile
     var isFollowScreenOpen: Boolean = false
 

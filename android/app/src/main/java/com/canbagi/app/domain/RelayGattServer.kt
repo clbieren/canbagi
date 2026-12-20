@@ -6,7 +6,7 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 
 data class RelayGattServerConfig(
-    val sessionTimeoutMs: Long = 6_000L,
+    val sessionTimeoutMs: Long = 15_000L,
     val maxReadsPerPeerWindow: Int = 64,
     val maxWritesPerPeerWindow: Int = 64,
     val rateWindowMs: Long = 60_000L,
@@ -37,7 +37,8 @@ class RelayGattSessionHandler(
     private val onSummaryWrittenComputeTransfer: (ByteArray) -> ByteArray,
     private val onAckFrameWritten: (ByteArray) -> Unit,
     private val onLogPeerEvent: (event: String, peerHash4Hex: String, detail: String) -> Unit = { _, _, _ -> },
-    private val config: RelayGattServerConfig = RelayGattServerConfig()
+    private val config: RelayGattServerConfig = RelayGattServerConfig(),
+    private val onSummaryWrittenComputeTransferForPeer: ((ByteArray, String) -> ByteArray)? = null
 ) {
     private val lock = Any()
     private val sessionSeq = AtomicInteger(1)
@@ -177,7 +178,10 @@ class RelayGattSessionHandler(
 
             return when (charUuid) {
                 SpikeConfig.SYNC_TRANSFER_CHAR_UUID -> {
-                    val responseBytes = runCatching { onSummaryWrittenComputeTransfer(assembled) }.getOrElse {
+                    val responseBytes = runCatching {
+                        onSummaryWrittenComputeTransferForPeer?.invoke(assembled, hash)
+                            ?: onSummaryWrittenComputeTransfer(assembled)
+                    }.getOrElse {
                         onLogPeerEvent("SYNC_GATT_TRANSFER_ERR", hash, "summary_reject")
                         return RelayGattWriteResult(success = false, errorCode = "INVALID_FRAME")
                     }

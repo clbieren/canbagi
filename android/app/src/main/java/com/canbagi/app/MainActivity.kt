@@ -453,9 +453,11 @@ private fun CanBagiAppRoot() {
     val firstCarrierSeenMsByPeer = remember { java.util.concurrent.ConcurrentHashMap<String, Long>() }
     val directUploadBackoff = remember { com.canbagi.app.domain.DirectUploadBackoff(baseMs = 10_000L, capMs = 300_000L) }
     var relayEnabled by remember { mutableStateOf(BuildConfig.DEBUG) }
+    val multiHopEnabled by remember { mutableStateOf(BuildConfig.DEBUG && BuildConfig.MULTI_HOP_ENABLED) }
     var carrierState by remember { mutableStateOf(CarrierBeaconState()) }
     lateinit var evaluateCarrierBeaconRef: () -> Unit
     lateinit var onRelayStoreUpdatedRef: () -> Unit
+    val capturePipelineHolder = remember { arrayOfNulls<VolunteerCapturePipeline>(1) }
 
     val syncEngine = remember {
         val signer = sharedSignerProvider.getSigner()
@@ -463,8 +465,36 @@ private fun CanBagiAppRoot() {
             localSigner = signer,
             serverPublicKeyX509 = signer.publicKeyX509(),
             store = localStore,
-            config = SyncEngineConfig(multiHopEnabled = false, ttlHop = 1, maxTransferRecords = 5, maxTransferBytes = 4096)
-        )
+            config = SyncEngineConfig(
+                multiHopEnabled = multiHopEnabled,
+                ttlHop = if (multiHopEnabled) 3 else 1,
+                maxTransferRecords = 5,
+                maxTransferBytes = 4096
+            ),
+            canForwardMultiHop = {
+                val pct = victimUiState.batteryPercent
+                victimUiState.isCharging || (pct != null && pct > 20)
+            },
+            onHopForward = { msgShort, hop, peerShort ->
+                sessionRecorder.record(
+                    SystemClock.elapsedRealtime(),
+                    SessionEventType.RELAY_HOP_FORWARD,
+                    "msg_id" to msgShort.take(6),
+                    "hop" to hop,
+                    "peer" to peerShort.take(4)
+                )
+            },
+            onHopDrop = { msgShort, hop, peerShort, reason ->
+                sessionRecorder.record(
+                    SystemClock.elapsedRealtime(),
+                    SessionEventType.RELAY_HOP_DROP,
+                    "msg_id" to msgShort.take(6),
+                    "hop" to hop,
+                    "peer" to peerShort.take(4),
+                    "reason" to reason
+                )
+            }
+        ).also { it.rehydrateFromStore() }
     }
     val carrierBeaconController = remember {
         CarrierBeaconController(
@@ -490,6 +520,16 @@ private fun CanBagiAppRoot() {
                     nowEpochSec = SystemClockImpl().epochSecondsHint()
                 )
             },
+            onSummaryWrittenComputeTransferForPeer = { peerSum, peerHash4 ->
+                val peerId8 = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(("PEER:" + peerHash4.lowercase()).toByteArray(Charsets.UTF_8))
+                    .copyOfRange(0, 8)
+                syncEngine.buildTransferFrameBytes(
+                    peerDeviceId = peerId8,
+                    peerSummaryBytes = peerSum,
+                    nowEpochSec = SystemClockImpl().epochSecondsHint()
+                )
+            },
             onAckFrameWritten = { ackBytes ->
                 runCatching {
                     syncEngine.receiveTransferFrameBytes(
@@ -511,7 +551,10 @@ private fun CanBagiAppRoot() {
             store = localStore,
             clientTransport = AndroidRelayGattClientTransport(appCtx),
             clock = SystemClockImpl(),
-            isGattBusy = { false },
+            isGattBusy = {
+                val volunteerBusy = capturePipelineHolder[0]?.isGattInFlight() == true
+                volunteerBusy || relayGattHandler.hasActiveSession()
+            },
             isFollowScreenOpen = { selectedFollowCall != null },
             isRawFlowDense = { (rawMetricsTracker.recentMedianIntervalMs() ?: 1_000L) <= 5_000L },
             sessionRecorder = sessionRecorder,
@@ -846,6 +889,7 @@ private fun CanBagiAppRoot() {
             }
         )
     }
+    capturePipelineHolder[0] = volunteerPipeline
 
     val experimentRunner = remember {
         ScanExperimentRunner(

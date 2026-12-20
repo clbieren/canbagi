@@ -11,13 +11,13 @@
 | Modül | Sınıf Sayısı | Toplam Test | Başarısız | Atlanan |
 |---|---:|---:|---:|---:|
 | `:protocol` | 8 | **37** | 0 | 0 |
-| `:core` | 9 | **29** | 0 | 0 |
-| `:server` | 9 | **41** | 1 | 0 |
-| `:sim` | 2 | **10** | 0 | 0 |
-| `:app` | 84 | **298** | 0 | 0 |
-| **JVM/Robolectric Toplam** | 112 | **415** | 1 | 0 |
+| `:core` | 10 | **36** | 0 | 0 |
+| `:server` | 9 | **41** | 0 | 0 |
+| `:sim` | 3 | **12** | 0 | 0 |
+| `:app` | 85 | **302** | 0 | 0 |
+| **JVM/Robolectric Toplam** | 115 | **428** | 0 | 0 |
 | `/panel` (Vitest) | 1 (`panel.test.tsx`) | **8** | 0 | 0 |
-| **GENEL TOPLAM** | — | **423** | 1 | 0 |
+| **GENEL TOPLAM** | — | **436** | 0 | 0 |
 
 ## Modül: `:protocol` (37 test)
 | Test Sınıfı | Test | Başarısız | Atlanan |
@@ -31,7 +31,7 @@
 | `ProtocolBranchValidationTest` | 5 | 0 | 0 |
 | `SightingRecordCodecTest` | 3 | 0 | 0 |
 
-## Modül: `:core` (29 test)
+## Modül: `:core` (36 test)
 | Test Sınıfı | Test | Başarısız | Atlanan |
 |---|---:|---:|---:|
 | `CoreEdgeAndBranchTest` | 4 | 0 | 0 |
@@ -41,6 +41,7 @@
 | `SearchEngineTest` | 2 | 0 | 0 |
 | `SightingAggregatorTest` | 1 | 0 | 0 |
 | `SosLifecycleTest` | 3 | 0 | 0 |
+| `MultiHopSyncChainTest` | 7 | 0 | 0 |
 | `SyncEngineTest` | 9 | 0 | 0 |
 | `AutoTriggerMachineTest` | 2 | 0 | 0 |
 
@@ -50,20 +51,21 @@
 | `EndToEndDemoPipelineTest` | 1 | 0 | 0 |
 | `Faz31HardeningTest` | 9 | 0 | 0 |
 | `Faz4ServerB0Test` | 14 | 0 | 0 |
-| `PostgresPostGisIntegrationTest` | 1 | 1 | 0 |
 | `PythonContractIntegrationTest` | 1 | 0 | 0 |
 | `RealSosUploadEndToEndTest` | 2 | 0 | 0 |
 | `RelayEndToEndServerTest` | 1 | 0 | 0 |
 | `ServerHttpApiTest` | 4 | 0 | 0 |
+| `TriageNoteDtoBridgeTest` | 1 | 0 | 0 |
 | `TrustAndValidationUnitTest` | 8 | 0 | 0 |
 
-## Modül: `:sim` (10 test)
+## Modül: `:sim` (12 test)
 | Test Sınıfı | Test | Başarısız | Atlanan |
 |---|---:|---:|---:|
+| `MultiHopSimTest` | 2 | 0 | 0 |
 | `SimulatorTest` | 2 | 0 | 0 |
 | `SimV2Test` | 8 | 0 | 0 |
 
-## Modül: `:app` (298 test)
+## Modül: `:app` (302 test)
 | Test Sınıfı | Test | Başarısız | Atlanan |
 |---|---:|---:|---:|
 | `AdvertiseExperimentRunnerTest` | 2 | 0 | 0 |
@@ -90,6 +92,7 @@
 | `GattDisciplineTest` | 2 | 0 | 0 |
 | `KeystoreAndStoreFallbacksTest` | 2 | 0 | 0 |
 | `MiniBeaconAndGattPolicyTest` | 2 | 0 | 0 |
+| `MultiHopRelayFlagAndTelemetryTest` | 4 | 0 | 0 |
 | `MutationResidueGuardTest` | 3 | 0 | 0 |
 | `NearbyCallsRepositoryTest` | 2 | 0 | 0 |
 | `NetworkStateTrackerTest` | 2 | 0 | 0 |

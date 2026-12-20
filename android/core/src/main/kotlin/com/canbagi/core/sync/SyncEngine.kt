@@ -62,13 +62,60 @@ class SyncEngine(
     private val serverPublicKeyX509: ByteArray,
     private val store: MessageStore = InMemoryMessageStore(),
     private val config: SyncEngineConfig = SyncEngineConfig(),
-    private val verifier: PacketVerifier = JvmEcdsaP256Verifier
+    private val verifier: PacketVerifier = JvmEcdsaP256Verifier,
+    private val canForwardMultiHop: () -> Boolean = { true },
+    private val seenTtlMs: Long = 72L * 3_600_000L,
+    private val onHopForward: (msgIdHex: String, hop: Int, peerHex: String) -> Unit = { _, _, _ -> },
+    private val onHopDrop: (msgIdHex: String, hop: Int, peerHex: String, reason: String) -> Unit = { _, _, _, _ -> }
 ) {
     val localDeviceId: ByteArray = DeviceIdDeriver.derive(localSigner.publicKeyX509())
     private val localDeviceIdHex: String = localDeviceId.toHex()
 
     private val recordMeta = LinkedHashMap<String, SyncRecordMeta>()
     private val verifiedServerAcks = LinkedHashMap<String, SignedServerAck>()
+    private val seenMsgSeqAtMs = HashMap<String, Long>()
+
+    fun isMultiHopEnabled(): Boolean = config.multiHopEnabled
+
+    private fun peerShortHex(peerDeviceId: ByteArray?): String =
+        peerDeviceId?.toHex()?.take(4) ?: "0000"
+
+    private fun pruneExpiredSeen(nowMs: Long) {
+        if (seenTtlMs <= 0L) return
+        val it = seenMsgSeqAtMs.entries.iterator()
+        while (it.hasNext()) {
+            val e = it.next()
+            if (nowMs - e.value > seenTtlMs) {
+                it.remove()
+            }
+        }
+    }
+
+    /**
+     * Süreç yeniden başladığında kalıcı MessageStore içindeki msg: kayıtlarının
+     * hop ve sourceDeviceId üstverisini geri yükler.
+     */
+    fun rehydrateFromStore() {
+        for (rec in store.allRecords()) {
+            val hex = rec.messageIdHex ?: continue
+            if (recordMeta.containsKey(hex)) continue
+            val decoded = runCatching { FullPacketCodec.decode(rec.payloadBytes) }.getOrNull() ?: continue
+            val seen = LinkedHashSet<String>()
+            if (rec.hopCount == 0) {
+                seen += localDeviceIdHex
+            } else if (!rec.carrierIdHash.isNullOrBlank()) {
+                seen += rec.carrierIdHash.lowercase()
+            }
+            recordMeta[hex] = SyncRecordMeta(
+                messageId = decoded.messageId.copyOf(),
+                sourceDeviceId = decoded.deviceId.copyOf(),
+                lastCarrierDeviceId = localDeviceId.copyOf(),
+                hopCount = rec.hopCount.coerceAtLeast(0),
+                seenCarriers = seen
+            )
+            seenMsgSeqAtMs["$hex:${rec.seq}:${rec.isTombstone}"] = rec.lastUpdatedMs
+        }
+    }
 
     fun recordCount(): Int = store.count()
     fun ackCount(): Int = verifiedServerAcks.size
@@ -78,12 +125,16 @@ class SyncEngine(
 
     fun relayableRecordCount(): Int {
         val maxHop = config.effectiveMaxHop()
+        val multiHopAllowed = config.multiHopEnabled && canForwardMultiHop()
         return store.allRecords().count { rec ->
             val hex = rec.messageIdHex ?: return@count false
             val meta = recordMeta[hex] ?: return@count false
-            !rec.uploadedToServer &&
-                !verifiedServerAcks.containsKey(hex) &&
+            if (rec.uploadedToServer || verifiedServerAcks.containsKey(hex)) return@count false
+            if (meta.hopCount == 0) {
                 meta.hopCount < maxHop
+            } else {
+                multiHopAllowed && meta.hopCount < maxHop
+            }
         }
     }
 
@@ -125,6 +176,7 @@ class SyncEngine(
                 hopCount = 0,
                 seenCarriers = linkedSetOf(localDeviceIdHex)
             )
+            seenMsgSeqAtMs["$msgIdHex:${decoded.seq}:$isTombstone"] = nowMs
         }
         return result
     }
@@ -171,6 +223,7 @@ class SyncEngine(
                 hopCount = 0,
                 seenCarriers = linkedSetOf(localDeviceIdHex)
             )
+            seenMsgSeqAtMs["$msgIdHex:${decoded.seq}:$isTombstone"] = nowMs
         }
         return result
     }
@@ -253,6 +306,8 @@ class SyncEngine(
 
         val maxHop = config.effectiveMaxHop()
         val peerHex = peerDeviceId.toHex()
+        val peerShort = peerShortHex(peerDeviceId)
+        val multiHopAllowedNow = config.multiHopEnabled && canForwardMultiHop()
 
         // 1) Es cihazda olmayan imzali sunucu ACK'lari once sec (kucuk 84 B, yuk tasimayi keser)
         val selectedAcks = ArrayList<SignedServerAck>()
@@ -279,13 +334,26 @@ class SyncEngine(
             if (rec.uploadedToServer || verifiedServerAcks.containsKey(hex) || peerAckSet.contains(hex)) {
                 return@mapNotNull null
             }
+            // Pil kapisi: sarjda degil ve <=%20'de hop>1 aktarim kapali
+            if (meta.hopCount >= 1 && config.multiHopEnabled && !multiHopAllowedNow) {
+                onHopDrop(hex.take(6), meta.hopCount + 1, peerShort, "pil")
+                return@mapNotNull null
+            }
             // Atlama siniri kontrolu (yeni hop = meta.hopCount + 1 <= maxHop)
-            if (meta.hopCount >= maxHop) return@mapNotNull null
+            if (meta.hopCount >= maxHop) {
+                if (config.multiHopEnabled) {
+                    onHopDrop(hex.take(6), meta.hopCount + 1, peerShort, "ttl")
+                }
+                return@mapNotNull null
+            }
             // Dongu korumasi: kaynaga veya son tasiyiciya geri gonderme
             if (MessageDigest.isEqual(meta.sourceDeviceId, peerDeviceId) ||
                 MessageDigest.isEqual(meta.lastCarrierDeviceId, peerDeviceId) ||
                 meta.seenCarriers.contains(peerHex)
             ) {
+                if (config.multiHopEnabled) {
+                    onHopDrop(hex.take(6), meta.hopCount + 1, peerShort, "loop")
+                }
                 return@mapNotNull null
             }
             val peerEntry = peerEntryMap[hex]
@@ -326,6 +394,11 @@ class SyncEngine(
                 carrierDeviceId = localDeviceId.copyOf(),
                 carrierHopTimestampSec = nowEpochSec,
                 carrierSig = carrierSig
+            )
+            onHopForward(
+                (cand.record.messageIdHex ?: cand.meta.messageId.toHex()).take(6),
+                nextHop,
+                peerShort
             )
             currentBytes += encodedSize
         }
@@ -372,13 +445,17 @@ class SyncEngine(
             }
         }
 
+        pruneExpiredSeen(nowMs)
         val maxHop = config.effectiveMaxHop()
         for (rec in frame.records) {
             val msgId = rec.sourceMessageId()
             val msgHex = msgId.toHex()
+            val msgShort = msgHex.take(6)
             val carrierHex = rec.carrierDeviceId.toHex()
+            val carrierShort = carrierHex.take(4)
 
             if (rec.hopCount > maxHop) {
+                onHopDrop(msgShort, rec.hopCount, carrierShort, "ttl")
                 rejectedRecords++
                 reasons += "HOP_EXCEEDED:$msgHex"
                 continue
@@ -442,14 +519,33 @@ class SyncEngine(
                 continue
             }
 
-            // Ayni (messageId, carrier, seq) tekrarinda cift sayma yapma
+            // Kendi urettigi paketi geri alma / dongu onleme
+            if (MessageDigest.isEqual(preDecoded.deviceId, localDeviceId)) {
+                onHopDrop(msgShort, rec.hopCount, carrierShort, "loop")
+                duplicateOrStale++
+                continue
+            }
+
+            // Ayni (messageId, seq, isTombstone) goruldu kumesi + en kisa hop koruma
+            val seenKey = "$msgHex:${verifiedSource.seq}:${rec.isTombstone}"
+            val seenTs = seenMsgSeqAtMs[seenKey]
+            val isSeenFresh = seenTs != null && (seenTtlMs <= 0L || (nowMs - seenTs) <= seenTtlMs)
             val existingMeta = recordMeta[msgHex]
             val existingStored = store.findByKey(InMemoryMessageStore.keyForMessageId(msgHex))
             if (existingMeta != null && existingStored != null &&
                 existingStored.seq == verifiedSource.seq &&
                 existingStored.isTombstone == rec.isTombstone &&
-                existingMeta.seenCarriers.contains(carrierHex)
+                (existingMeta.seenCarriers.contains(carrierHex) || isSeenFresh)
             ) {
+                existingMeta.seenCarriers.add(carrierHex)
+                if (rec.hopCount < existingMeta.hopCount) {
+                    recordMeta[msgHex] = existingMeta.copy(
+                        hopCount = rec.hopCount,
+                        lastCarrierDeviceId = rec.carrierDeviceId.copyOf()
+                    )
+                }
+                val reason = if (existingMeta.hopCount == 0) "loop" else "dup"
+                onHopDrop(msgShort, rec.hopCount, carrierShort, reason)
                 duplicateOrStale++
                 continue
             }
@@ -488,10 +584,18 @@ class SyncEngine(
                         hopCount = rec.hopCount,
                         seenCarriers = seen
                     )
+                    seenMsgSeqAtMs[seenKey] = nowMs
                     acceptedRecords++
                 }
                 UpsertResult.IGNORED_STALE_OR_DUPLICATE -> {
                     existingMeta?.seenCarriers?.add(carrierHex)
+                    if (existingMeta != null && rec.hopCount < existingMeta.hopCount) {
+                        recordMeta[msgHex] = existingMeta.copy(
+                            hopCount = rec.hopCount,
+                            lastCarrierDeviceId = rec.carrierDeviceId.copyOf()
+                        )
+                    }
+                    onHopDrop(msgShort, rec.hopCount, carrierShort, "dup")
                     duplicateOrStale++
                 }
                 UpsertResult.REJECTED_LOW_PRIORITY_FULL -> {

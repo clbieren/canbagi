@@ -45,6 +45,8 @@ enum class SessionEventType {
     RELAY_SESSION_END,
     RELAY_RECORD_RECEIVED,
     RELAY_DIRECT_MERGE,
+    RELAY_HOP_FORWARD,
+    RELAY_HOP_DROP,
     GATT_SERVER_EVENT,
     SESSION_START
 }
@@ -147,7 +149,10 @@ data class SessionSummary(
     val sessionId: String = "",
     val gattServerDisconnects: Int = 0,
     val gattServerSyncReads: Int = 0,
-    val gattServerSyncWrites: Int = 0
+    val gattServerSyncWrites: Int = 0,
+    // Çoklu atlama tanılama sayacları (yalnızca debug raporu, kullanıcı UI'ına yansımaz)
+    val relayHopForwardCounts: Map<String, Int> = emptyMap(),
+    val relayHopDropReasons: Map<String, Int> = emptyMap()
 ) {
     fun formatText(): String {
         val tiers = when {
@@ -255,6 +260,11 @@ data class SessionSummary(
             appendLine("Aktarilan kayitlar: toplam=$relayedRecordsReceived, hop=[$hopDistStr], tasiyici=[$byCarrierStr]")
             appendLine("Aktarim gecikmesi (ms): min=${relayLatencyMinMs ?: "NA"}, med=${relayLatencyMedMs ?: "NA"}, max=${relayLatencyMaxMs ?: "NA"}")
             appendLine("Dogrudan-aktarilan birlesme: $relayDirectMergeCount")
+            if (relayHopForwardCounts.isNotEmpty() || relayHopDropReasons.isNotEmpty()) {
+                val fwdStr = if (relayHopForwardCounts.isEmpty()) "yok" else relayHopForwardCounts.entries.joinToString(", ") { "${it.key}=${it.value}" }
+                val drpStr = if (relayHopDropReasons.isEmpty()) "yok" else relayHopDropReasons.entries.joinToString(", ") { "${it.key}=${it.value}" }
+                appendLine("Coklu atlama tanilama: ileri=[$fwdStr], dusurulen=[$drpStr]")
+            }
             appendLine("Yayin gucu (tx_power): sos=$lastAdvTxPower, tasiyici=$lastCarrierTxPower")
             if (processBlocks.isNotEmpty()) {
                 appendLine("SUREC BLOKLARI: ${processBlocks.joinToString(" | ")}")
@@ -413,6 +423,8 @@ class SessionRecorder(
         var gattSrvDisconnects = 0
         var gattSrvSyncReads = 0
         var gattSrvSyncWrites = 0
+        val relayHopForwardCounts = LinkedHashMap<String, Int>()
+        val relayHopDropReasons = LinkedHashMap<String, Int>()
 
         fun closeCurrentBlockIfAny() {
             if (restarts > 0 || curBlockEvents > 0) {
@@ -588,6 +600,15 @@ class SessionRecorder(
                     extractStringField(line, "latency_ms")?.toLongOrNull()?.let { relayLatenciesMs.add(it) }
                 }
                 SessionEventType.RELAY_DIRECT_MERGE.name -> relayDirectMergeCount++
+                SessionEventType.RELAY_HOP_FORWARD.name -> {
+                    val hop = extractStringField(line, "hop") ?: "1"
+                    val hopKey = "hop$hop"
+                    relayHopForwardCounts[hopKey] = (relayHopForwardCounts[hopKey] ?: 0) + 1
+                }
+                SessionEventType.RELAY_HOP_DROP.name -> {
+                    val reason = extractStringField(line, "reason") ?: "other"
+                    relayHopDropReasons[reason] = (relayHopDropReasons[reason] ?: 0) + 1
+                }
                 SessionEventType.GATT_SERVER_EVENT.name -> {
                     when (extractStringField(line, "op")) {
                         "service_added" -> gattSrvServices++
@@ -726,7 +747,9 @@ class SessionRecorder(
             sessionId = sessionId,
             gattServerDisconnects = gattSrvDisconnects,
             gattServerSyncReads = gattSrvSyncReads,
-            gattServerSyncWrites = gattSrvSyncWrites
+            gattServerSyncWrites = gattSrvSyncWrites,
+            relayHopForwardCounts = relayHopForwardCounts,
+            relayHopDropReasons = relayHopDropReasons
         )
     }
 
