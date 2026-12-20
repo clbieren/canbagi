@@ -3,6 +3,7 @@ package com.canbagi.app.ui
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -34,8 +35,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -61,47 +64,14 @@ fun CanBagiBrandMark(
     modifier: Modifier = Modifier,
     size: Dp = CanBagiTokens.Sizes.brandMarkSize
 ) {
-    val colors = LocalCanBagiColors.current
-    Box(
-        contentAlignment = Alignment.Center,
+    Image(
+        painter = painterResource(R.drawable.ic_canbagi_logo),
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
         modifier = modifier
             .size(size)
             .clip(CanBagiTokens.Shapes.iconBadge)
-            .background(
-                Brush.verticalGradient(
-                    listOf(colors.primaryActionGradientTop, colors.primaryActionGradientBottom)
-                )
-            )
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val c = Offset(this.size.width / 2f, this.size.height / 2f)
-            val r = this.size.minDimension / 2f
-            val stroke = Stroke(width = r * 0.14f, cap = StrokeCap.Round)
-            drawArc(
-                color = colors.onPrimaryAction,
-                startAngle = -52f,
-                sweepAngle = 104f,
-                useCenter = false,
-                topLeft = Offset(c.x - r * 0.60f, c.y - r * 0.60f),
-                size = Size(r * 1.20f, r * 1.20f),
-                style = stroke
-            )
-            drawArc(
-                color = colors.onPrimaryAction,
-                startAngle = 128f,
-                sweepAngle = 104f,
-                useCenter = false,
-                topLeft = Offset(c.x - r * 0.60f, c.y - r * 0.60f),
-                size = Size(r * 1.20f, r * 1.20f),
-                style = stroke
-            )
-            drawCircle(
-                color = colors.onPrimaryAction,
-                radius = r * 0.21f,
-                center = c
-            )
-        }
-    }
+    )
 }
 
 /**

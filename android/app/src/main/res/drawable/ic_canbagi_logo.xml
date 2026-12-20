@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Tam dolu kırmızı-bordo zemin (Compose CanBagiTokens.Shapes.iconBadge ile kırpılır) -->
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="54"
+                android:endY="108"
+                android:startX="54"
+                android:startY="0"
+                android:type="linear">
+                <item
+                    android:color="#FFD92D20"
+                    android:offset="0" />
+                <item
+                    android:color="#FFB42318"
+                    android:offset="0.55" />
+                <item
+                    android:color="#FF991B1B"
+                    android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="1.28"
+        android:scaleY="1.28">
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M71.98,36.63 A25,25 0 0,1 71.98,71.37"
+            android:strokeAlpha="0.52"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeLineCap="round"
+            android:strokeWidth="3.6" />
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M36.02,71.37 A25,25 0 0,1 36.02,36.63"
+            android:strokeAlpha="0.52"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeLineCap="round"
+            android:strokeWidth="3.6" />
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M63.54,41.79 A15.5,15.5 0 0,1 63.54,66.21"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeLineCap="round"
+            android:strokeWidth="5.2" />
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M44.46,66.21 A15.5,15.5 0 0,1 44.46,41.79"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeLineCap="round"
+            android:strokeWidth="5.2" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M54,46.8 A7.2,7.2 0 1,0 54,61.2 A7.2,7.2 0 1,0 54,46.8 Z" />
+    </group>
+</vector>
