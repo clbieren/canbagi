@@ -155,7 +155,9 @@ fun VictimSosSection(
     auxState: RescueBeaconAuxState = RescueBeaconAuxState(),
     onToggleWhistle: () -> Unit = {},
     onToggleFlash: () -> Unit = {},
-    onOpenSmsDraft: () -> Unit = {}
+    onOpenSmsDraft: () -> Unit = {},
+    showSetupReminder: Boolean = false,
+    onCompleteSetup: () -> Unit = {}
 ) {
     val isActive = state.sosState == SosState.ACTIVE || state.sosState == SosState.PENDING_SEND
     if (isActive) {
@@ -193,7 +195,9 @@ fun VictimSosSection(
             onToggleTriageTag = onToggleTriageTag,
             showEmergencyConsentSheet = showEmergencyConsentSheet,
             onAcceptEmergencyConsent = onAcceptEmergencyConsent,
-            onDismissEmergencyConsent = onDismissEmergencyConsent
+            onDismissEmergencyConsent = onDismissEmergencyConsent,
+            showSetupReminder = showSetupReminder,
+            onCompleteSetup = onCompleteSetup
         )
     }
 }
@@ -218,7 +222,9 @@ fun ReadySosScreen(
     onToggleTriageTag: (TriageTag) -> Unit = {},
     showEmergencyConsentSheet: Boolean = false,
     onAcceptEmergencyConsent: () -> Unit = {},
-    onDismissEmergencyConsent: () -> Unit = {}
+    onDismissEmergencyConsent: () -> Unit = {},
+    showSetupReminder: Boolean = false,
+    onCompleteSetup: () -> Unit = {}
 ) {
     val colors = LocalCanBagiColors.current
     val haptic = LocalHapticFeedback.current
@@ -591,6 +597,48 @@ fun ReadySosScreen(
                                 )
                             }
                         }
+                    }
+                }
+            }
+        }
+
+        if (showSetupReminder) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = colors.infoContainer),
+                shape = CanBagiTokens.Shapes.card,
+                border = BorderStroke(
+                    CanBagiTokens.Spacing.borderWidth,
+                    colors.info.copy(alpha = CanBagiTokens.Motion.subtleBorderAlpha)
+                ),
+                elevation = CardDefaults.cardElevation(CanBagiTokens.Spacing.elevationNone),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("card_complete_skipped_setup")
+            ) {
+                Column(
+                    modifier = Modifier.padding(CanBagiTokens.Spacing.innerPadding),
+                    verticalArrangement = Arrangement.spacedBy(CanBagiTokens.Spacing.compactGap)
+                ) {
+                    Text(
+                        text = stringResource(R.string.ready_setup_incomplete_msg),
+                        style = CanBagiTokens.Type.secondary,
+                        color = colors.textPrimary
+                    )
+                    OutlinedButton(
+                        onClick = onCompleteSetup,
+                        shape = CanBagiTokens.Shapes.actionRounded,
+                        border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.info),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
+                            .testTag("btn_complete_skipped_setup")
+                            .semantics { contentDescription = "Kurulumu tamamla" }
+                    ) {
+                        Text(
+                            text = stringResource(R.string.ready_setup_incomplete_action),
+                            style = CanBagiTokens.Type.buttonLabel,
+                            color = colors.info
+                        )
                     }
                 }
             }

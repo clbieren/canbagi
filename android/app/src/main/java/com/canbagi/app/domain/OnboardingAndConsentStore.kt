@@ -6,7 +6,8 @@ data class ConsentRecord(
     val accepted: Boolean = false,
     val version: String = CURRENT_CONSENT_VERSION,
     val acceptedEpochSec: Long = 0L,
-    val onboardingCompleted: Boolean = false
+    val onboardingCompleted: Boolean = false,
+    val emergencySetupSkipped: Boolean = false
 ) {
     companion object {
         const val CURRENT_CONSENT_VERSION = "kvkk-taslak-v1"
@@ -21,7 +22,59 @@ interface ConsentStore {
         epochSec: Long,
         version: String = ConsentRecord.CURRENT_CONSENT_VERSION
     ): ConsentRecord
-    fun markOnboardingCompleted(): ConsentRecord
+    fun markOnboardingCompleted(emergencySkipped: Boolean = false): ConsentRecord
+}
+
+data class WizardEmergencyFlowState(
+    val showWizard: Boolean,
+    val showEmergencyConsentSheet: Boolean = false,
+    val wizardBypassPending: Boolean = false,
+    val wizardInitialStep: Int = 1
+) {
+    fun onEmergencySkipClicked(currentStep: Int = 1): WizardEmergencyFlowState =
+        copy(
+            showWizard = false,
+            showEmergencyConsentSheet = true,
+            wizardBypassPending = true,
+            wizardInitialStep = currentStep.coerceIn(1, 4)
+        )
+
+    fun onEmergencyConsentAccepted(): WizardEmergencyFlowState =
+        copy(
+            showWizard = false,
+            showEmergencyConsentSheet = false,
+            wizardBypassPending = false
+        )
+
+    fun onEmergencyConsentDismissed(onboardingCompleted: Boolean): WizardEmergencyFlowState =
+        if (wizardBypassPending && !onboardingCompleted) {
+            copy(
+                showWizard = true,
+                showEmergencyConsentSheet = false,
+                wizardBypassPending = false
+            )
+        } else {
+            copy(showEmergencyConsentSheet = false, wizardBypassPending = false)
+        }
+
+    fun onOpenEmergencySheetFromReady(): WizardEmergencyFlowState =
+        copy(showEmergencyConsentSheet = true, wizardBypassPending = false)
+
+    fun onOpenWizardForSetup(step: Int = 3): WizardEmergencyFlowState =
+        copy(
+            showWizard = true,
+            showEmergencyConsentSheet = false,
+            wizardBypassPending = false,
+            wizardInitialStep = step.coerceIn(1, 4)
+        )
+
+    fun onWizardFinished(): WizardEmergencyFlowState =
+        WizardEmergencyFlowState(
+            showWizard = false,
+            showEmergencyConsentSheet = false,
+            wizardBypassPending = false,
+            wizardInitialStep = 1
+        )
 }
 
 class InMemoryConsentStore(initial: ConsentRecord = ConsentRecord()) : ConsentStore {
@@ -38,8 +91,11 @@ class InMemoryConsentStore(initial: ConsentRecord = ConsentRecord()) : ConsentSt
         return current
     }
 
-    override fun markOnboardingCompleted(): ConsentRecord {
-        current = current.copy(onboardingCompleted = true)
+    override fun markOnboardingCompleted(emergencySkipped: Boolean): ConsentRecord {
+        current = current.copy(
+            onboardingCompleted = true,
+            emergencySetupSkipped = emergencySkipped
+        )
         return current
     }
 }
@@ -52,7 +108,8 @@ class SharedPrefsConsentStore(context: Context) : ConsentStore {
         version = prefs.getString(KEY_VERSION, ConsentRecord.CURRENT_CONSENT_VERSION)
             ?: ConsentRecord.CURRENT_CONSENT_VERSION,
         acceptedEpochSec = prefs.getLong(KEY_EPOCH_SEC, 0L),
-        onboardingCompleted = prefs.getBoolean(KEY_ONBOARDING_DONE, false)
+        onboardingCompleted = prefs.getBoolean(KEY_ONBOARDING_DONE, false),
+        emergencySetupSkipped = prefs.getBoolean(KEY_EMERGENCY_SETUP_SKIPPED, false)
     )
 
     override fun saveConsent(accepted: Boolean, epochSec: Long, version: String): ConsentRecord {
@@ -65,8 +122,11 @@ class SharedPrefsConsentStore(context: Context) : ConsentStore {
         return load()
     }
 
-    override fun markOnboardingCompleted(): ConsentRecord {
-        prefs.edit().putBoolean(KEY_ONBOARDING_DONE, true).apply()
+    override fun markOnboardingCompleted(emergencySkipped: Boolean): ConsentRecord {
+        prefs.edit()
+            .putBoolean(KEY_ONBOARDING_DONE, true)
+            .putBoolean(KEY_EMERGENCY_SETUP_SKIPPED, emergencySkipped)
+            .apply()
         return load()
     }
 
@@ -76,6 +136,7 @@ class SharedPrefsConsentStore(context: Context) : ConsentStore {
         private const val KEY_VERSION = "kvkk_consent_version"
         private const val KEY_EPOCH_SEC = "kvkk_consent_epoch_sec"
         private const val KEY_ONBOARDING_DONE = "onboarding_completed"
+        private const val KEY_EMERGENCY_SETUP_SKIPPED = "onboarding_emergency_skipped"
     }
 }
 

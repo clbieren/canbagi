@@ -159,4 +159,9 @@
     <string name="emergency_consent_btn_accept">Onayla ve Çağrıyı Başlat</string>
     <string name="emergency_consent_btn_112">İzin vermeden 112\'yi ara</string>
     <string name="emergency_consent_btn_cancel">Vazgeç</string>
+
+    <!-- İlk açılış acil durum atlama kısayolu ve sonradan tamamlama hatırlatması -->
+    <string name="wiz4_btn_emergency_skip">Acil Durumdayım (Kurulumu Atla)</string>
+    <string name="ready_setup_incomplete_msg">İzin ve pil ayarları eksik olabilir. Çağrının kesilmemesi için kurulumu tamamlayın.</string>
+    <string name="ready_setup_incomplete_action">Kurulumu Tamamla</string>
 </resources>

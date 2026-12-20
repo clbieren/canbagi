@@ -39,6 +39,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -68,10 +69,11 @@ fun OnboardingWizardScreen(
     onOpenAppSettings: () -> Unit,
     onRequestBatteryOptimization: () -> Unit,
     onCall112: () -> Unit,
-    onFinish: () -> Unit
+    onFinish: () -> Unit,
+    onEmergencySkip: ((currentStep: Int) -> Unit)? = null
 ) {
     val colors = LocalCanBagiColors.current
-    var step by remember { mutableStateOf(initialStep.coerceIn(1, 4)) }
+    var step by remember(initialStep) { mutableStateOf(initialStep.coerceIn(1, 4)) }
     var detailsOpen by remember { mutableStateOf(false) }
 
     Column(
@@ -117,6 +119,29 @@ fun OnboardingWizardScreen(
                         .height(CanBagiTokens.Sizes.progressSegmentHeight)
                         .clip(CanBagiTokens.Shapes.pill)
                         .background(if (i <= step) colors.primaryAction else colors.segmentedTrack)
+                )
+            }
+        }
+
+        if (onEmergencySkip != null) {
+            OutlinedButton(
+                onClick = { onEmergencySkip(step) },
+                shape = CanBagiTokens.Shapes.actionRounded,
+                border = BorderStroke(CanBagiTokens.Spacing.borderWidth, colors.primaryAction),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = colors.errorContainer,
+                    contentColor = colors.primaryAction
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = CanBagiTokens.Sizes.secondaryButtonHeight)
+                    .testTag("btn_wizard_emergency_skip")
+                    .semantics { contentDescription = "Acil durumdayım kurulumu atla" }
+            ) {
+                Text(
+                    text = stringResource(R.string.wiz4_btn_emergency_skip),
+                    style = CanBagiTokens.Type.buttonLabel,
+                    color = colors.primaryAction
                 )
             }
         }

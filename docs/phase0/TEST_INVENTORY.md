@@ -12,12 +12,12 @@
 |---|---:|---:|---:|---:|
 | `:protocol` | 8 | **37** | 0 | 0 |
 | `:core` | 9 | **29** | 0 | 0 |
-| `:server` | 8 | **40** | 0 | 0 |
+| `:server` | 9 | **41** | 1 | 0 |
 | `:sim` | 2 | **10** | 0 | 0 |
-| `:app` | 81 | **286** | 0 | 0 |
-| **JVM/Robolectric Toplam** | 108 | **402** | 0 | 0 |
+| `:app` | 84 | **298** | 0 | 0 |
+| **JVM/Robolectric Toplam** | 112 | **415** | 1 | 0 |
 | `/panel` (Vitest) | 1 (`panel.test.tsx`) | **8** | 0 | 0 |
-| **GENEL TOPLAM** | — | **410** | 0 | 0 |
+| **GENEL TOPLAM** | — | **423** | 1 | 0 |
 
 ## Modül: `:protocol` (37 test)
 | Test Sınıfı | Test | Başarısız | Atlanan |
@@ -44,12 +44,13 @@
 | `SyncEngineTest` | 9 | 0 | 0 |
 | `AutoTriggerMachineTest` | 2 | 0 | 0 |
 
-## Modül: `:server` (40 test)
+## Modül: `:server` (41 test)
 | Test Sınıfı | Test | Başarısız | Atlanan |
 |---|---:|---:|---:|
 | `EndToEndDemoPipelineTest` | 1 | 0 | 0 |
 | `Faz31HardeningTest` | 9 | 0 | 0 |
 | `Faz4ServerB0Test` | 14 | 0 | 0 |
+| `PostgresPostGisIntegrationTest` | 1 | 1 | 0 |
 | `PythonContractIntegrationTest` | 1 | 0 | 0 |
 | `RealSosUploadEndToEndTest` | 2 | 0 | 0 |
 | `RelayEndToEndServerTest` | 1 | 0 | 0 |
@@ -62,7 +63,7 @@
 | `SimulatorTest` | 2 | 0 | 0 |
 | `SimV2Test` | 8 | 0 | 0 |
 
-## Modül: `:app` (286 test)
+## Modül: `:app` (298 test)
 | Test Sınıfı | Test | Başarısız | Atlanan |
 |---|---:|---:|---:|
 | `AdvertiseExperimentRunnerTest` | 2 | 0 | 0 |
@@ -78,6 +79,7 @@
 | `CarrierBeaconControllerTest` | 2 | 0 | 0 |
 | `DeepSleepClockResilienceTest` | 2 | 0 | 0 |
 | `DeviceHealthAndOtaTest` | 5 | 0 | 0 |
+| `EmergencyFeaturesAuditTest` | 5 | 0 | 0 |
 | `ErrorPathsAndMessagesTest` | 3 | 0 | 0 |
 | `FakeBleAirwayRelayTest` | 2 | 0 | 0 |
 | `Faz144ReviewHardeningTest` | 9 | 0 | 0 |
@@ -137,6 +139,7 @@
 | `AccessibilityAndResilienceComposeTest` | 4 | 0 | 0 |
 | `AndroidScreenshotsTest` | 29 | 0 | 0 |
 | `CompactScreenScreenshotsTest` | 4 | 0 | 0 |
+| `EmergencyFeaturesComposeTest` | 3 | 0 | 0 |
 | `InsetsAndFollowContrastTest` | 5 | 0 | 0 |
 | `LocationPermissionFlowUiTest` | 2 | 0 | 0 |
 | `NearbyAndFollowUiTest` | 9 | 0 | 0 |
@@ -146,3 +149,4 @@
 | `DesignSystemContrastTest` | 3 | 0 | 0 |
 | `VictimScreenPanicUiTest` | 8 | 0 | 0 |
 | `VictimSosComposeUiTest` | 2 | 0 | 0 |
+| `WizardEmergencySkipComposeTest` | 4 | 0 | 0 |

@@ -102,6 +102,7 @@ import com.canbagi.app.domain.ServerStatusFormatter
 import com.canbagi.app.domain.SessionEventType
 import com.canbagi.app.domain.SessionRecorder
 import com.canbagi.app.domain.SharedPrefsConsentStore
+import com.canbagi.app.domain.WizardEmergencyFlowState
 import com.canbagi.app.domain.SharedPrefsSosUiStateStore
 import com.canbagi.app.domain.SosActiveScanPolicy
 import com.canbagi.app.domain.SystemChangeDetector
@@ -206,8 +207,9 @@ private fun CanBagiAppRoot() {
 
     val consentStore = remember { SharedPrefsConsentStore(appCtx) }
     var consentRecord by remember { mutableStateOf(consentStore.load()) }
-    var showWizard by remember { mutableStateOf(!consentRecord.onboardingCompleted) }
-    var showEmergencyConsentSheet by remember { mutableStateOf(false) }
+    var wizardFlow by remember {
+        mutableStateOf(WizardEmergencyFlowState(showWizard = !consentRecord.onboardingCompleted))
+    }
 
     val smsLauncher = remember { AndroidEmergencySmsLauncher(appCtx) }
     val auxController = remember {
@@ -1330,7 +1332,7 @@ private fun CanBagiAppRoot() {
     CanBagiTheme(darkTheme = useDarkTheme) {
         val colors = LocalCanBagiColors.current
 
-        if (showWizard) {
+        if (wizardFlow.showWizard) {
             Scaffold(containerColor = colors.background) { inner ->
                 Column(
                     modifier = Modifier
@@ -1343,6 +1345,7 @@ private fun CanBagiAppRoot() {
                         missingPermissions = missingPermissions,
                         manufacturer = Build.MANUFACTURER ?: "Android",
                         deviceRegLabel = deviceRegLabel,
+                        initialStep = wizardFlow.wizardInitialStep,
                         onConsentChanged = { accepted ->
                             consentRecord = consentStore.saveConsent(accepted, System.currentTimeMillis() / 1000L)
                             if (accepted) onboardingFlowTracker.markConsentAccepted()
@@ -1368,9 +1371,13 @@ private fun CanBagiAppRoot() {
                         },
                         onRequestBatteryOptimization = { openBatteryOptSettings() },
                         onCall112 = { victimUiState = victimController.open112Dialer() },
+                        onEmergencySkip = { step ->
+                            selectedTab = 0
+                            wizardFlow = wizardFlow.onEmergencySkipClicked(step)
+                        },
                         onFinish = {
-                            consentRecord = consentStore.markOnboardingCompleted()
-                            showWizard = false
+                            consentRecord = consentStore.markOnboardingCompleted(emergencySkipped = false)
+                            wizardFlow = wizardFlow.onWizardFinished()
                         }
                     )
                 }
@@ -1740,7 +1747,7 @@ private fun CanBagiAppRoot() {
                                 Text(experimentState.tableText, style = CanBagiTokens.Type.secondary, color = colors.textPrimary)
                             }
                             OutlinedButton(
-                                onClick = { showWizard = true; showDevPanel = false },
+                                onClick = { wizardFlow = wizardFlow.onOpenWizardForSetup(1); showDevPanel = false },
                                 shape = CanBagiTokens.Shapes.button,
                                 modifier = Modifier.fillMaxWidth().heightIn(min = CanBagiTokens.Sizes.minTouchTarget)
                             ) { Text("Kurulum Sihirbazını Aç", style = CanBagiTokens.Type.secondaryBold) }
@@ -1921,25 +1928,34 @@ private fun CanBagiAppRoot() {
                             onToggleTriageTag = { tag -> victimUiState = victimController.toggleTriageTag(tag) },
                             onTriggerSos = {
                                 if (!consentStore.load().accepted) {
-                                    showEmergencyConsentSheet = true
+                                    wizardFlow = wizardFlow.onOpenEmergencySheetFromReady()
                                 } else {
                                     launchSos()
                                 }
                             },
-                            showEmergencyConsentSheet = showEmergencyConsentSheet,
+                            showEmergencyConsentSheet = wizardFlow.showEmergencyConsentSheet,
                             onAcceptEmergencyConsent = {
+                                val skipped = wizardFlow.wizardBypassPending || consentRecord.emergencySetupSkipped
                                 consentRecord = consentStore.saveConsent(
                                     accepted = true,
                                     epochSec = System.currentTimeMillis() / 1000L,
                                     version = ConsentRecord.EMERGENCY_CONSENT_VERSION
                                 )
-                                consentStore.markOnboardingCompleted()
+                                consentRecord = consentStore.markOnboardingCompleted(emergencySkipped = skipped)
                                 onboardingFlowTracker.markConsentAccepted()
-                                showEmergencyConsentSheet = false
+                                wizardFlow = wizardFlow.onEmergencyConsentAccepted()
                                 scanOrchestrator.evaluateAndEnsureScanning(ScanTrigger.CONSENT_GRANTED, currentScanPrereqs())
                                 launchSos()
                             },
-                            onDismissEmergencyConsent = { showEmergencyConsentSheet = false },
+                            onDismissEmergencyConsent = {
+                                wizardFlow = wizardFlow.onEmergencyConsentDismissed(consentRecord.onboardingCompleted)
+                            },
+                            showSetupReminder = consentRecord.accepted &&
+                                consentRecord.emergencySetupSkipped &&
+                                (missingPermissions.isNotEmpty() || !deviceHealth.ignoringBatteryOptimizations),
+                            onCompleteSetup = {
+                                wizardFlow = wizardFlow.onOpenWizardForSetup(if (missingPermissions.isNotEmpty()) 3 else 4)
+                            },
                             auxState = auxState,
                             onToggleWhistle = { auxState = auxController.toggleWhistle() },
                             onToggleFlash = { auxState = auxController.toggleFlash() },
@@ -1981,7 +1997,7 @@ private fun CanBagiAppRoot() {
                             warningBanner = warningBanner,
                             onWarningAction = {
                                 when (warningBanner?.kind) {
-                                    PriorityBannerKind.NO_CONSENT -> showWizard = true
+                                    PriorityBannerKind.NO_CONSENT -> wizardFlow = wizardFlow.onOpenWizardForSetup(1)
                                     PriorityBannerKind.BLUETOOTH_OFF -> runCatching { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
                                     PriorityBannerKind.MISSING_PERMISSIONS -> if (missingPermissions.isNotEmpty()) permissionLauncher.launch(missingPermissions.toTypedArray())
                                     PriorityBannerKind.LOCATION_OFF -> runCatching { context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
@@ -2048,7 +2064,7 @@ private fun CanBagiAppRoot() {
                                     ScanBlockReason.LOCATION_OFF -> runCatching { context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
                                     ScanBlockReason.BLUETOOTH_OFF -> runCatching { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
                                     ScanBlockReason.MISSING_PERMISSION -> if (missingPermissions.isNotEmpty()) permissionLauncher.launch(missingPermissions.toTypedArray())
-                                    ScanBlockReason.NO_CONSENT -> showWizard = true
+                                    ScanBlockReason.NO_CONSENT -> wizardFlow = wizardFlow.onOpenWizardForSetup(1)
                                     else -> scanOrchestrator.evaluateAndEnsureScanning(ScanTrigger.ON_RESUME, currentScanPrereqs())
                                 }
                             },
@@ -2061,7 +2077,7 @@ private fun CanBagiAppRoot() {
                                     )
                                 }
                             },
-                            onRequestConsent = { showWizard = true }
+                            onRequestConsent = { wizardFlow = wizardFlow.onOpenWizardForSetup(1) }
                         )
                     }
                 }
