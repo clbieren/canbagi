@@ -1368,6 +1368,20 @@ private fun CanBagiAppRoot() {
         if (missingPermissions.isEmpty()) onboardingFlowTracker.markPermissionsGranted()
         capabilities = bleCapabilityCache.merge(BleCapabilityProbe.probe(context))
         scanOrchestrator.evaluateAndEnsureScanning(ScanTrigger.PERMISSION_GRANTED, currentScanPrereqs())
+        val sosWaitingOrActive = victimUiState.sosState == SosState.ACTIVE || victimUiState.sosState == SosState.PENDING_SEND
+        if (sosWaitingOrActive && ProtectionModeService.hasConnectedDeviceFgsPermissions(context)) {
+            ProtectionDesiredStore.setDesired(context, true)
+            ProtectionModeService.start(context)
+            if (!victimUiState.protectionModeActive) {
+                victimUiState = victimController.restartBroadcastWithoutTombstone { delayMs, action ->
+                    mainHandler.postDelayed(action, delayMs)
+                }
+                if (victimUiState.protectionModeActive) {
+                    scanCoordinator.onSosActiveChanged(true)
+                    powerRuntimeController.onSosStarted(victimUiState.batteryPercent, victimUiState.isCharging)
+                }
+            }
+        }
     }
 
     // Aktif çağrıda koyu tema (#000000, pil dostu), aksi halde sistem teması
@@ -1990,6 +2004,10 @@ private fun CanBagiAppRoot() {
                                 wizardFlow = wizardFlow.onEmergencyConsentAccepted()
                                 scanOrchestrator.evaluateAndEnsureScanning(ScanTrigger.CONSENT_GRANTED, currentScanPrereqs())
                                 launchSos()
+                                val latestMissing = BlePermissions.missingPermissions(context)
+                                if (latestMissing.isNotEmpty()) {
+                                    permissionLauncher.launch(latestMissing.toTypedArray())
+                                }
                             },
                             onDismissEmergencyConsent = {
                                 wizardFlow = wizardFlow.onEmergencyConsentDismissed(consentRecord.onboardingCompleted)

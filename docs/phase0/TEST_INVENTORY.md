@@ -14,10 +14,10 @@
 | `:core` | 10 | **36** | 0 | 0 |
 | `:server` | 9 | **41** | 0 | 0 |
 | `:sim` | 3 | **12** | 0 | 0 |
-| `:app` | 85 | **302** | 0 | 0 |
-| **JVM/Robolectric Toplam** | 115 | **428** | 0 | 0 |
+| `:app` | 86 | **304** | 0 | 0 |
+| **JVM/Robolectric Toplam** | 116 | **430** | 0 | 0 |
 | `/panel` (Vitest) | 1 (`panel.test.tsx`) | **8** | 0 | 0 |
-| **GENEL TOPLAM** | — | **436** | 0 | 0 |
+| **GENEL TOPLAM** | — | **438** | 0 | 0 |
 
 ## Modül: `:protocol` (37 test)
 | Test Sınıfı | Test | Başarısız | Atlanan |
@@ -65,7 +65,7 @@
 | `SimulatorTest` | 2 | 0 | 0 |
 | `SimV2Test` | 8 | 0 | 0 |
 
-## Modül: `:app` (302 test)
+## Modül: `:app` (304 test)
 | Test Sınıfı | Test | Başarısız | Atlanan |
 |---|---:|---:|---:|
 | `AdvertiseExperimentRunnerTest` | 2 | 0 | 0 |
@@ -129,6 +129,7 @@
 | `AndroidLocationSourceTest` | 7 | 0 | 0 |
 | `HttpUploadApiTest` | 2 | 0 | 0 |
 | `Phase8WiringAndMutationTest` | 6 | 0 | 0 |
+| `ProtectionModeServicePermissionGuardTest` | 2 | 0 | 0 |
 | `SosScreenPowerAuditTest` | 4 | 0 | 0 |
 | `BatteryBenchmarkRecorderTest` | 2 | 0 | 0 |
 | `BleCapabilityFormatterTest` | 3 | 0 | 0 |

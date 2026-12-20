@@ -1,11 +1,13 @@
 package com.canbagi.app.platform
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.Handler
@@ -102,7 +104,14 @@ class ProtectionModeService : Service() {
                     ProtectionServiceMode.SOS_BROADCAST
                 }
                 startCount.incrementAndGet()
-                startForegroundSafe(targetMode)
+                if (!startForegroundSafe(targetMode)) {
+                    _state.value = _state.value.copy(
+                        isActive = false,
+                        lastSummary = "Koruma modu için Bluetooth izni gerekli"
+                    )
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
                 uptimeTracker.start(SystemClock.elapsedRealtime())
                 unobserveBattery?.invoke()
                 val batSrc = AndroidBatterySource(applicationContext)
@@ -161,7 +170,7 @@ class ProtectionModeService : Service() {
         }
     }
 
-    private fun startForegroundSafe(mode: ProtectionServiceMode = ProtectionServiceMode.SOS_BROADCAST) {
+    private fun startForegroundSafe(mode: ProtectionServiceMode = ProtectionServiceMode.SOS_BROADCAST): Boolean {
         val manager = getSystemService(NotificationManager::class.java)
         manager?.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, "CanBağı Koruma Modu", NotificationManager.IMPORTANCE_LOW)
@@ -183,10 +192,19 @@ class ProtectionModeService : Service() {
             .setSilent(policy.silentNotification)
             .setForegroundServiceBehavior(policy.foregroundServiceBehavior)
             .build()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            true
+        } catch (e: SecurityException) {
+            Log.w(SpikeConfig.LOG_TAG, "ProtectionModeService startForeground SecurityException: ${e.message}")
+            false
+        } catch (e: RuntimeException) {
+            Log.w(SpikeConfig.LOG_TAG, "ProtectionModeService startForeground RuntimeException: ${e.message}")
+            false
         }
     }
 
@@ -222,18 +240,47 @@ class ProtectionModeService : Service() {
         private val _state = MutableStateFlow(ProtectionModeState())
         val state: StateFlow<ProtectionModeState> = _state.asStateFlow()
 
+        fun hasConnectedDeviceFgsPermissions(context: Context): Boolean {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                return true
+            }
+            return listOf(
+                Manifest.permission.BLUETOOTH_ADVERTISE,
+                Manifest.permission.BLUETOOTH_CONNECT,
+                Manifest.permission.BLUETOOTH_SCAN
+            ).any { perm ->
+                ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED
+            }
+        }
+
         fun start(context: Context) {
-            ContextCompat.startForegroundService(
-                context,
-                Intent(context, ProtectionModeService::class.java).setAction(ACTION_START)
-            )
+            if (!hasConnectedDeviceFgsPermissions(context)) {
+                Log.w(SpikeConfig.LOG_TAG, "ProtectionModeService.start atlandı: Bluetooth çalışma zamanı izni yok")
+                return
+            }
+            runCatching {
+                ContextCompat.startForegroundService(
+                    context,
+                    Intent(context, ProtectionModeService::class.java).setAction(ACTION_START)
+                )
+            }.onFailure { e ->
+                Log.w(SpikeConfig.LOG_TAG, "ProtectionModeService.start başarısız: ${e.message}")
+            }
         }
 
         fun startVolunteerListening(context: Context) {
-            ContextCompat.startForegroundService(
-                context,
-                Intent(context, ProtectionModeService::class.java).setAction(ACTION_START_VOLUNTEER)
-            )
+            if (!hasConnectedDeviceFgsPermissions(context)) {
+                Log.w(SpikeConfig.LOG_TAG, "ProtectionModeService.startVolunteerListening atlandı: Bluetooth izni yok")
+                return
+            }
+            runCatching {
+                ContextCompat.startForegroundService(
+                    context,
+                    Intent(context, ProtectionModeService::class.java).setAction(ACTION_START_VOLUNTEER)
+                )
+            }.onFailure { e ->
+                Log.w(SpikeConfig.LOG_TAG, "ProtectionModeService.startVolunteerListening başarısız: ${e.message}")
+            }
         }
 
         fun stop(context: Context) {
