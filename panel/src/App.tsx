@@ -19,7 +19,8 @@ import {
   computeSignalAge,
   deriveUnverifiedCardReason,
   formatDevicesAndPeople,
-  formatIncidentTrustRule
+  formatIncidentTrustRule,
+  formatTriageTagLabel
 } from './utils/panelLogic';
 
 type ActiveTab = 'incidents' | 'unverified' | 'audit' | 'health';
@@ -428,6 +429,12 @@ export function App() {
                           )}
                           {age.isStale && <span className="badge badge-stale">{tr.staleBadge}</span>}
                           {inc.is_auto_triggered && <span className="badge badge-auto">{tr.autoTriggerBadge}</span>}
+                          {inc.triage_tags &&
+                            inc.triage_tags.map((code) => (
+                              <span key={code} className="badge badge-triage">
+                                {formatTriageTagLabel(code)}
+                              </span>
+                            ))}
                         </div>
                         {inc.device_count > 1 && (
                           <div style={{ marginTop: 4, fontSize: 12, color: 'var(--text-muted)' }} data-testid="card-trust-rule">

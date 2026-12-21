@@ -59,7 +59,7 @@ internal data class SyncRecordMeta(
  */
 class SyncEngine(
     private val localSigner: PacketSigner,
-    private val serverPublicKeyX509: ByteArray,
+    @Volatile private var serverPublicKeyX509: ByteArray,
     private val store: MessageStore = InMemoryMessageStore(),
     private val config: SyncEngineConfig = SyncEngineConfig(),
     private val verifier: PacketVerifier = JvmEcdsaP256Verifier,
@@ -231,9 +231,15 @@ class SyncEngine(
     /**
      * Imzali sunucu ACK'sini dogrular ve kaydeder; ilgili kaydi yuklendi olarak isaretler.
      */
+    fun updateServerPublicKey(x509Bytes: ByteArray) {
+        serverPublicKeyX509 = x509Bytes.copyOf()
+    }
+
     fun ingestServerAck(ack: SignedServerAck): Boolean {
+        val pubKey = serverPublicKeyX509
+        if (pubKey.isEmpty()) return false
         val signingInput = SyncCodec.ackSigningInput(ack.messageId, ack.ackedAtEpochSec)
-        if (!verifier.verify(signingInput, ack.serverSig, serverPublicKeyX509)) {
+        if (!verifier.verify(signingInput, ack.serverSig, pubKey)) {
             return false
         }
         val hex = ack.messageIdHex()

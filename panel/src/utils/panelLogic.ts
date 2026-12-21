@@ -37,6 +37,19 @@ export function formatDevicesAndPeople(deviceCount: number, peopleCount: number)
   return `${deviceCount} cihaz, bildirilen toplam ${peopleCount} kişi`;
 }
 
+export function formatTriageTagLabel(code: string): string {
+  switch (code) {
+    case 'YARALI':
+      return 'Yaralı var';
+    case 'COCUK_YASLI':
+      return 'Çocuk / yaşlı';
+    case 'ILAC':
+      return 'İlaç gerekli';
+    default:
+      return code;
+  }
+}
+
 export interface TrustVisualMeta {
   level: TrustLevelLabel;
   icon: string;

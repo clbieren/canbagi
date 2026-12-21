@@ -39,11 +39,12 @@ dependencies {
     implementation("org.bouncycastle:bcprov-jdk18on:1.78.1")
     implementation("dev.samstevens.totp:totp:1.7.1")
 
-    // PostgreSQL + PostGIS + Flyway
+    // PostgreSQL + PostGIS + Flyway + Redis
     implementation("org.postgresql:postgresql:42.7.4")
     implementation("com.zaxxer:HikariCP:5.1.0")
     implementation("org.flywaydb:flyway-core:10.20.1")
     implementation("org.flywaydb:flyway-database-postgresql:10.20.1")
+    implementation("redis.clients:jedis:5.2.0")
 
     testImplementation("io.ktor:ktor-server-tests-jvm:$ktorVersion")
     testImplementation(libs.junit)

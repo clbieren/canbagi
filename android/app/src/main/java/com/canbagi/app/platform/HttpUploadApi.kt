@@ -25,8 +25,12 @@ class HttpUploadApi(
     private val initialBackoffMs: Long = 500L,
     private val connectTimeoutMs: Int = 8_000,
     private val readTimeoutMs: Int = 10_000,
-    private val sleepFn: (Long) -> Unit = { Thread.sleep(it) }
+    private val sleepFn: (Long) -> Unit = { Thread.sleep(it) },
+    private val onServerPublicKeyDiscovered: ((ByteArray) -> Unit)? = null
 ) : UploadApi, VerifiedUploadApi {
+
+    @Volatile
+    private var cachedServerPublicKeyB64: String? = null
 
     @Volatile
     var lastHttpCode: Int? = null
@@ -134,7 +138,7 @@ class HttpUploadApi(
                             return VerifiedUploadOutcome.PermanentRejected(reason)
                         }
                         if (body.contains("\"accepted\"")) {
-                            val ack = fetchLatestAckFor(itemKey)
+                            val ack = resolveAckFromUploadResponse(itemKey, body)
                             return VerifiedUploadOutcome.Accepted(ack)
                         }
                         lastFailureReason = UploadFailureReason.OTHER
@@ -162,7 +166,79 @@ class HttpUploadApi(
         return VerifiedUploadOutcome.TransientError("Yükleme denemeleri tükendi")
     }
 
-    private fun fetchLatestAckFor(itemKey: String): ServerAckEnvelope? {
+    private fun resolveAckFromUploadResponse(itemKey: String, uploadBody: String): ServerAckEnvelope? {
+        val recordId = Regex(""""record_id"\s*:\s*"([^"]+)"""").find(uploadBody)?.groupValues?.get(1)
+        val inlineAcks = parseAckObjects(uploadBody)
+        val inlineMatch = inlineAcks.firstOrNull { ack -> matchesTarget(ack.targetId, recordId, itemKey) }
+        if (inlineMatch != null) {
+            val pubB64 = cachedServerPublicKeyB64 ?: fetchServerPublicKeyB64() ?: return null
+            return ServerAckEnvelope(
+                ackId = inlineMatch.ackId,
+                targetId = inlineMatch.targetId,
+                issuedAtEpochSec = inlineMatch.issuedAtEpochSec,
+                signatureB64 = inlineMatch.signatureB64,
+                serverPublicKeyB64 = pubB64
+            )
+        }
+        // Yalnızca POST yanıtında acks yoksa eski/yedek uç noktada sıkı target_id eşleşmesi ara
+        if (inlineAcks.isEmpty()) {
+            return fetchLatestAckFor(itemKey, recordId)
+        }
+        return null
+    }
+
+    private data class ParsedAck(
+        val ackId: String,
+        val targetId: String,
+        val issuedAtEpochSec: Long,
+        val signatureB64: String
+    )
+
+    private fun parseAckObjects(json: String): List<ParsedAck> = Regex(
+        """"ack_id"\s*:\s*"([^"]+)"[^}]*"target_id"\s*:\s*"([^"]+)"[^}]*"issued_at_epoch_sec"\s*:\s*(\d+)[^}]*"signature_b64"\s*:\s*"([^"]+)""""
+    ).findAll(json).mapNotNull { m ->
+        val issued = m.groupValues[3].toLongOrNull() ?: return@mapNotNull null
+        ParsedAck(
+            ackId = m.groupValues[1],
+            targetId = m.groupValues[2],
+            issuedAtEpochSec = issued,
+            signatureB64 = m.groupValues[4]
+        )
+    }.toList()
+
+    private fun matchesTarget(targetId: String, recordId: String?, itemKey: String): Boolean {
+        if (targetId.isBlank()) return false
+        if (!recordId.isNullOrBlank() && targetId.equals(recordId, ignoreCase = true)) return true
+        return targetId.equals(itemKey, ignoreCase = true) || itemKey.contains(targetId, ignoreCase = true)
+    }
+
+    private fun fetchServerPublicKeyB64(): String? {
+        return runCatching {
+            val conn = (URL(baseUrl.trimEnd('/') + "/v1/acks?since=999999999999").openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = connectTimeoutMs
+                readTimeout = readTimeoutMs
+            }
+            try {
+                if (conn.responseCode !in 200..299) return null
+                val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                val pub = Regex(""""server_public_key_b64"\s*:\s*"([^"]+)"""").find(body)?.groupValues?.get(1) ?: return null
+                cacheAndNotifyServerPublicKey(pub)
+                pub
+            } finally {
+                conn.disconnect()
+            }
+        }.getOrNull()
+    }
+
+    private fun cacheAndNotifyServerPublicKey(pubB64: String) {
+        cachedServerPublicKeyB64 = pubB64
+        onServerPublicKeyDiscovered?.let { cb ->
+            runCatching { Base64.getDecoder().decode(pubB64) }.getOrNull()?.let { cb(it) }
+        }
+    }
+
+    private fun fetchLatestAckFor(itemKey: String, recordId: String?): ServerAckEnvelope? {
         return runCatching {
             val conn = (URL(baseUrl.trimEnd('/') + "/v1/acks?since=0").openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
@@ -173,17 +249,15 @@ class HttpUploadApi(
                 if (conn.responseCode !in 200..299) return null
                 val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                 val pub = Regex(""""server_public_key_b64"\s*:\s*"([^"]+)"""").find(body)?.groupValues?.get(1) ?: return null
-                val matches = Regex(
-                    """"ack_id"\s*:\s*"([^"]+)"[^}]*"target_id"\s*:\s*"([^"]+)"[^}]*"issued_at_epoch_sec"\s*:\s*(\d+)[^}]*"signature_b64"\s*:\s*"([^"]+)""""
-                ).findAll(body).toList()
-                val preferred = matches.lastOrNull { m -> itemKey.contains(m.groupValues[2], ignoreCase = true) }
-                    ?: matches.lastOrNull()
-                    ?: return null
+                cacheAndNotifyServerPublicKey(pub)
+                val preferred = parseAckObjects(body).lastOrNull { ack ->
+                    matchesTarget(ack.targetId, recordId, itemKey)
+                } ?: return null
                 ServerAckEnvelope(
-                    ackId = preferred.groupValues[1],
-                    targetId = preferred.groupValues[2],
-                    issuedAtEpochSec = preferred.groupValues[3].toLong(),
-                    signatureB64 = preferred.groupValues[4],
+                    ackId = preferred.ackId,
+                    targetId = preferred.targetId,
+                    issuedAtEpochSec = preferred.issuedAtEpochSec,
+                    signatureB64 = preferred.signatureB64,
                     serverPublicKeyB64 = pub
                 )
             } finally {

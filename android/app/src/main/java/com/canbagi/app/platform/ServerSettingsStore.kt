@@ -12,6 +12,7 @@ import java.net.URI
 object ServerSettingsStore {
     private const val PREFS = "canbagi_server_settings"
     private const val KEY_URL = "server_url"
+    private const val KEY_SERVER_PUB_X509_B64 = "server_pub_x509_b64"
 
     fun validateUrl(rawUrl: String, allowHttp: Boolean = BuildConfig.DEBUG): Result<String> {
         val trimmed = rawUrl.trim().trimEnd('/')
@@ -54,5 +55,22 @@ object ServerSettingsStore {
             }
         }
         return validated
+    }
+
+    fun getServerPublicKeyX509(context: Context): ByteArray? {
+        val b64 = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_SERVER_PUB_X509_B64, null)
+            ?.takeIf { it.isNotBlank() }
+            ?: return null
+        return runCatching { java.util.Base64.getDecoder().decode(b64) }.getOrNull()
+    }
+
+    fun saveServerPublicKeyX509(context: Context, x509Bytes: ByteArray) {
+        if (x509Bytes.isEmpty()) return
+        val b64 = java.util.Base64.getEncoder().encodeToString(x509Bytes)
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_SERVER_PUB_X509_B64, b64)
+            .apply()
     }
 }

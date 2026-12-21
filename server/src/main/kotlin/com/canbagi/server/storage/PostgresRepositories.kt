@@ -1,8 +1,11 @@
 package com.canbagi.server.storage
 
+import com.canbagi.server.auth.OperatorUserAccount
+import com.canbagi.server.auth.OperatorUserRepository
 import com.canbagi.server.clustering.GeoClusterPoint
 import com.canbagi.server.clustering.PointClusterer
 import com.canbagi.server.model.AuditLogEntry
+import com.canbagi.server.model.OperatorRole
 import com.canbagi.server.model.RegisteredDevice
 import com.canbagi.server.model.SignedAckDto
 import com.canbagi.server.model.StoredSighting
@@ -674,5 +677,85 @@ class PostGisDbscanClusterer(private val ds: DataSource) : PointClusterer {
             }
         }
         return result
+    }
+}
+
+class PostgresOperatorUserRepository(private val ds: DataSource) : OperatorUserRepository {
+    override fun save(user: OperatorUserAccount) {
+        ds.connection.use { conn ->
+            conn.prepareStatement(
+                """
+                INSERT INTO operator_users (user_id, username, role, password_hash, created_at_epoch_sec, totp_enabled, totp_secret)
+                VALUES (?, ?, ?, ?, ?, TRUE, ?)
+                ON CONFLICT (username) DO UPDATE SET
+                    role = EXCLUDED.role,
+                    password_hash = EXCLUDED.password_hash,
+                    totp_enabled = TRUE,
+                    totp_secret = EXCLUDED.totp_secret
+                """.trimIndent()
+            ).use { ps ->
+                ps.setString(1, user.userId)
+                ps.setString(2, user.username.trim())
+                ps.setString(3, user.role.value)
+                ps.setString(4, user.passwordHash)
+                ps.setLong(5, user.createdAtEpochSec)
+                ps.setString(6, user.totpSecret)
+                ps.executeUpdate()
+            }
+        }
+    }
+
+    override fun findByUsername(username: String): OperatorUserAccount? {
+        ds.connection.use { conn ->
+            conn.prepareStatement(
+                """
+                SELECT user_id, username, role, password_hash, totp_secret, created_at_epoch_sec
+                FROM operator_users
+                WHERE LOWER(username) = LOWER(?)
+                LIMIT 1
+                """.trimIndent()
+            ).use { ps ->
+                ps.setString(1, username.trim())
+                ps.executeQuery().use { rs ->
+                    if (!rs.next()) return null
+                    val role = OperatorRole.fromString(rs.getString(3)) ?: return null
+                    return OperatorUserAccount(
+                        userId = rs.getString(1),
+                        username = rs.getString(2),
+                        role = role,
+                        passwordHash = rs.getString(4),
+                        totpSecret = rs.getString(5) ?: "",
+                        createdAtEpochSec = rs.getLong(6)
+                    )
+                }
+            }
+        }
+    }
+
+    override fun findById(userId: String): OperatorUserAccount? {
+        ds.connection.use { conn ->
+            conn.prepareStatement(
+                """
+                SELECT user_id, username, role, password_hash, totp_secret, created_at_epoch_sec
+                FROM operator_users
+                WHERE user_id = ?
+                LIMIT 1
+                """.trimIndent()
+            ).use { ps ->
+                ps.setString(1, userId)
+                ps.executeQuery().use { rs ->
+                    if (!rs.next()) return null
+                    val role = OperatorRole.fromString(rs.getString(3)) ?: return null
+                    return OperatorUserAccount(
+                        userId = rs.getString(1),
+                        username = rs.getString(2),
+                        role = role,
+                        passwordHash = rs.getString(4),
+                        totpSecret = rs.getString(5) ?: "",
+                        createdAtEpochSec = rs.getLong(6)
+                    )
+                }
+            }
+        }
     }
 }

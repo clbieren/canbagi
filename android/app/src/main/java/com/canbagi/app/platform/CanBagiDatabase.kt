@@ -75,6 +75,9 @@ interface CanBagiDao {
     @Query("SELECT sightingId FROM sightings")
     fun getSightingIds(): List<String>
 
+    @Query("DELETE FROM sightings WHERE createdMs < :cutoffMs")
+    fun deleteSightingsOlderThan(cutoffMs: Long): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun insertOutbox(entity: OutboxEntity)
 
@@ -131,6 +134,7 @@ class RoomSqlCipherLocalStore(
 ) : LocalStore {
 
     private val dao = db.dao()
+    private val ttlMs = config.ttlMs
     private val policyDelegate = InMemoryMessageStore(config)
 
     init {
@@ -182,15 +186,19 @@ class RoomSqlCipherLocalStore(
     override fun pruneExpired(nowMs: Long): Int {
         val before = policyDelegate.allRecords().map { it.key }.toSet()
         val count = policyDelegate.pruneExpired(nowMs)
-        if (count > 0) {
-            val removed = (before - policyDelegate.allRecords().map { it.key }.toSet()).toList()
-            writeExecutor.execute {
-                runCatching {
-                    for (removedKey in removed) {
-                        dao.deleteMessage(removedKey)
-                        dao.deleteOutbox(removedKey)
-                    }
+        val removed = if (count > 0) {
+            (before - policyDelegate.allRecords().map { it.key }.toSet()).toList()
+        } else {
+            emptyList()
+        }
+        val sightingCutoffMs = nowMs - ttlMs
+        writeExecutor.execute {
+            runCatching {
+                for (removedKey in removed) {
+                    dao.deleteMessage(removedKey)
+                    dao.deleteOutbox(removedKey)
                 }
+                dao.deleteSightingsOlderThan(sightingCutoffMs)
             }
         }
         return count

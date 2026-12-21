@@ -465,7 +465,7 @@ private fun CanBagiAppRoot() {
         val signer = sharedSignerProvider.getSigner()
         SyncEngine(
             localSigner = signer,
-            serverPublicKeyX509 = signer.publicKeyX509(),
+            serverPublicKeyX509 = ServerSettingsStore.getServerPublicKeyX509(appCtx) ?: ByteArray(0),
             store = localStore,
             config = SyncEngineConfig(
                 multiHopEnabled = multiHopEnabled,
@@ -754,7 +754,14 @@ private fun CanBagiAppRoot() {
                             var lastHttpCode: Int? = null
                             var lastDurMs = 0L
                             var failReason = UploadFailureReason.NONE
-                            val api = HttpUploadApi(baseUrl = url, allowInsecureHttpForTest = BuildConfig.DEBUG)
+                            val api = HttpUploadApi(
+            baseUrl = url,
+            allowInsecureHttpForTest = BuildConfig.DEBUG,
+            onServerPublicKeyDiscovered = { pubX509 ->
+                ServerSettingsStore.saveServerPublicKeyX509(appCtx, pubX509)
+                syncEngine.updateServerPublicKey(pubX509)
+            }
+        )
                             val summary = withContext(Dispatchers.IO) {
                                 val effConn = effectiveConnectivityMonitor(url, confirmedReachable = (serverReachability == ServerReachability.REACHABLE))
                                 OfflineReconnectSyncCoordinator.executeReconnectSync(
@@ -1102,7 +1109,14 @@ private fun CanBagiAppRoot() {
             )
             return
         }
-        val api = HttpUploadApi(baseUrl = url, allowInsecureHttpForTest = BuildConfig.DEBUG)
+        val api = HttpUploadApi(
+            baseUrl = url,
+            allowInsecureHttpForTest = BuildConfig.DEBUG,
+            onServerPublicKeyDiscovered = { pubX509 ->
+                ServerSettingsStore.saveServerPublicKeyX509(appCtx, pubX509)
+                syncEngine.updateServerPublicKey(pubX509)
+            }
+        )
         val outboxBefore = uploadDiagnostics.snapshotOutbox(localStore)
         val latency = reconnectLatencyTracker.onUploadStarted()
         uploadDiagnostics.recordUploadAttempt(
@@ -1195,7 +1209,14 @@ private fun CanBagiAppRoot() {
             try {
                 var regRes: RegistrationResult? = null
                 var lastErr: String? = null
-                val api = HttpUploadApi(baseUrl = url, allowInsecureHttpForTest = BuildConfig.DEBUG)
+                val api = HttpUploadApi(
+            baseUrl = url,
+            allowInsecureHttpForTest = BuildConfig.DEBUG,
+            onServerPublicKeyDiscovered = { pubX509 ->
+                ServerSettingsStore.saveServerPublicKeyX509(appCtx, pubX509)
+                syncEngine.updateServerPublicKey(pubX509)
+            }
+        )
                 val lat = reconnectLatencyTracker.onUploadStarted()
                 uploadDiagnostics.recordUploadAttempt(
                     trigger = "reconnect",

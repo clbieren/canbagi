@@ -6,13 +6,19 @@ import com.canbagi.protocol.JvmEcdsaP256Verifier
 import java.math.BigInteger
 import java.security.AlgorithmParameters
 import java.security.KeyFactory
+import java.security.KeyPair
 import java.security.SecureRandom
+import java.security.interfaces.ECPrivateKey
 import java.security.interfaces.ECPublicKey
 import java.security.spec.ECGenParameterSpec
 import java.security.spec.ECParameterSpec
 import java.security.spec.ECPoint
 import java.security.spec.ECPublicKeySpec
+import java.security.spec.PKCS8EncodedKeySpec
 import java.security.spec.X509EncodedKeySpec
+import java.util.Base64
+import org.bouncycastle.jce.ECNamedCurveTable
+import org.bouncycastle.math.ec.FixedPointCombMultiplier
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
@@ -39,6 +45,10 @@ class AesGcmKeyWrapper(
     init {
         require(masterKeyBytes.size == 32) { "Anahtar sarma master key 32 bayt olmalıdır" }
         secretKey = SecretKeySpec(masterKeyBytes, "AES")
+    }
+
+    companion object {
+        val INSECURE_DEV_DEFAULT_KEY: ByteArray = ByteArray(32) { (0x33 + it).toByte() }
     }
 
     override fun wrap(plainKey: ByteArray): ByteArray {
@@ -81,6 +91,21 @@ class EcdsaAckSigner(
     override fun signRaw(payload: ByteArray): ByteArray = signer.sign(payload)
 
     companion object {
+        fun fromPkcs8Base64(pkcs8B64: String): EcdsaAckSigner {
+            val der = Base64.getDecoder().decode(pkcs8B64.trim())
+            val kf = KeyFactory.getInstance("EC")
+            val priv = kf.generatePrivate(PKCS8EncodedKeySpec(der)) as? ECPrivateKey
+                ?: throw IllegalArgumentException("P-256 EC özel anahtarı bekleniyor")
+            val bcSpec = ECNamedCurveTable.getParameterSpec("secp256r1")
+            val q = FixedPointCombMultiplier().multiply(bcSpec.g, priv.s).normalize()
+            val pubPoint = ECPoint(q.affineXCoord.toBigInteger(), q.affineYCoord.toBigInteger())
+            val params = AlgorithmParameters.getInstance("EC").apply {
+                init(ECGenParameterSpec("secp256r1"))
+            }.getParameterSpec(ECParameterSpec::class.java)
+            val pub = kf.generatePublic(ECPublicKeySpec(pubPoint, params)) as ECPublicKey
+            return EcdsaAckSigner(JvmEcdsaP256Signer(KeyPair(pub, priv)))
+        }
+
         fun verifyAck(
             ackId: String,
             targetId: String,

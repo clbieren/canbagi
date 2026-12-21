@@ -346,13 +346,45 @@ class Faz31HardeningTest {
             fail("ALLOW_INSECURE_HTTP_TEST prod'da reddedilmeli")
         } catch (_: IllegalStateException) {}
 
+        val testWrapKeyB64 = java.util.Base64.getEncoder().encodeToString(ByteArray(32) { (0x71 + it).toByte() })
+        val testAckKeyB64 = java.util.Base64.getEncoder().encodeToString(
+            com.canbagi.protocol.JvmEcdsaP256Signer.generateKeyPair().private.encoded
+        )
+        try {
+            ServerConfig(
+                appEnv = AppEnv.PROD,
+                allowInsecureHttpTest = false,
+                dbUrl = "jdbc:postgresql://localhost:5433/canbagi",
+                hasSeedAdminEnv = false,
+                jwtSecret = "a9f8c7b6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0",
+                keyWrapMasterKeyB64 = null,
+                ackSignerPrivateKeyPkcs8B64 = testAckKeyB64
+            ).validateStartup()
+            fail("Eksik KeyWrapper anahtarı prod'da reddedilmeli")
+        } catch (_: IllegalStateException) {}
+
+        try {
+            ServerConfig(
+                appEnv = AppEnv.PROD,
+                allowInsecureHttpTest = false,
+                dbUrl = "jdbc:postgresql://localhost:5433/canbagi",
+                hasSeedAdminEnv = false,
+                jwtSecret = "a9f8c7b6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0",
+                keyWrapMasterKeyB64 = testWrapKeyB64,
+                ackSignerPrivateKeyPkcs8B64 = null
+            ).validateStartup()
+            fail("Eksik AckSigner anahtarı prod'da reddedilmeli")
+        } catch (_: IllegalStateException) {}
+
         // Geçerli prod yapılandırması geçer
         ServerConfig(
             appEnv = AppEnv.PROD,
             allowInsecureHttpTest = false,
             dbUrl = "jdbc:postgresql://localhost:5433/canbagi",
             hasSeedAdminEnv = false,
-            jwtSecret = "a9f8c7b6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0"
+            jwtSecret = "a9f8c7b6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0",
+            keyWrapMasterKeyB64 = testWrapKeyB64,
+            ackSignerPrivateKeyPkcs8B64 = testAckKeyB64
         ).validateStartup()
     }
 

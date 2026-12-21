@@ -1,5 +1,6 @@
 package com.canbagi.server.clustering
 
+import com.canbagi.protocol.FullPacketCodec
 import com.canbagi.protocol.SeqWrapHelper
 import com.canbagi.server.config.ClusteringConfig
 import com.canbagi.server.model.IncidentDetailResponse
@@ -7,6 +8,7 @@ import com.canbagi.server.model.IncidentMemberSummaryDto
 import com.canbagi.server.model.IncidentSummaryDto
 import com.canbagi.server.model.StoredSighting
 import com.canbagi.server.model.StoredSosMessage
+import com.canbagi.server.model.TriageNoteParser
 import com.canbagi.server.model.UnresolvedSighting
 import com.canbagi.server.model.UnverifiedSignalCandidateDto
 import com.canbagi.server.storage.IncidentStatusRepository
@@ -223,6 +225,17 @@ class IncidentAggregator(
                 storedStatus
             }
 
+            val memberTriageByDev = sortedMembers.associate { m ->
+                val note = runCatching {
+                    FullPacketCodec.decode(m.rawBytes, deviceKey = null, verifier = null, publicKeyX509 = null).note
+                }.getOrNull().orEmpty()
+                m.deviceIdHex.lowercase() to TriageNoteParser.parseCodes(note)
+            }
+            val incidentTriageSet = summaryMembers.flatMap { m ->
+                memberTriageByDev[m.deviceIdHex.lowercase()].orEmpty()
+            }.toSet()
+            val incidentTriageTags = TriageNoteParser.CANONICAL_CODES.filter { it in incidentTriageSet }
+
             val lowTrustCount = summaryMembers.count { it.trustLevel == "Düşük" || it.trustLevel == "Doğrulanmamış" }
             val summary = IncidentSummaryDto(
                 incidentId = incidentId,
@@ -243,7 +256,8 @@ class IncidentAggregator(
                 approxLon = approxLon,
                 accuracyRadiusMeters = accRadius,
                 statusHistory = statusRepo.getHistory(incidentId),
-                lowTrustMemberCount = lowTrustCount
+                lowTrustMemberCount = lowTrustCount,
+                triageTags = incidentTriageTags
             )
             val msgIdToDev = allGroupMessages.associate { it.messageIdHex.lowercase() to it.deviceIdHex }
             val kisaToDev = allGroupMessages.associate { it.kisaIdHex.lowercase() to it.deviceIdHex }
@@ -267,7 +281,8 @@ class IncidentAggregator(
                     trustScore = m.trustScore,
                     trustLevel = m.trustLevel,
                     observerCount = memberObsCount,
-                    trustReasons = m.trustReasons
+                    trustReasons = m.trustReasons,
+                    triageTags = memberTriageByDev[m.deviceIdHex.lowercase()].orEmpty()
                 )
             }
             val sightingDtos = groupSightings.sortedByDescending { it.reconstructedEpochSec }.map { s ->

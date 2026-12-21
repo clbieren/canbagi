@@ -37,6 +37,7 @@ export interface IncidentSummary {
   accuracy_radius_meters: number | null;
   status_history: IncidentStatusHistoryItem[];
   low_trust_member_count?: number;
+  triage_tags?: string[];
 }
 
 export interface IncidentMemberSummary {
@@ -51,6 +52,7 @@ export interface IncidentMemberSummary {
   trust_level: string;
   observer_count?: number;
   trust_reasons?: string[];
+  triage_tags?: string[];
 }
 
 export interface SightingTimelineItem {

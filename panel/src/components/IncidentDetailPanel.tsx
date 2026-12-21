@@ -7,7 +7,8 @@ import {
   canMutateIncidentStatus,
   computeSignalAge,
   formatDevicesAndPeople,
-  formatIncidentTrustRule
+  formatIncidentTrustRule,
+  formatTriageTagLabel
 } from '../utils/panelLogic';
 import { StatusUpdateModal } from './StatusUpdateModal';
 import { TrustBadge } from './TrustBadge';
@@ -59,6 +60,15 @@ export function IncidentDetailPanel({
               </span>
             )}
           </p>
+          {inc.triage_tags && inc.triage_tags.length > 0 && (
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }} data-testid="incident-triage-tags">
+              {inc.triage_tags.map((code) => (
+                <span key={code} className="badge badge-triage">
+                  {formatTriageTagLabel(code)}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <button type="button" className="btn-secondary" onClick={handleExportGeoJson}>
@@ -115,6 +125,7 @@ export function IncidentDetailPanel({
             <th>Aktif</th>
             <th>Kişi</th>
             <th>Pil</th>
+            <th>Triyaj</th>
             <th>Gözlemci</th>
             <th>Güven & Kırılım</th>
           </tr>
@@ -127,6 +138,11 @@ export function IncidentDetailPanel({
               <td>{m.active ? 'Evet' : 'Kapalı (Tombstone)'}</td>
               <td>{m.people_count ?? 'Bilinmiyor'}</td>
               <td>{m.battery_percent != null ? `%${m.battery_percent}` : 'Bilinmiyor'}</td>
+              <td>
+                {m.triage_tags && m.triage_tags.length > 0
+                  ? m.triage_tags.map(formatTriageTagLabel).join(', ')
+                  : '—'}
+              </td>
               <td>{m.observer_count ?? 0}</td>
               <td>
                 <strong>{m.trust_level} ({m.trust_score})</strong>

@@ -6,7 +6,9 @@ import javax.sql.DataSource
 data class RetentionRunResult(
     val anonymizedMessageCount: Int,
     val deletedMessageCount: Int,
-    val deletedSightingCount: Int
+    val deletedSightingCount: Int,
+    val anonymizedUnresolvedSightingCount: Int = 0,
+    val deletedUnresolvedSightingCount: Int = 0
 )
 
 /**
@@ -27,6 +29,8 @@ class RetentionJob(
         var anonymized = 0
         var deletedMessages = 0
         var deletedSightings = 0
+        var anonymizedUnresolved = 0
+        var deletedUnresolved = 0
 
         ds.connection.use { conn ->
             conn.autoCommit = false
@@ -94,12 +98,40 @@ class RetentionJob(
                     deletedMessages = ps.executeUpdate()
                 }
 
+                conn.prepareStatement(
+                    """
+                    UPDATE unresolved_sightings
+                    SET observer_geom = NULL, claimed_lat = NULL, claimed_lon = NULL
+                    WHERE reconstructed_epoch_sec <= ?
+                      AND (observer_geom IS NOT NULL OR claimed_lat IS NOT NULL OR claimed_lon IS NOT NULL)
+                    """.trimIndent()
+                ).use { ps ->
+                    ps.setLong(1, anonymizeCutoff)
+                    anonymizedUnresolved = ps.executeUpdate()
+                }
+
+                conn.prepareStatement(
+                    """
+                    DELETE FROM unresolved_sightings
+                    WHERE reconstructed_epoch_sec <= ?
+                    """.trimIndent()
+                ).use { ps ->
+                    ps.setLong(1, deleteCutoff)
+                    deletedUnresolved = ps.executeUpdate()
+                }
+
                 conn.commit()
             } catch (e: Exception) {
                 conn.rollback()
                 throw e
             }
         }
-        return RetentionRunResult(anonymized, deletedMessages, deletedSightings)
+        return RetentionRunResult(
+            anonymizedMessageCount = anonymized,
+            deletedMessageCount = deletedMessages,
+            deletedSightingCount = deletedSightings,
+            anonymizedUnresolvedSightingCount = anonymizedUnresolved,
+            deletedUnresolvedSightingCount = deletedUnresolved
+        )
     }
 }

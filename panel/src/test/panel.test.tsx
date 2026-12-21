@@ -250,4 +250,57 @@ describe('Panel Güvenlik ve Karar Destek Mantığı (Faz 4.1 A2 / E4)', () => {
       })
     ).toBe('Tutarsız gözlemci');
   });
+
+  it('Enkaz triyaj etiketleri IncidentDetailPanel özet ve üye tablosunda Türkçe gösterilir', () => {
+    render(
+      <IncidentDetailPanel
+        detail={{
+          incident: {
+            incident_id: 'inc-triage-1',
+            status: 'aranıyor',
+            device_count: 1,
+            people_count: 2,
+            min_battery_percent: 45,
+            oldest_signal_epoch_sec: 1700000000,
+            newest_signal_epoch_sec: 1700000100,
+            independent_observer_count: 1,
+            trust_score: 70,
+            trust_level: 'Orta',
+            trust_reasons: [],
+            inconsistent_sighting: false,
+            unregistered_device: false,
+            is_auto_triggered: false,
+            approx_lat: 38.5,
+            approx_lon: 35.5,
+            accuracy_radius_meters: 25,
+            status_history: [],
+            triage_tags: ['YARALI', 'ILAC']
+          },
+          members: [
+            {
+              device_id_hex: 'aabbccdd11223344',
+              message_id_hex: '00112233',
+              seq: 1,
+              active: true,
+              people_count: 2,
+              battery_percent: 45,
+              reconstructed_epoch_sec: 1700000100,
+              trust_score: 70,
+              trust_level: 'Orta',
+              triage_tags: ['YARALI', 'ILAC']
+            }
+          ],
+          sightings: []
+        }}
+        role="operator"
+        nowEpochSec={1700000200}
+        onStatusChange={vi.fn()}
+      />
+    );
+    const triageBox = screen.getByTestId('incident-triage-tags');
+    expect(triageBox).toHaveTextContent('Yaralı var');
+    expect(triageBox).toHaveTextContent('İlaç gerekli');
+    expect(triageBox).not.toHaveTextContent('Çocuk / yaşlı');
+    expect(screen.getByText('Yaralı var, İlaç gerekli')).toBeInTheDocument();
+  });
 });

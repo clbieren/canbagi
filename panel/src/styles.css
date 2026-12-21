@@ -225,6 +225,11 @@ textarea:focus-visible,
   color: var(--warn);
 }
 
+.badge-triage {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
 .map-pane {
   display: flex;
   flex-direction: column;

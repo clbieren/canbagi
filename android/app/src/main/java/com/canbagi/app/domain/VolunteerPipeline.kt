@@ -87,7 +87,10 @@ class VerifiedOutboxSyncer(
             when (val res = uploadApi.uploadWithAck(rec.key, rec.payloadBytes)) {
                 is VerifiedUploadOutcome.Accepted -> {
                     val ack = res.ack
-                    if (ack != null && ServerAckSignatureVerifier.verify(ack, verifier)) {
+                    if (ack != null && !ackMatchesRecord(ack, rec)) {
+                        lastErrorNote = "Sunucu ACK hedef kaydı eşleşmedi"
+                        transientErr++
+                    } else if (ack != null && ServerAckSignatureVerifier.verify(ack, verifier)) {
                         store.markUploaded(rec.key)
                         store.recordServerAck(rec.key, clock.monotonicMs())
                         lastSuccessfulUploadEpochSec = clock.epochSecondsHint()
@@ -118,6 +121,13 @@ class VerifiedOutboxSyncer(
             }
         }
         return OutboxSyncSummary(uploaded, permRejected, transientErr, pendingCount())
+    }
+
+    private fun ackMatchesRecord(ack: ServerAckEnvelope, rec: StoredMessageRecord): Boolean {
+        if (ack.targetId.isBlank()) return false
+        return ack.targetId.equals(rec.key, ignoreCase = true) ||
+            rec.key.contains(ack.targetId, ignoreCase = true) ||
+            (rec.messageIdHex != null && ack.targetId.contains(rec.messageIdHex!!, ignoreCase = true))
     }
 }
 

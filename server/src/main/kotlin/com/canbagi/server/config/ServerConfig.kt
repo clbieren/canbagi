@@ -80,6 +80,8 @@ data class ServerConfig(
     val observerConsistencyThresholdMeters: Double = 250.0, // Varsayılan 250 m
     val sightingDedupWindowMinutes: Int = 5,
     val jwtSecret: String = "",                           // Kodda gömülü varsayılan sır YOK!
+    val keyWrapMasterKeyB64: String? = null,
+    val ackSignerPrivateKeyPkcs8B64: String? = null,
     val jwtIssuer: String = "canbagi-server",
     val jwtAudience: String = "canbagi-panel",
     val jwtClockSkewLeewaySeconds: Long = 5L,             // Küçük saat sapması toleransı (5 sn)
@@ -113,6 +115,30 @@ data class ServerConfig(
             }
             if (hasSeedAdminEnv) {
                 throw IllegalStateException("APP_ENV=prod ortamında CANBAGI_SEED_ADMIN_* kullanılamaz; CLI ile kullanıcı oluşturun")
+            }
+            val wrapKeyB64 = keyWrapMasterKeyB64?.trim()
+            if (wrapKeyB64.isNullOrBlank()) {
+                throw IllegalStateException("APP_ENV=prod için CANBAGI_KEY_WRAP_MASTER_KEY_B64 zorunludur (32 bayt Base64)")
+            }
+            val wrapKeyBytes = try {
+                java.util.Base64.getDecoder().decode(wrapKeyB64)
+            } catch (_: IllegalArgumentException) {
+                throw IllegalStateException("CANBAGI_KEY_WRAP_MASTER_KEY_B64 geçerli Base64 olmalıdır")
+            }
+            if (wrapKeyBytes.size != 32) {
+                throw IllegalStateException("CANBAGI_KEY_WRAP_MASTER_KEY_B64 tam 32 bayt olmalıdır")
+            }
+            if (wrapKeyBytes.contentEquals(com.canbagi.server.crypto.AesGcmKeyWrapper.INSECURE_DEV_DEFAULT_KEY)) {
+                throw IllegalStateException("APP_ENV=prod için sabit geliştirme KeyWrapper anahtarı kullanılamaz")
+            }
+            val ackKeyB64 = ackSignerPrivateKeyPkcs8B64?.trim()
+            if (ackKeyB64.isNullOrBlank()) {
+                throw IllegalStateException("APP_ENV=prod için CANBAGI_ACK_SIGNER_PKCS8_B64 zorunludur")
+            }
+            try {
+                com.canbagi.server.crypto.EcdsaAckSigner.fromPkcs8Base64(ackKeyB64)
+            } catch (e: Exception) {
+                throw IllegalStateException("CANBAGI_ACK_SIGNER_PKCS8_B64 geçerli P-256 PKCS#8 anahtarı olmalıdır: ${e.message}")
             }
         } else if (allowInsecureHttpTest && appEnv != AppEnv.TEST) {
             throw IllegalStateException("ALLOW_INSECURE_HTTP_TEST yalnızca APP_ENV=test ortamında etkinleştirilebilir (mevcut=${appEnv.value})")

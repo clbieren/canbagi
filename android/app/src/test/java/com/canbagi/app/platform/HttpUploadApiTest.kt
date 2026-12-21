@@ -147,4 +147,100 @@ class HttpUploadApiTest {
             serverThread.join(1000)
         }
     }
+
+    @Test
+    fun uploadWithAckUsesInlineAckStrictlyAndRejectsMismatchedTarget() {
+        val ackSigner = com.canbagi.protocol.JvmEcdsaP256Signer()
+        val pubB64 = java.util.Base64.getEncoder().encodeToString(ackSigner.publicKeyX509())
+        val matchedTarget = "fp-00112233-1"
+        val wrongTarget = "fp-other-99"
+        val issuedAt = 1_760_000_000L
+        val sigMatched = java.util.Base64.getEncoder().encodeToString(
+            ackSigner.sign("CANBAGI_ACK_V1|ack-1|$matchedTarget|$issuedAt".toByteArray(Charsets.UTF_8))
+        )
+        val sigWrong = java.util.Base64.getEncoder().encodeToString(
+            ackSigner.sign("CANBAGI_ACK_V1|ack-2|$wrongTarget|$issuedAt".toByteArray(Charsets.UTF_8))
+        )
+        val returnMismatch = java.util.concurrent.atomic.AtomicBoolean(false)
+        val requestedPaths = java.util.Collections.synchronizedList(mutableListOf<String>())
+
+        val serverSocket = ServerSocket(0, 10, InetAddress.getByName("127.0.0.1"))
+        val serverThread = thread(isDaemon = true) {
+            while (!serverSocket.isClosed) {
+                val sock = try { serverSocket.accept() } catch (_: Exception) { break }
+                sock.use { s ->
+                    val ins = BufferedInputStream(s.getInputStream())
+                    val sb = StringBuilder()
+                    while (true) {
+                        val b = ins.read()
+                        if (b == -1) break
+                        sb.append(b.toChar())
+                        if (sb.endsWith("\r\n\r\n")) break
+                    }
+                    val firstLine = sb.toString().substringBefore("\r\n")
+                    val path = firstLine.split(" ").getOrElse(1) { "/" }
+                    requestedPaths.add(path)
+                    var contentLength = 0
+                    for (line in sb.toString().split("\r\n").drop(1)) {
+                        val idx = line.indexOf(':')
+                        if (idx > 0 && line.substring(0, idx).trim().equals("content-length", true)) {
+                            contentLength = line.substring(idx + 1).trim().toIntOrNull() ?: 0
+                        }
+                    }
+                    if (contentLength > 0) {
+                        val buf = ByteArray(contentLength)
+                        var read = 0
+                        while (read < contentLength) {
+                            val r = ins.read(buf, read, contentLength - read)
+                            if (r <= 0) break
+                            read += r
+                        }
+                    }
+                    val respJson = if (path.startsWith("/v1/uploads")) {
+                        if (returnMismatch.get()) {
+                            """{"results":[{"index":0,"status":"accepted","reason_code":"OK","record_id":"$matchedTarget"}],"acks":[{"ack_id":"ack-2","target_id":"$wrongTarget","issued_at_epoch_sec":$issuedAt,"signature_b64":"$sigWrong"}]}"""
+                        } else {
+                            """{"results":[{"index":0,"status":"accepted","reason_code":"OK","record_id":"$matchedTarget"}],"acks":[{"ack_id":"ack-1","target_id":"$matchedTarget","issued_at_epoch_sec":$issuedAt,"signature_b64":"$sigMatched"}]}"""
+                        }
+                    } else {
+                        """{"server_public_key_b64":"$pubB64","acks":[]}"""
+                    }
+                    val respBytes = respJson.toByteArray(Charsets.UTF_8)
+                    val out = s.getOutputStream()
+                    out.write(
+                        ("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${respBytes.size}\r\nConnection: close\r\n\r\n")
+                            .toByteArray(Charsets.US_ASCII)
+                    )
+                    out.write(respBytes)
+                    out.flush()
+                }
+            }
+        }
+
+        try {
+            val discoveredKey = AtomicReference<ByteArray?>(null)
+            val api = HttpUploadApi(
+                baseUrl = "http://127.0.0.1:${serverSocket.localPort}",
+                allowInsecureHttpForTest = true,
+                onServerPublicKeyDiscovered = { discoveredKey.set(it) }
+            )
+            val okOutcome = api.uploadWithAck("msg:00112233:1", ByteArray(129) { 2 })
+            assertTrue(okOutcome is com.canbagi.app.domain.VerifiedUploadOutcome.Accepted)
+            val okAck = (okOutcome as com.canbagi.app.domain.VerifiedUploadOutcome.Accepted).ack
+            assertEquals("ack-1", okAck?.ackId)
+            assertEquals(matchedTarget, okAck?.targetId)
+            assertTrue(com.canbagi.app.domain.ServerAckSignatureVerifier.verify(okAck!!))
+            assertTrue(discoveredKey.get()?.contentEquals(ackSigner.publicKeyX509()) == true)
+            assertTrue(requestedPaths.none { it == "/v1/acks?since=0" })
+
+            returnMismatch.set(true)
+            val mismatchOutcome = api.uploadWithAck("msg:00112233:1", ByteArray(129) { 2 })
+            assertTrue(mismatchOutcome is com.canbagi.app.domain.VerifiedUploadOutcome.Accepted)
+            val mismatchAck = (mismatchOutcome as com.canbagi.app.domain.VerifiedUploadOutcome.Accepted).ack
+            assertEquals(null, mismatchAck)
+        } finally {
+            serverSocket.close()
+            serverThread.join(1000)
+        }
+    }
 }

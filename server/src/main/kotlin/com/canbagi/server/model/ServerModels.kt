@@ -102,7 +102,8 @@ data class IncidentSummaryDto(
     @SerialName("approx_lon") val approxLon: Double? = null,
     @SerialName("accuracy_radius_meters") val accuracyRadiusMeters: Int? = null,
     @SerialName("status_history") val statusHistory: List<IncidentStatusHistoryItemDto> = emptyList(),
-    @SerialName("low_trust_member_count") val lowTrustMemberCount: Int = 0
+    @SerialName("low_trust_member_count") val lowTrustMemberCount: Int = 0,
+    @SerialName("triage_tags") val triageTags: List<String> = emptyList()
 )
 
 @Serializable
@@ -117,7 +118,8 @@ data class IncidentMemberSummaryDto(
     @SerialName("trust_score") val trustScore: Int,
     @SerialName("trust_level") val trustLevel: String,
     @SerialName("observer_count") val observerCount: Int = 0,
-    @SerialName("trust_reasons") val trustReasons: List<String> = emptyList()
+    @SerialName("trust_reasons") val trustReasons: List<String> = emptyList(),
+    @SerialName("triage_tags") val triageTags: List<String> = emptyList()
 )
 
 @Serializable
@@ -250,6 +252,22 @@ enum class OperatorRole(val value: String) {
 
 object IncidentStatusValues {
     val ALLOWED = setOf("aranıyor", "boş", "kurtarıldı", "kapatıldı")
+}
+
+object TriageNoteParser {
+    val CANONICAL_CODES: List<String> = listOf("YARALI", "COCUK_YASLI", "ILAC")
+    private const val TRIAGE_PREFIX = "TR:"
+
+    fun parseCodes(note: String): List<String> {
+        val trimmed = note.trim()
+        if (trimmed.isEmpty() || trimmed == "TEST-SOS") return emptyList()
+        val idx = trimmed.indexOf(TRIAGE_PREFIX)
+        if (idx < 0) return emptyList()
+        val rawCodes = trimmed.substring(idx + TRIAGE_PREFIX.length)
+        if (rawCodes.isBlank()) return emptyList()
+        val present = rawCodes.split(',').map { it.trim() }.filter { it in CANONICAL_CODES }.toSet()
+        return CANONICAL_CODES.filter { it in present }
+    }
 }
 
 data class RegisteredDevice(

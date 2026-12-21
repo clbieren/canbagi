@@ -373,11 +373,17 @@ class Faz4ServerB0Test {
         val now = System.currentTimeMillis() / 1000L
         val totp = TotpService { now }
         val opSec = totp.generateSecret()
+        val prodWrapKeyB64 = Base64.getEncoder().encodeToString(ByteArray(32) { (0x71 + it).toByte() })
+        val prodAckKeyB64 = Base64.getEncoder().encodeToString(
+            com.canbagi.protocol.JvmEcdsaP256Signer.generateKeyPair().private.encoded
+        )
         val prodCfg = ServerConfig(
             appEnv = AppEnv.PROD,
             allowInsecureHttpTest = false,
             dbUrl = "jdbc:postgresql://localhost:5433/canbagi",
-            jwtSecret = "a9f8c7b6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0"
+            jwtSecret = "a9f8c7b6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0",
+            keyWrapMasterKeyB64 = prodWrapKeyB64,
+            ackSignerPrivateKeyPkcs8B64 = prodAckKeyB64
         )
         val deps = ServerDependencies(config = prodCfg, totpService = totp, clockEpochSec = { now })
         deps.userRepo.save(OperatorUserAccount("uop", "op1", OperatorRole.OPERATOR, Argon2PasswordHasher.hash("P!2026"), opSec, now - 100))
