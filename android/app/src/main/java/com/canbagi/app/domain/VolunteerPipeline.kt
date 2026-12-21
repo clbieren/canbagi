@@ -24,7 +24,7 @@ sealed class VerifiedUploadOutcome {
     data class Accepted(val ack: ServerAckEnvelope?) : VerifiedUploadOutcome()
     data object Duplicate : VerifiedUploadOutcome()
     data class PermanentRejected(val reasonCode: String) : VerifiedUploadOutcome()
-    data class TransientError(val detail: String) : VerifiedUploadOutcome()
+    data class TransientError(val detail: String, val abortBatch: Boolean = false) : VerifiedUploadOutcome()
 }
 
 interface VerifiedUploadApi {
@@ -117,6 +117,7 @@ class VerifiedOutboxSyncer(
                 is VerifiedUploadOutcome.TransientError -> {
                     lastErrorNote = res.detail
                     transientErr++
+                    if (res.abortBatch) break
                 }
             }
         }
@@ -154,7 +155,7 @@ class VolunteerRelayCoordinator(
         val kisaIdHex = decoded.kisaId.joinToString("") { "%02x".format(it) }
 
         val pktRecord = StoredMessageRecord(
-            key = "msg:$msgIdHex:${decoded.seq}",
+            key = com.canbagi.core.InMemoryMessageStore.keyForMessageId(msgIdHex),
             messageIdHex = msgIdHex,
             kisaIdHex = kisaIdHex,
             seq = decoded.seq,

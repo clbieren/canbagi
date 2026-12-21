@@ -354,7 +354,8 @@ class SessionRecorder(
         anchorEpochMs: Long? = null,
         anchorMonotonicMs: Long? = null,
         lastExitInfoLine: String = "NA",
-        lastCrashLine: String = "NA"
+        lastCrashLine: String = "NA",
+        referenceNowMs: Long? = null
     ): SessionSummary {
         val rawLines = readRawLines()
         val lastSessionStartIdx = rawLines.indexOfLast { it.contains("\"ev\":\"${SessionEventType.SESSION_START.name}\"") }
@@ -540,8 +541,9 @@ class SessionRecorder(
                         uploadFailureReasons[code] = (uploadFailureReasons[code] ?: 0) + 1
                     }
                 }
-                SessionEventType.POWER_TIER.name -> {
-                    val tier = extractStringField(line, "tier") ?: "UNKNOWN"
+                SessionEventType.POWER_TIER.name,
+                SessionEventType.POWER_TIER_CHANGE.name -> {
+                    val tier = extractStringField(line, "tier") ?: extractStringField(line, "to") ?: "UNKNOWN"
                     tiers[tier] = (tiers[tier] ?: 0) + 1
                 }
                 SessionEventType.FOLLOW_STATE_TRANSITION.name -> followStateTransitions++
@@ -635,17 +637,18 @@ class SessionRecorder(
                 }
             }
         }
+        val effectiveEndMs = maxOf(lastEventMs, referenceNowMs ?: 0L)
         val openAdvStart = advStartMs
-        if (openAdvStart != null && lastEventMs >= openAdvStart) {
-            advDurationMs += (lastEventMs - openAdvStart)
+        if (openAdvStart != null && effectiveEndMs >= openAdvStart) {
+            advDurationMs += (effectiveEndMs - openAdvStart)
         }
         val openCurBlockAdv = curBlockAdvStart
-        if (openCurBlockAdv != null && lastEventMs >= openCurBlockAdv) {
-            curBlockAdvMs += (lastEventMs - openCurBlockAdv)
+        if (openCurBlockAdv != null && effectiveEndMs >= openCurBlockAdv) {
+            curBlockAdvMs += (effectiveEndMs - openCurBlockAdv)
         }
         val openCarrierStart = carrierStartMs
-        if (openCarrierStart != null && lastEventMs >= openCarrierStart) {
-            carrierDurationMs += (lastEventMs - openCarrierStart)
+        if (openCarrierStart != null && effectiveEndMs >= openCarrierStart) {
+            carrierDurationMs += (effectiveEndMs - openCarrierStart)
         }
         closeCurrentBlockIfAny()
 
@@ -680,9 +683,9 @@ class SessionRecorder(
             uploadFailureCount = uploadFail,
             processRestartCount = restarts,
             powerTierCounts = tiers,
-            advModesObserved = advModesObserved.distinct(),
+            advModesObserved = compressConsecutive(advModesObserved),
             advModeTransitions = advModeTransitions,
-            scanModesObserved = scanModesObserved.distinct(),
+            scanModesObserved = compressConsecutive(scanModesObserved),
             scanProfileTransitions = scanProfileTransitions,
             scanGuardRejections = scanGuardRejections,
             gattHintCounts = gattHintCounts,
@@ -782,7 +785,8 @@ class SessionRecorder(
         anchorEpochMs: Long? = null,
         anchorMonotonicMs: Long? = null,
         lastExitInfoLine: String = "NA",
-        lastCrashLine: String = "NA"
+        lastCrashLine: String = "NA",
+        referenceNowMs: Long? = null
     ): File {
         val summary = computeSummary(
             externalIntervalStats = externalIntervalStats,
@@ -804,7 +808,8 @@ class SessionRecorder(
             anchorEpochMs = anchorEpochMs,
             anchorMonotonicMs = anchorMonotonicMs,
             lastExitInfoLine = lastExitInfoLine,
-            lastCrashLine = lastCrashLine
+            lastCrashLine = lastCrashLine,
+            referenceNowMs = referenceNowMs
         )
         val lines = readRawLines()
         targetFile.parentFile?.mkdirs()
@@ -900,6 +905,14 @@ class SessionRecorder(
                 "\"${escapeJson(k)}\":\"${escapeJson(v)}\""
             }
             return "{\"tMs\":${event.monotonicMs},\"ev\":\"${event.type.name}\",\"d\":{$dJson}}"
+        }
+
+        private fun compressConsecutive(items: List<String>): List<String> {
+            val out = ArrayList<String>(items.size)
+            for (item in items) {
+                if (out.isEmpty() || out.last() != item) out.add(item)
+            }
+            return out
         }
 
         private fun escapeJson(s: String): String =

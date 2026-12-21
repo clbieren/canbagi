@@ -78,7 +78,8 @@ class ProtectionModeService : Service() {
                 isActive = true,
                 powerTier = profile.tier,
                 heartbeatCount = uptimeTracker.heartbeatCount,
-                lastSummary = "Koruma aktif (${profile.tier.name}, nabız #${uptimeTracker.heartbeatCount})"
+                lastSummary = "Koruma aktif (${profile.tier.name}, nabız #${uptimeTracker.heartbeatCount})",
+                mode = _state.value.mode
             )
             handler.postDelayed(this, SERVICE_TICK_INTERVAL_SEC * 1000L)
         }
@@ -102,6 +103,21 @@ class ProtectionModeService : Service() {
                     ProtectionServiceMode.VOLUNTEER_LISTENING
                 } else {
                     ProtectionServiceMode.SOS_BROADCAST
+                }
+                val current = _state.value
+                if (current.isActive) {
+                    if (current.mode != targetMode) {
+                        startForegroundSafe(targetMode)
+                        _state.value = current.copy(
+                            lastSummary = if (targetMode == ProtectionServiceMode.VOLUNTEER_LISTENING) {
+                                "Çevredeki çağrılar dinleniyor"
+                            } else {
+                                "Koruma modu başlatıldı (TEST)"
+                            },
+                            mode = targetMode
+                        )
+                    }
+                    return START_STICKY
                 }
                 startCount.incrementAndGet()
                 if (!startForegroundSafe(targetMode)) {

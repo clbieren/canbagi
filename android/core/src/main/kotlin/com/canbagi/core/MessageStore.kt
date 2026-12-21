@@ -54,6 +54,7 @@ interface MessageStore {
     fun allRecords(): List<StoredMessageRecord>
     fun pruneExpired(nowMs: Long): Int
     fun markUploaded(key: String): Boolean
+    fun remove(key: String): Boolean = false
     fun count(): Int
     fun totalPayloadBytes(): Long
 }
@@ -133,7 +134,9 @@ class InMemoryMessageStore(
         }
 
         if (record.hopCount == 0 && sameMsgOtherKeys.isNotEmpty()) {
-            sameMsgOtherKeys.filter { it.hopCount > 0 }.forEach { removeInternal(it.key) }
+            sameMsgOtherKeys
+                .filter { it.hopCount > 0 || (record.key.startsWith("msg:") && it.key.startsWith("msg:")) }
+                .forEach { removeInternal(it.key) }
         }
 
         // Yeni kayıt eklenmeden önce kapasite doluysa en düşük öncelikli kurbanı bul
@@ -175,6 +178,12 @@ class InMemoryMessageStore(
     override fun markUploaded(key: String): Boolean {
         val existing = records[key] ?: return false
         records[key] = existing.copy(uploadedToServer = true)
+        return true
+    }
+
+    override fun remove(key: String): Boolean {
+        if (!records.containsKey(key)) return false
+        removeInternal(key)
         return true
     }
 

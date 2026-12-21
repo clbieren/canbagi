@@ -394,6 +394,7 @@ private fun CanBagiAppRoot() {
             val sosOn = victimUiState.sosState == SosState.ACTIVE || victimUiState.sosState == SosState.PENDING_SEND
             if (sosOn) {
                 evaluatePowerAndApplyAdv(pct, charging, true, tickMs)
+                victimController.refreshActiveMiniBeaconIfNeeded(tickMs)
             }
         }
         onDispose {
@@ -413,6 +414,7 @@ private fun CanBagiAppRoot() {
             val liveSos = victimUiState.sosState == SosState.ACTIVE || victimUiState.sosState == SosState.PENDING_SEND
             if (!liveSos) break
             evaluatePowerAndApplyAdv(victimUiState.batteryPercent, victimUiState.isCharging, true, nowMonotonicMs)
+            victimController.refreshActiveMiniBeaconIfNeeded(nowMonotonicMs)
             delay(1_000L)
         }
     }
@@ -500,7 +502,7 @@ private fun CanBagiAppRoot() {
     }
     val carrierBeaconController = remember {
         CarrierBeaconController(
-            transport = AndroidCarrierBeaconTransport(appCtx),
+            transport = AndroidCarrierBeaconTransport(appCtx, sessionRecorder = sessionRecorder),
             clock = SystemClockImpl(),
             sessionRecorder = sessionRecorder,
             onStateChanged = { st -> carrierState = st }
@@ -574,19 +576,32 @@ private fun CanBagiAppRoot() {
     }
     evaluateCarrierBeaconRef = {
         val sosOnNow = victimUiState.sosState == SosState.ACTIVE || victimUiState.sosState == SosState.PENDING_SEND
-        val next = carrierBeaconController.evaluate(
-            relayableRecordCount = syncEngine.relayableRecordCount(),
-            batteryPercent = victimUiState.batteryPercent,
-            relayEnabled = relayEnabled,
-            consentAccepted = consentRecord.accepted,
-            bluetoothEnabled = liveBluetoothEnabled,
-            activeSos = sosOnNow
-        )
-        if (!sosOnNow) {
-            if (next.isActive && !sharedGattServer.isRunning()) {
+        val wantsCarrier = !sosOnNow &&
+            relayEnabled &&
+            consentRecord.accepted &&
+            liveBluetoothEnabled &&
+            syncEngine.relayableRecordCount() > 0 &&
+            (victimUiState.batteryPercent ?: -1) >= 20 &&
+            (capabilities.isMultipleAdvertisementSupported == true)
+        if (wantsCarrier && !sharedGattServer.areServicesReady()) {
+            carrierBeaconController.stop("WAITING_GATT_SERVICES")
+            if (!sharedGattServer.isRunning()) {
                 sharedGattServer.attachSyncHandler(relayGattHandler)
-                sharedGattServer.startServer { victimController.latestFullPacketBytes }
-            } else if (!next.isActive && sharedGattServer.isRunning()) {
+                sharedGattServer.startServer(
+                    fullPacketProvider = { victimController.latestFullPacketBytes },
+                    onServicesReady = { mainHandler.post { evaluateCarrierBeaconRef() } }
+                )
+            }
+        } else {
+            val next = carrierBeaconController.evaluate(
+                relayableRecordCount = syncEngine.relayableRecordCount(),
+                batteryPercent = victimUiState.batteryPercent,
+                relayEnabled = relayEnabled,
+                consentAccepted = consentRecord.accepted,
+                bluetoothEnabled = liveBluetoothEnabled,
+                activeSos = sosOnNow
+            )
+            if (!sosOnNow && !next.isActive && sharedGattServer.isRunning()) {
                 sharedGattServer.stopServer()
             }
         }
@@ -675,7 +690,8 @@ private fun CanBagiAppRoot() {
         override fun isInternetAvailable(): Boolean =
             confirmedReachable ||
                 connectivityMonitor.isInternetAvailable() ||
-                OfflineReconnectSyncCoordinator.isDebugLoopbackUrl(url, BuildConfig.DEBUG)
+                (ServerSettingsStore.hasExplicitUserUrl(appCtx) &&
+                    OfflineReconnectSyncCoordinator.isDebugLoopbackUrl(url, BuildConfig.DEBUG))
         override fun observeConnectivity(onChanged: (Boolean) -> Unit): () -> Unit =
             connectivityMonitor.observeConnectivity(onChanged)
     }
@@ -737,7 +753,8 @@ private fun CanBagiAppRoot() {
             isProtectionServiceRunning = { ProtectionModeService.state.value.isActive || isAppInForeground },
             isInternetAvailable = {
                 connectivityMonitor.isInternetAvailable() ||
-                    OfflineReconnectSyncCoordinator.isDebugLoopbackUrl(ServerSettingsStore.getServerUrl(appCtx), BuildConfig.DEBUG)
+                    (ServerSettingsStore.hasExplicitUserUrl(appCtx) &&
+                        OfflineReconnectSyncCoordinator.isDebugLoopbackUrl(ServerSettingsStore.getServerUrl(appCtx), BuildConfig.DEBUG))
             },
             runDirectUpload = { onComplete ->
                 scope.launch {
@@ -749,6 +766,13 @@ private fun CanBagiAppRoot() {
                         val nowUploadMs = SystemClock.elapsedRealtime()
                         if (url.isNotBlank() && consentStore.load().accepted && snapBefore.pendingCount > 0 && directUploadBackoff.shouldAllow(nowUploadMs)) {
                             val attemptStartedMs = nowUploadMs
+                            sessionRecorder.record(
+                                attemptStartedMs,
+                                SessionEventType.UPLOAD_ATTEMPT,
+                                "reason" to "on_enqueue",
+                                "pending" to snapBefore.pendingCount,
+                                "result" to "STARTED"
+                            )
                             var lastErr: String? = null
                             var regRes: RegistrationResult? = null
                             var lastHttpCode: Int? = null
@@ -808,9 +832,10 @@ private fun CanBagiAppRoot() {
                                 failureReason = if (ok) UploadFailureReason.NONE else failReason,
                                 uploadedCount = uploaded,
                                 detailNote = lastErr ?: "Tamam",
-                                durationMs = lastDurMs,
+                                durationMs = (finishedUploadMs - attemptStartedMs).coerceAtLeast(lastDurMs),
                                 isOnline = connectivityMonitor.isInternetAvailable(),
-                                enqueueWorkManagerFallback = { OutboxSyncWorker.enqueueWhenConnected(appCtx) }
+                                enqueueWorkManagerFallback = { OutboxSyncWorker.enqueueWhenConnected(appCtx) },
+                                attemptAlreadyRecorded = true
                             )
                             serverReachability = if (lastErr == null) ServerReachability.REACHABLE else ServerReachability.UNREACHABLE
                         } else {
@@ -1336,8 +1361,8 @@ private fun CanBagiAppRoot() {
     LaunchedEffect(consentRecord.accepted, missingPermissions, liveBluetoothEnabled) {
         val trigger = when {
             !liveBluetoothEnabled -> ScanTrigger.BLUETOOTH_ON
-            consentRecord.accepted && missingPermissions.isNotEmpty() -> ScanTrigger.PERMISSION_GRANTED
-            consentRecord.accepted -> ScanTrigger.CONSENT_GRANTED
+            consentRecord.accepted && missingPermissions.isNotEmpty() -> ScanTrigger.CONSENT_GRANTED
+            consentRecord.accepted -> ScanTrigger.PERMISSION_GRANTED
             else -> ScanTrigger.APP_LAUNCH
         }
         scanOrchestrator.evaluateAndEnsureScanning(trigger, currentScanPrereqs())
@@ -1541,6 +1566,7 @@ private fun CanBagiAppRoot() {
                     scanCoordinator.subscribeFollow(followTarget.kisaIdHex, followSampleHandler)
                     while (true) {
                         delay(1_000L)
+                        scanCoordinator.refreshFollowScanIfStalled()
                         val ticked = followCtrl.tick()
                         if (ticked.indicator != lastLoggedIndicator) {
                             sessionRecorder.record(
@@ -1893,7 +1919,7 @@ private fun CanBagiAppRoot() {
                                         sessionRangeMeters = sessionRangeMeters,
                                         isNeverForLocationVariant = SpikeConfig.IS_NEVER_FOR_LOCATION_VARIANT,
                                         scanStartedWithoutLocationPerm = SpikeConfig.IS_NEVER_FOR_LOCATION_VARIANT && scanUiStatus.isScanning,
-                                        previousProcessHintLine = previousProcessHint.formatLine(),
+                                        previousProcessHintLine = resolvedPrevProcessHintLine,
                                         outboxPendingCount = ob.pendingCount,
                                         outboxOldestAgeSec = ob.oldestPendingAgeSec,
                                         configuredSosTxPower = txPowerPolicy.effectiveSosTxPower().reportCode,
@@ -1903,7 +1929,8 @@ private fun CanBagiAppRoot() {
                                         anchorEpochMs = anchorEpochMs,
                                         anchorMonotonicMs = anchorMonotonicMs,
                                         lastExitInfoLine = lastExitInfoSummary,
-                                        lastCrashLine = lastCrashSummary
+                                        lastCrashLine = lastCrashSummary,
+                                        referenceNowMs = SystemClock.elapsedRealtime()
                                     )
                                 },
                                 onShareReport = {
@@ -1953,7 +1980,7 @@ private fun CanBagiAppRoot() {
                                             sessionRangeMeters = sessionRangeMeters,
                                             isNeverForLocationVariant = SpikeConfig.IS_NEVER_FOR_LOCATION_VARIANT,
                                             scanStartedWithoutLocationPerm = SpikeConfig.IS_NEVER_FOR_LOCATION_VARIANT && scanUiStatus.isScanning,
-                                            previousProcessHintLine = previousProcessHint.formatLine(),
+                                            previousProcessHintLine = resolvedPrevProcessHintLine,
                                             outboxPendingCount = ob.pendingCount,
                                             outboxOldestAgeSec = ob.oldestPendingAgeSec,
                                             advExperimentTableText = advExperimentState.tableText,
@@ -1964,7 +1991,8 @@ private fun CanBagiAppRoot() {
                                             anchorEpochMs = anchorEpochMs,
                                             anchorMonotonicMs = anchorMonotonicMs,
                                             lastExitInfoLine = lastExitInfoSummary,
-                                            lastCrashLine = lastCrashSummary
+                                            lastCrashLine = lastCrashSummary,
+                                            referenceNowMs = SystemClock.elapsedRealtime()
                                         )
                                         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", reportFile)
                                         val share = Intent(Intent.ACTION_SEND).apply {
@@ -2055,7 +2083,15 @@ private fun CanBagiAppRoot() {
                                 victimUiState = victimController.cancelSosAndStop()
                                 powerRuntimeController.onSosStopped()
                                 ProtectionDesiredStore.setDesired(context, false)
-                                ProtectionModeService.stop(context)
+                                val keepVolunteerFgs = consentRecord.accepted &&
+                                    missingPermissions.isEmpty() &&
+                                    liveBluetoothEnabled &&
+                                    relayEnabled
+                                if (keepVolunteerFgs) {
+                                    ProtectionModeService.startVolunteerListening(context)
+                                } else {
+                                    ProtectionModeService.stop(context)
+                                }
                                 stoppedFeedbackVisible = true
                             },
                             onMarkSafe = {
@@ -2064,7 +2100,15 @@ private fun CanBagiAppRoot() {
                                 victimUiState = victimController.markSafeAndStop()
                                 powerRuntimeController.onSosStopped()
                                 ProtectionDesiredStore.setDesired(context, false)
-                                ProtectionModeService.stop(context)
+                                val keepVolunteerFgs = consentRecord.accepted &&
+                                    missingPermissions.isEmpty() &&
+                                    liveBluetoothEnabled &&
+                                    relayEnabled
+                                if (keepVolunteerFgs) {
+                                    ProtectionModeService.startVolunteerListening(context)
+                                } else {
+                                    ProtectionModeService.stop(context)
+                                }
                                 stoppedFeedbackVisible = true
                             },
                             warningBanner = warningBanner,
@@ -2109,10 +2153,20 @@ private fun CanBagiAppRoot() {
                             stoppedFeedbackVisible = stoppedFeedbackVisible,
                             showDevGear = BuildConfig.DEBUG,
                             onOpenDevSettings = {
+                                val ob = uploadDiagnostics.snapshotOutbox(localStore)
                                 sessionSummary = sessionRecorder.computeSummary(
                                     externalIntervalStats = scanCoordinator.intervalTracker.allStats(),
                                     externalTierDurationsMs = powerRuntimeController.tierDurationsMs(),
                                     serverConfigured = serverUrl.isNotBlank(),
+                                    userNote = sessionUserNote,
+                                    sosScanPolicyCode = configuredSosScanPolicy.code,
+                                    sessionRole = sessionRole,
+                                    sessionRangeMeters = sessionRangeMeters,
+                                    isNeverForLocationVariant = SpikeConfig.IS_NEVER_FOR_LOCATION_VARIANT,
+                                    scanStartedWithoutLocationPerm = SpikeConfig.IS_NEVER_FOR_LOCATION_VARIANT && scanUiStatus.isScanning,
+                                    previousProcessHintLine = resolvedPrevProcessHintLine,
+                                    outboxPendingCount = ob.pendingCount,
+                                    outboxOldestAgeSec = ob.oldestPendingAgeSec,
                                     buildInfoLine = buildInfoLabel,
                                     anchorEpochMs = anchorEpochMs,
                                     anchorMonotonicMs = anchorMonotonicMs,
@@ -2120,7 +2174,8 @@ private fun CanBagiAppRoot() {
                                     lastCrashLine = lastCrashSummary,
                                     configuredStoreBackend = AppLocalStoreProvider.activeStoreBackendLabel,
                                     configuredSosTxPower = txPowerPolicy.effectiveSosTxPower().reportCode,
-                                    configuredCarrierTxPower = txPowerPolicy.effectiveCarrierTxPower().reportCode
+                                    configuredCarrierTxPower = txPowerPolicy.effectiveCarrierTxPower().reportCode,
+                                    referenceNowMs = SystemClock.elapsedRealtime()
                                 )
                                 showDevPanel = true
                             }

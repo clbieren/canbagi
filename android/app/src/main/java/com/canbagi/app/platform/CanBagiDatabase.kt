@@ -89,6 +89,9 @@ interface CanBagiDao {
 
     @Query("SELECT COUNT(*) FROM acks WHERE itemKey = :key")
     fun countAck(key: String): Int
+
+    @Query("SELECT itemKey FROM acks")
+    fun getAckedKeys(): List<String>
 }
 
 @Database(
@@ -136,9 +139,11 @@ class RoomSqlCipherLocalStore(
     private val dao = db.dao()
     private val ttlMs = config.ttlMs
     private val policyDelegate = InMemoryMessageStore(config)
+    private val ackedKeys = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     init {
-        // Başlangıçta mevcut kayıtları bellek içi politika indeksine yükle
+        // Başlangıçta mevcut kayıtları ve ACK anahtarlarını bellek içi indekse yükle
+        ackedKeys.addAll(dao.getAckedKeys())
         for (e in dao.getAllMessages()) {
             policyDelegate.upsert(
                 StoredMessageRecord(
@@ -165,12 +170,23 @@ class RoomSqlCipherLocalStore(
     }
 
     override fun upsert(record: StoredMessageRecord, nowMs: Long): UpsertResult {
+        val beforeKeys = policyDelegate.allRecords().map { it.key }.toSet()
         val result = policyDelegate.upsert(record, nowMs)
-        if (result == UpsertResult.INSERTED || result == UpsertResult.UPDATED_NEWER_SEQ) {
-            policyDelegate.findByKey(record.key)?.let { saved ->
-                val entity = saved.toEntity()
-                writeExecutor.execute {
-                    runCatching {
+        val afterKeys = policyDelegate.allRecords().map { it.key }.toSet()
+        val removedKeys = (beforeKeys - afterKeys).toList()
+        val savedEntity = if (result == UpsertResult.INSERTED || result == UpsertResult.UPDATED_NEWER_SEQ) {
+            policyDelegate.findByKey(record.key)?.toEntity()
+        } else {
+            null
+        }
+        if (savedEntity != null || removedKeys.isNotEmpty()) {
+            writeExecutor.execute {
+                runCatching {
+                    for (removedKey in removedKeys) {
+                        dao.deleteMessage(removedKey)
+                        dao.deleteOutbox(removedKey)
+                    }
+                    savedEntity?.let { entity ->
                         dao.upsertMessage(entity)
                         dao.insertOutbox(OutboxEntity(entity.recordKey, retryCount = 0, nextAttemptMs = nowMs))
                     }
@@ -218,6 +234,19 @@ class RoomSqlCipherLocalStore(
         return ok
     }
 
+    override fun remove(key: String): Boolean {
+        val removed = policyDelegate.remove(key)
+        if (removed) {
+            writeExecutor.execute {
+                runCatching {
+                    dao.deleteMessage(key)
+                    dao.deleteOutbox(key)
+                }
+            }
+        }
+        return removed
+    }
+
     override fun count(): Int = policyDelegate.count()
     override fun totalPayloadBytes(): Long = policyDelegate.totalPayloadBytes()
 
@@ -228,9 +257,10 @@ class RoomSqlCipherLocalStore(
         }
     }
 
-    override fun pendingSightingIds(): List<String> = dao.getSightingIds()
+    override fun pendingSightingIds(): List<String> = dao.getSightingIds().filter { !ackedKeys.contains(it) }
 
     override fun recordServerAck(itemKey: String, ackedAtMs: Long) {
+        ackedKeys.add(itemKey)
         writeExecutor.execute {
             runCatching {
                 dao.insertAck(AckEntity(itemKey, ackedAtMs))
@@ -239,7 +269,7 @@ class RoomSqlCipherLocalStore(
         }
     }
 
-    override fun isAcked(itemKey: String): Boolean = dao.countAck(itemKey) > 0
+    override fun isAcked(itemKey: String): Boolean = ackedKeys.contains(itemKey)
 
     private fun StoredMessageRecord.toEntity() = MessageEntity(
         recordKey = key,

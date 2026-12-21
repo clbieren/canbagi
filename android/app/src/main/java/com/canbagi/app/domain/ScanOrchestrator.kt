@@ -187,6 +187,8 @@ class ScanOrchestrator(
 
     @Volatile
     private var firstScanRecorded: Boolean = false
+    @Volatile
+    private var lastBlockedReasonCode: String? = null
     private val _listeningUi = MutableStateFlow(ScanListeningUiState())
     val listeningUi: StateFlow<ScanListeningUiState> = _listeningUi.asStateFlow()
 
@@ -224,6 +226,7 @@ class ScanOrchestrator(
                 recordBlocked(ScanBlockReason.GUARD_WAITING, ScanBlockReason.GUARD_WAITING.codePrefix, ScanBlockReason.GUARD_WAITING.shortTr, trigger, prereqs, nowMs)
             }
             startedOrKept || scanCoordinator.isScanActive() -> {
+                lastBlockedReasonCode = null
                 if (onboardingFlowTracker != null) {
                     onboardingFlowTracker.markFirstScanStarted()
                 } else if (!firstScanRecorded) {
@@ -280,16 +283,19 @@ class ScanOrchestrator(
         prereqs: ScanPrerequisites,
         nowMs: Long
     ): ScanListeningUiState {
-        sessionRecorder?.record(
-            nowMs,
-            SessionEventType.SCAN_START_BLOCKED,
-            "reason" to reasonCode,
-            "trigger" to trigger.name,
-            "bt" to prereqs.bluetoothEnabled,
-            "loc" to prereqs.locationEnabled,
-            "missing_perms" to prereqs.missingPermissions.size,
-            "consent" to prereqs.consentAccepted
-        )
+        if (lastBlockedReasonCode != reasonCode) {
+            lastBlockedReasonCode = reasonCode
+            sessionRecorder?.record(
+                nowMs,
+                SessionEventType.SCAN_START_BLOCKED,
+                "reason" to reasonCode,
+                "trigger" to trigger.name,
+                "bt" to prereqs.bluetoothEnabled,
+                "loc" to prereqs.locationEnabled,
+                "missing_perms" to prereqs.missingPermissions.size,
+                "consent" to prereqs.consentAccepted
+            )
+        }
         val st = ScanListeningUiState(
             isGreenListening = false,
             blockReason = reason,

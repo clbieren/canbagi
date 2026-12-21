@@ -79,7 +79,7 @@ data class RawRadioSnapshot(
             scanSettingsSnapshot?.let { add(it.formatLine()) }
             add("Ham BLE geri cagri turu: $cbKindLabel")
             add("Ham paket: toplam=$totalRawPackets, ortanca=${rawMedianIntervalMs ?: "NA"}ms, P90=${rawP90IntervalMs ?: "NA"}ms, maks_sessizlik=${rawLongestSilenceMs}ms")
-            add("Saniye basina ham paket: ortanca=${"%.1f".format(rawPacketsPerSecMedian)}, P90=${"%.1f".format(rawPacketsPerSecP90)}")
+            add("Saniye basina ham paket: ortanca=${String.format(java.util.Locale.US, "%.1f", rawPacketsPerSecMedian)}, P90=${String.format(java.util.Locale.US, "%.1f", rawPacketsPerSecP90)}")
             add("kisa_id basina ham paket: $perKisa")
             add("Eleme hunisi: ham=$totalRawPackets -> sirket_kimligi=$passedCompanyIdCount (elenen=$droppedCompanyIdCount) -> mini_beacon=$passedMiniBeaconCount (elenen=$droppedMiniBeaconCount) -> aggregator=$passedAggregatorCount (elenen=$droppedAggregatorCount) -> liste=$listedCount")
             add("Mini-beacon eleme nedenleri: $dropStr")

@@ -167,7 +167,12 @@ class GattRetryCoordinator(
                         }
                     } else {
                         busy = false
-                        onResult(Result.failure(RuntimeException("GATT status=${outcome.statusCode}: ${outcome.reason}")))
+                        val msg = if (outcome.reason.startsWith("GATT status=")) {
+                            outcome.reason
+                        } else {
+                            "GATT status=${outcome.statusCode}: ${outcome.reason}"
+                        }
+                        onResult(Result.failure(RuntimeException(msg)))
                     }
                 }
             }

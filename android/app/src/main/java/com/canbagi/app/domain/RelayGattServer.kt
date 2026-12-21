@@ -58,33 +58,36 @@ class RelayGattSessionHandler(
     private var preparedTransferIdx: Int = 0
     private val reassembler = RelayChunkReassembler(maxReassembledBytes = config.maxTransferResponseBytes)
     private val peerRates = HashMap<String, PeerRateBucket>()
+    private val mtuByPeer = HashMap<String, Int>()
 
     fun onConnectionStateChanged(rawPeerAddress: String, connected: Boolean) {
         val hash = hash4Hex(rawPeerAddress)
         synchronized(lock) {
             expireSessionIfTimedOutLocked(clock.monotonicMs())
             if (connected) {
-                if (activePeerHash == null) {
-                    beginSessionLocked(hash, clock.monotonicMs())
-                    onLogPeerEvent("SYNC_GATT_CONNECT", hash, "connected")
-                } else if (activePeerHash != hash) {
-                    onLogPeerEvent("SYNC_GATT_BUSY_REJECT", hash, "busy")
+                // Salt ACL bağlantısı (örn. giden client bağlantısının kapanma kuyruğu) oturum kilidini tutmaz;
+                // gerçek SYNC oturumu ilk okuma/yazma isteğinde alınır.
+                onLogPeerEvent("SYNC_GATT_CONNECT", hash, "connected")
+            } else {
+                mtuByPeer.remove(hash)
+                if (activePeerHash == hash) {
+                    clearActiveSessionLocked()
+                    onLogPeerEvent("SYNC_GATT_DISCONNECT", hash, "disconnected")
                 }
-            } else if (activePeerHash == hash) {
-                clearActiveSessionLocked()
-                onLogPeerEvent("SYNC_GATT_DISCONNECT", hash, "disconnected")
             }
         }
     }
 
     fun onMtuChanged(rawPeerAddress: String, mtu: Int) {
         val hash = hash4Hex(rawPeerAddress)
+        val chunkBytes = (mtu - 3).coerceIn(
+            RelayTransportChunker.MIN_CHUNK_BYTES,
+            RelayTransportChunker.DEFAULT_MAX_CHUNK_BYTES
+        )
         synchronized(lock) {
+            mtuByPeer[hash] = chunkBytes
             if (activePeerHash == hash) {
-                activeMaxChunkBytes = (mtu - 3).coerceIn(
-                    RelayTransportChunker.MIN_CHUNK_BYTES,
-                    RelayTransportChunker.DEFAULT_MAX_CHUNK_BYTES
-                )
+                activeMaxChunkBytes = chunkBytes
             }
         }
     }
@@ -215,7 +218,7 @@ class RelayGattSessionHandler(
     private fun beginSessionLocked(hash: String, nowMs: Long) {
         activePeerHash = hash
         activeSessionStartMs = nowMs
-        activeMaxChunkBytes = RelayTransportChunker.DEFAULT_MAX_CHUNK_BYTES
+        activeMaxChunkBytes = mtuByPeer[hash] ?: RelayTransportChunker.DEFAULT_MAX_CHUNK_BYTES
         summaryReadQueue = emptyList()
         summaryReadIdx = 0
         preparedTransferQueue = emptyList()
@@ -269,38 +272,46 @@ class RelayGattSessionHandler(
  * bir sonraki servis (`SYNC_SERVICE_UUID`) mutlaka önceki servisin `onServiceAdded` geri çağrısından sonra eklenir.
  */
 class GattServerServiceQueue<T>(
-    private val addServiceAction: (T) -> Boolean
+    private val addServiceAction: (T) -> Boolean,
+    private val onAllServicesAdded: () -> Unit = {}
 ) {
     private val lock = Any()
     private val pending = ArrayDeque<T>()
     private var inFlight = false
+    private var cleared = false
 
     fun enqueueAll(services: List<T>) {
+        var doneNow = false
         synchronized(lock) {
+            cleared = false
             pending.clear()
             pending.addAll(services)
             inFlight = false
-            dispatchNextLocked()
+            doneNow = dispatchNextLocked()
         }
+        if (doneNow) onAllServicesAdded()
     }
 
     fun onServiceAdded(status: Int) {
+        var doneNow = false
         synchronized(lock) {
             inFlight = false
-            if (pending.isNotEmpty()) {
-                dispatchNextLocked()
+            if (!cleared) {
+                doneNow = dispatchNextLocked()
             }
         }
+        if (doneNow) onAllServicesAdded()
     }
 
     fun clear() {
         synchronized(lock) {
+            cleared = true
             pending.clear()
             inFlight = false
         }
     }
 
-    private fun dispatchNextLocked() {
+    private fun dispatchNextLocked(): Boolean {
         while (!inFlight && pending.isNotEmpty()) {
             val next = pending.removeFirst()
             inFlight = true
@@ -309,5 +320,6 @@ class GattServerServiceQueue<T>(
                 inFlight = false
             }
         }
+        return !inFlight && pending.isEmpty() && !cleared
     }
 }

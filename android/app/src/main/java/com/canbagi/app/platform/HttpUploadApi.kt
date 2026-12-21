@@ -153,8 +153,17 @@ class HttpUploadApi(
                 }
             } catch (e: Exception) {
                 lastDurationMs = (System.nanoTime() - startMs) / 1_000_000L
-                lastFailureReason = UploadErrorClassifier.fromException(e, urlBlank = false)
-                if (attempt == maxRetries) return VerifiedUploadOutcome.TransientError(e.message ?: "Ağ hatası")
+                val classified = UploadErrorClassifier.fromException(e, urlBlank = false)
+                lastFailureReason = classified
+                val isTransportDown = classified == UploadFailureReason.CONNECT_REFUSED ||
+                    classified == UploadFailureReason.DNS_ERROR ||
+                    classified == UploadFailureReason.TIMEOUT
+                if (attempt == maxRetries) {
+                    return VerifiedUploadOutcome.TransientError(
+                        detail = e.message ?: "Ağ hatası",
+                        abortBatch = isTransportDown
+                    )
+                }
             }
 
             if (attempt < maxRetries) {
@@ -163,7 +172,10 @@ class HttpUploadApi(
             }
         }
         lastDurationMs = (System.nanoTime() - startMs) / 1_000_000L
-        return VerifiedUploadOutcome.TransientError("Yükleme denemeleri tükendi")
+        val isTransportDown = lastFailureReason == UploadFailureReason.CONNECT_REFUSED ||
+            lastFailureReason == UploadFailureReason.DNS_ERROR ||
+            lastFailureReason == UploadFailureReason.TIMEOUT
+        return VerifiedUploadOutcome.TransientError("Yükleme denemeleri tükendi", abortBatch = isTransportDown)
     }
 
     private fun resolveAckFromUploadResponse(itemKey: String, uploadBody: String): ServerAckEnvelope? {

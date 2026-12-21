@@ -208,6 +208,8 @@ class VictimSosController(
     private var sosStartedMs: Long = 0L
     private var lastLocationPacketUpdateMs: Long = 0L
     private var latestMiniBytes: ByteArray? = null
+    private var lastMiniAgeMinutes: Int = 0
+    private var lastMiniBatteryStep: Int? = null
     private var lastEffectiveAccMeters: Int? = null
     private var lastCancelledMessageId: ByteArray? = null
     private var lastCancelledSeq: Int = 0
@@ -319,6 +321,9 @@ class VictimSosController(
             } else {
                 currentAdvModeDecision.mode.approxIntervalMs
             }
+            if (profile.gattServerEnabled && !gattServer.isRunning()) {
+                gattServer.startServer { latestFullPacketBytes }
+            }
             val advStarted = advertiser.startAdvertising(
                 miniBeaconBytes = mini,
                 fullPacketBytes = full,
@@ -327,9 +332,6 @@ class VictimSosController(
             )
             if (advStarted) {
                 recordAdvStartIfNeeded(nowMs, intervalMs)
-            }
-            if (profile.gattServerEnabled && !gattServer.isRunning()) {
-                gattServer.startServer { latestFullPacketBytes }
             }
             val msgHex = lifecycle.activeMessageId?.take(3)?.joinToString("") { "%02x".format(it) } ?: "none"
             sessionRecorder?.record(
@@ -372,8 +374,9 @@ class VictimSosController(
      */
     fun applyAdvertiseModeDecision(decision: AdvertiseModeDecision, effectiveIntervalMs: Long = decision.mode.approxIntervalMs) {
         if (!uiState.protectionModeActive) return
-        val mini = latestMiniBytes ?: return
         val full = latestFullPacketBytes ?: return
+        val mini = rebuildMiniBeaconBytes(clock.monotonicMs()) ?: latestMiniBytes ?: return
+        latestMiniBytes = mini
         currentAdvModeDecision = decision
         val mode = AdvertisingStrategySelector.select(hardwareProfile)
         advertiser.startAdvertising(
@@ -382,6 +385,64 @@ class VictimSosController(
             intervalMs = effectiveIntervalMs,
             mode = mode
         )
+    }
+
+    /**
+     * Donanım duplicate-filter önbelleğini kırmak ve yayınlanan age_min/pil değerlerini canlı tutmak için
+     * aktif SOS sırasında seq artırmadan veya tombstone üretmeden mini-beacon baytlarını yeniler.
+     */
+    fun refreshActiveMiniBeaconIfNeeded(nowMs: Long = clock.monotonicMs()): Boolean {
+        if (!uiState.protectionModeActive) return false
+        if (lifecycle.state != SosState.ACTIVE && lifecycle.state != SosState.PENDING_SEND) return false
+        val full = latestFullPacketBytes ?: return false
+        val ageMin = SeqWrapHelper.saturateAgeMinutes(((nowMs - sosStartedMs).coerceAtLeast(0L)) / 60_000L)
+        val batteryStep = uiState.batteryPercent?.let {
+            kotlin.math.round(it / com.canbagi.protocol.ProtocolConstants.MINI_BATTERY_STEP_PERCENT.toDouble())
+                .toInt()
+                .coerceIn(0, com.canbagi.protocol.ProtocolConstants.MINI_BATTERY_STEP_MAX)
+        }
+        if (ageMin == lastMiniAgeMinutes && batteryStep == lastMiniBatteryStep) return false
+        val mini = rebuildMiniBeaconBytes(nowMs) ?: return false
+        latestMiniBytes = mini
+        val profile = powerStateMachine.updateBattery(uiState.batteryPercent ?: 50, isCharging = uiState.isCharging)
+        val elapsedMs = (nowMs - sosStartedMs).coerceAtLeast(0L)
+        val intervalMs = if (profile.tier.rank <= PowerTier.TIER_LOW_15_30.rank && elapsedMs >= advModeConfig.fastDiscoveryDurationMs && !isCharging) {
+            profile.advIntervalMs
+        } else {
+            currentAdvModeDecision.mode.approxIntervalMs
+        }
+        val mode = AdvertisingStrategySelector.select(hardwareProfile)
+        return advertiser.startAdvertising(
+            miniBeaconBytes = mini,
+            fullPacketBytes = full,
+            intervalMs = intervalMs,
+            mode = mode
+        )
+    }
+
+    private fun rebuildMiniBeaconBytes(nowMs: Long): ByteArray? {
+        val mid = lifecycle.activeMessageId ?: return null
+        val key = deviceKeyProvider()
+        val kisaId = KisaIdDeriver.derive(key, mid)
+        val ageMin = SeqWrapHelper.saturateAgeMinutes(((nowMs - sosStartedMs).coerceAtLeast(0L)) / 60_000L)
+        val miniBeacon = MiniBeacon(
+            isTest = isTestBuild,
+            peopleCount = uiState.peopleCount,
+            batteryPercent = uiState.batteryPercent,
+            accuracyMeters = lastEffectiveAccMeters,
+            kisaId = kisaId,
+            seq = lifecycle.currentSeq,
+            ageMinutes = ageMin,
+            location = activeLocation?.point,
+            fullPacketAvailable = true
+        )
+        lastMiniAgeMinutes = ageMin
+        lastMiniBatteryStep = uiState.batteryPercent?.let {
+            kotlin.math.round(it / com.canbagi.protocol.ProtocolConstants.MINI_BATTERY_STEP_PERCENT.toDouble())
+                .toInt()
+                .coerceIn(0, com.canbagi.protocol.ProtocolConstants.MINI_BATTERY_STEP_MAX)
+        }
+        return MiniBeaconCodec.encode(miniBeacon, key, privacyMode)
     }
 
     /**
@@ -603,6 +664,12 @@ class VictimSosController(
         )
         val miniBytes = MiniBeaconCodec.encode(miniBeacon, deviceKeyProvider(), privacyMode)
         latestMiniBytes = miniBytes
+        lastMiniAgeMinutes = emission.packet.ageMinutes
+        lastMiniBatteryStep = uiState.batteryPercent?.let {
+            kotlin.math.round(it / com.canbagi.protocol.ProtocolConstants.MINI_BATTERY_STEP_PERCENT.toDouble())
+                .toInt()
+                .coerceIn(0, com.canbagi.protocol.ProtocolConstants.MINI_BATTERY_STEP_MAX)
+        }
         lastEffectiveAccMeters = effectiveAccuracyMeters
         val mode = AdvertisingStrategySelector.select(hardwareProfile)
         val profile = powerStateMachine.updateBattery(uiState.batteryPercent ?: 50, isCharging = uiState.isCharging)
@@ -619,6 +686,9 @@ class VictimSosController(
         } else {
             advDecision.mode.approxIntervalMs
         }
+        if (profile.gattServerEnabled && !gattServer.isRunning()) {
+            gattServer.startServer { latestFullPacketBytes }
+        }
         val advStarted = advertiser.startAdvertising(
             miniBeaconBytes = miniBytes,
             fullPacketBytes = emission.encodedBytes,
@@ -627,9 +697,6 @@ class VictimSosController(
         )
         if (advStarted) {
             recordAdvStartIfNeeded(clock.monotonicMs(), effectiveIntervalMs)
-        }
-        if (profile.gattServerEnabled && !gattServer.isRunning()) {
-            gattServer.startServer { latestFullPacketBytes }
         }
         return advStarted
     }

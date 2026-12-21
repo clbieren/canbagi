@@ -43,7 +43,8 @@ class CanBagiSdk {
         val config: CanBagiSdkConfig,
         val store: LocalStore,
         val syncer: VerifiedOutboxSyncer,
-        val registrationClient: DeviceRegistrationClient
+        val registrationClient: DeviceRegistrationClient,
+        val unobserveConnectivity: () -> Unit
     )
 
     private val runtimeRef = AtomicReference<Runtime?>(null)
@@ -60,6 +61,7 @@ class CanBagiSdk {
         val cleanConfig = config.copy(serverBaseUrl = validated)
         val store = AppLocalStoreProvider.get(appCtx)
         val connectivity = AndroidConnectivityMonitor(appCtx)
+        val unobserveConnectivity = connectivity.observeConnectivity {}
         val uploadApi = HttpUploadApi(
             baseUrl = cleanConfig.serverBaseUrl,
             allowInsecureHttpForTest = cleanConfig.allowInsecureHttpForTest,
@@ -78,7 +80,8 @@ class CanBagiSdk {
             baseUrl = cleanConfig.serverBaseUrl,
             allowInsecureHttpForTest = cleanConfig.allowInsecureHttpForTest
         )
-        runtimeRef.set(Runtime(appCtx, cleanConfig, store, syncer, regClient))
+        val prev = runtimeRef.getAndSet(Runtime(appCtx, cleanConfig, store, syncer, regClient, unobserveConnectivity))
+        prev?.unobserveConnectivity?.invoke()
     }
 
     fun status(): CanBagiSdkStatus {
@@ -114,6 +117,6 @@ class CanBagiSdk {
     }
 
     fun shutdown() {
-        runtimeRef.set(null)
+        runtimeRef.getAndSet(null)?.unobserveConnectivity?.invoke()
     }
 }

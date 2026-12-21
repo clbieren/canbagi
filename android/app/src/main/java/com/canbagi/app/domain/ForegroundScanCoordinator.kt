@@ -160,6 +160,12 @@ class ForegroundScanCoordinator(
     @Volatile
     private var followListener: ((Int) -> Unit)? = null
 
+    @Volatile
+    private var lastScanStartMs: Long = 0L
+
+    @Volatile
+    private var lastFollowSampleMs: Long? = null
+
     fun isScanActive(): Boolean = scanner.isScanning()
 
     fun setConsentAccepted(accepted: Boolean) {
@@ -207,6 +213,7 @@ class ForegroundScanCoordinator(
     fun subscribeFollow(kisaIdHex: String, listener: (Int) -> Unit) {
         followTargetKisaIdHex = kisaIdHex.trim().lowercase()
         followListener = listener
+        lastFollowSampleMs = clock.monotonicMs()
     }
 
     fun isFollowSubscribedTo(kisaIdHex: String): Boolean {
@@ -217,6 +224,24 @@ class ForegroundScanCoordinator(
     fun unsubscribeFollow() {
         followTargetKisaIdHex = null
         followListener = null
+        lastFollowSampleMs = null
+    }
+
+    /**
+     * Ara ekranında donanım duplicate-filter nedeniyle örnek akışı durduğunda
+     * ScanRestartGuard sınırlarına uyarak ön plan taramasını seyrek aralıkla yeniler.
+     */
+    fun refreshFollowScanIfStalled(
+        nowMs: Long = clock.monotonicMs(),
+        stallThresholdMs: Long = 10_000L,
+        minRefreshGapMs: Long = 12_000L
+    ): Boolean {
+        if (!inForeground || !consentAccepted || !isBluetoothEnabled()) return false
+        if (followListener == null || activeProfile != ScanProfile.FOREGROUND_REALTIME || retryScheduled) return false
+        val lastSample = lastFollowSampleMs ?: lastScanStartMs
+        if ((nowMs - lastSample) < stallThresholdMs) return false
+        if ((nowMs - lastScanStartMs) < minRefreshGapMs) return false
+        return startWithProfile(ScanProfile.FOREGROUND_REALTIME)
     }
 
     fun latestRssiSnapshot(): Map<String, Int> = latestRssiMap.toMap()
@@ -331,6 +356,7 @@ class ForegroundScanCoordinator(
         }
         if (started) {
             val nowMs = clock.monotonicMs()
+            lastScanStartMs = nowMs
             activeProfile = profile
             if (prevProfile != null && prevProfile != profile) {
                 profileTransitionTimestamps.addLast(nowMs)
@@ -372,11 +398,15 @@ class ForegroundScanCoordinator(
         } else {
             rawMetricsTracker?.onMiniBeaconDecision(null, nowMs)
             rawMetricsTracker?.onDroppedMiniBeaconPayload(frame.manufacturerData, requireTestFlag = true)
+            return
         }
         val target = followTargetKisaIdHex
         val listener = followListener
-        val matchFollow = target != null && listener != null && kisaIdHex != null &&
+        val matchFollow = target != null && listener != null &&
             (kisaIdHex == target || kisaIdHex.startsWith(target))
+        if (matchFollow) {
+            lastFollowSampleMs = nowMs
+        }
 
         onBeaconFrame(frame, kisaIdHex)
         if (matchFollow) {

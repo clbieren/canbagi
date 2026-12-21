@@ -241,16 +241,19 @@ object DirectUploadOutcomeRecorder {
         detailNote: String? = null,
         durationMs: Long = 0L,
         isOnline: Boolean = true,
-        enqueueWorkManagerFallback: () -> Unit = {}
+        enqueueWorkManagerFallback: () -> Unit = {},
+        attemptAlreadyRecorded: Boolean = false
     ) {
-        val resolvedAttemptMs = attemptMs ?: (nowMs - durationMs).coerceAtLeast(0L)
-        sessionRecorder?.record(
-            resolvedAttemptMs,
-            SessionEventType.UPLOAD_ATTEMPT,
-            "reason" to reason,
-            "pending" to pendingCount,
-            "result" to "STARTED"
-        )
+        if (!attemptAlreadyRecorded) {
+            val resolvedAttemptMs = attemptMs ?: (nowMs - durationMs).coerceAtLeast(0L)
+            sessionRecorder?.record(
+                resolvedAttemptMs,
+                SessionEventType.UPLOAD_ATTEMPT,
+                "reason" to reason,
+                "pending" to pendingCount,
+                "result" to "STARTED"
+            )
+        }
         sessionRecorder?.record(
             nowMs,
             SessionEventType.UPLOAD_RESULT,

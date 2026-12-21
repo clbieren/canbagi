@@ -59,7 +59,8 @@ import java.security.MessageDigest
  * Faz 2 B3 + Faz 13 G3 — M1 (Legacy startAdvertising) stratejisi (CİHAZ TESTİ BEKLİYOR).
  */
 class AndroidLegacyAdvertiserStrategy(
-    private val context: Context
+    private val context: Context,
+    private val sessionRecorder: SessionRecorder? = null
 ) : AdvertiserStrategy {
     override val strategyKind = AdvertiserApiStrategy.LEGACY_START_ADVERTISING
     private var advCallback: AdvertiseCallback? = null
@@ -109,6 +110,13 @@ class AndroidLegacyAdvertiserStrategy(
                 lastFailureCodeVal = errorCode
                 stoppedByCallbackVal = true
                 BleErrorTracker.recordAdvertiseFailure(errorCode)
+                sessionRecorder?.record(
+                    android.os.SystemClock.elapsedRealtime(),
+                    SessionEventType.ADV_FAILURE,
+                    "api" to "LEGACY",
+                    "code" to errorCode,
+                    "desc" to com.canbagi.app.domain.AdvertiseFailureCodes.describe(errorCode)
+                )
                 android.util.Log.w(
                     SpikeConfig.LOG_TAG,
                     "ADV_START_FAILURE code=$errorCode ${com.canbagi.app.domain.AdvertiseFailureCodes.describe(errorCode)}"
@@ -274,7 +282,7 @@ class AndroidBleAdvertiser(
 ) : BleAdvertiser {
     private val delegate = DelegatingBleAdvertiser(
         configuredStrategy = defaultStrategy,
-        legacyStrategy = AndroidLegacyAdvertiserStrategy(context),
+        legacyStrategy = AndroidLegacyAdvertiserStrategy(context, sessionRecorder),
         advSetStrategy = AndroidAdvertisingSetStrategy(context, sessionRecorder)
     )
 
@@ -371,8 +379,10 @@ class AndroidBleScanner(
         }
         stopScanning()
 
+        val expectedVf = if (com.canbagi.app.BuildConfig.DEBUG) 0x11.toByte() else 0x10.toByte()
+        val vfMask = 0xF1.toByte()
         val filter = ScanFilter.Builder()
-            .setManufacturerData(SpikeConfig.TEST_COMPANY_ID, byteArrayOf())
+            .setManufacturerData(SpikeConfig.TEST_COMPANY_ID, byteArrayOf(expectedVf), byteArrayOf(vfMask))
             .build()
         val syncFilter = ScanFilter.Builder()
             .setServiceUuid(ParcelUuid(SpikeConfig.SYNC_SERVICE_UUID))
@@ -380,13 +390,19 @@ class AndroidBleScanner(
         val isRealtime = params.profile == com.canbagi.app.domain.ScanProfile.FOREGROUND_REALTIME
         val mode = if (isRealtime) ScanSettings.SCAN_MODE_LOW_LATENCY else ScanSettings.SCAN_MODE_LOW_POWER
         val reportDelay = if (isRealtime) 0L else params.reportDelayMs.coerceIn(0L, 5_000L)
+        val useMaxMatches = isRealtime || params.filterStrategy == com.canbagi.app.domain.ScanFilterStrategy.HARDWARE_COMPANY_ID_MAX_MATCHES
+        val supportsExtScan = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
         val settingsBuilder = ScanSettings.Builder()
             .setScanMode(mode)
             .setCallbackType(ScanSettings.CALLBACK_TYPE_ALL_MATCHES)
             .setMatchMode(ScanSettings.MATCH_MODE_AGGRESSIVE)
             .setReportDelay(reportDelay)
-        if (params.filterStrategy == com.canbagi.app.domain.ScanFilterStrategy.HARDWARE_COMPANY_ID_MAX_MATCHES) {
+        if (useMaxMatches) {
             settingsBuilder.setNumOfMatches(ScanSettings.MATCH_NUM_MAX_ADVERTISEMENT)
+        }
+        if (supportsExtScan) {
+            settingsBuilder.setLegacy(false)
+            settingsBuilder.setPhy(ScanSettings.PHY_LE_ALL_SUPPORTED)
         }
         rawMetricsTracker?.recordScanSettingsSnapshot(
             com.canbagi.app.domain.ScanSettingsSnapshot(
@@ -395,9 +411,9 @@ class AndroidBleScanner(
                 filterKind = params.filterStrategy.name,
                 callbackType = "ALL_MATCHES",
                 matchMode = "AGGRESSIVE",
-                numOfMatches = if (params.filterStrategy == com.canbagi.app.domain.ScanFilterStrategy.HARDWARE_COMPANY_ID_MAX_MATCHES) "MAX_ADVERTISEMENT" else "DEFAULT",
-                legacyOnly = false,
-                phy = "ALL_SUPPORTED"
+                numOfMatches = if (useMaxMatches) "MAX_ADVERTISEMENT" else "DEFAULT",
+                legacyOnly = !supportsExtScan,
+                phy = if (supportsExtScan) "ALL_SUPPORTED" else "LE_1M"
             )
         )
         val settings = settingsBuilder.build()
@@ -560,19 +576,30 @@ class AndroidGattServerTransport(
     private val sessionRecorder: SessionRecorder? = null
 ) : GattServerTransport {
     private var server: BluetoothGattServer? = null
+    @Volatile
+    private var servicesReady: Boolean = false
     private val activeDevices = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val peerMtuByAddr = java.util.concurrent.ConcurrentHashMap<String, Int>()
     private var serviceQueue: com.canbagi.app.domain.GattServerServiceQueue<BluetoothGattService>? = null
+
+    fun areServicesReady(): Boolean = server != null && servicesReady
 
     fun attachSyncHandler(handler: com.canbagi.app.domain.RelayGattSessionHandler?) {
         syncHandler = handler
     }
 
+    override fun startServer(fullPacketProvider: () -> ByteArray?): Boolean =
+        startServer(fullPacketProvider, onServicesReady = null)
+
     @SuppressLint("MissingPermission")
-    override fun startServer(fullPacketProvider: () -> ByteArray?): Boolean {
+    fun startServer(
+        fullPacketProvider: () -> ByteArray?,
+        onServicesReady: (() -> Unit)?
+    ): Boolean {
         if (BlePermissions.missingPermissions(context).isNotEmpty()) return false
         val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager ?: return false
         stopServer()
+        servicesReady = false
 
         val cb = object : BluetoothGattServerCallback() {
             override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) {
@@ -751,9 +778,17 @@ class AndroidGattServerTransport(
             )
         )
 
-        val q = com.canbagi.app.domain.GattServerServiceQueue<BluetoothGattService> { svc ->
-            runCatching { opened.addService(svc) }.getOrDefault(false)
-        }
+        val q = com.canbagi.app.domain.GattServerServiceQueue<BluetoothGattService>(
+            addServiceAction = { svc ->
+                runCatching { opened.addService(svc) }.getOrDefault(false)
+            },
+            onAllServicesAdded = {
+                if (server === opened) {
+                    servicesReady = true
+                    onServicesReady?.invoke()
+                }
+            }
+        )
         serviceQueue = q
         server = opened
         q.enqueueAll(listOf(primaryFullService, syncService))
@@ -764,6 +799,7 @@ class AndroidGattServerTransport(
     override fun stopServer() {
         val s = server ?: return
         server = null
+        servicesReady = false
         serviceQueue?.clear()
         serviceQueue = null
         peerMtuByAddr.clear()
@@ -780,7 +816,8 @@ class AndroidGattServerTransport(
  * Yalnızca 128-bit SYNC_SERVICE_UUID yayınlar; üretici verisi YOK, LOW_POWER + TX_MEDIUM.
  */
 class AndroidCarrierBeaconTransport(
-    private val context: Context
+    private val context: Context,
+    private val sessionRecorder: SessionRecorder? = null
 ) : com.canbagi.app.domain.CarrierBeaconTransport {
     private var advCallback: AdvertiseCallback? = null
 
@@ -817,6 +854,13 @@ class AndroidCarrierBeaconTransport(
             override fun onStartFailure(errorCode: Int) {
                 active = false
                 BleErrorTracker.recordAdvertiseFailure(errorCode)
+                sessionRecorder?.record(
+                    android.os.SystemClock.elapsedRealtime(),
+                    SessionEventType.ADV_FAILURE,
+                    "api" to "CARRIER",
+                    "code" to errorCode,
+                    "desc" to com.canbagi.app.domain.AdvertiseFailureCodes.describe(errorCode)
+                )
             }
         }
         advCallback = cb
@@ -857,6 +901,7 @@ class AndroidGattClientTransport(private val context: Context) : GattClientTrans
         onResult: (Result<ByteArray>) -> Unit
     ) {
         val totalCapMs = timeoutMs.coerceIn(1_000L, 6_000L)
+        val perAttemptCapMs = (totalCapMs / 2L).coerceIn(1_500L, 2_800L)
         val overallDeadlineMs = android.os.SystemClock.elapsedRealtime() + totalCapMs
         val retryCoordinator = GattRetryCoordinator(
             connectAndRead = { handle, _, onOutcome ->
@@ -864,7 +909,7 @@ class AndroidGattClientTransport(private val context: Context) : GattClientTrans
                 if (remaining < 700L) {
                     onOutcome(GattAttemptOutcome.Failure(8, "GATT toplam 6 sn siniri asildi"))
                 } else {
-                    connectOnce(handle, remaining.coerceAtLeast(700L), onOutcome)
+                    connectOnce(handle, remaining.coerceAtMost(perAttemptCapMs).coerceAtLeast(700L), onOutcome)
                 }
             },
             closeGatt = { cancelAllInternal() },

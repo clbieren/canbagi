@@ -241,6 +241,8 @@ class VolunteerCapturePipeline(
                 if (decodedFull != null) {
                     gattSuccessCount++
                     dbWriteCount += 2
+                    store.remove("mini:$kisaIdHex:${beacon.seq}")
+                    store.remove("sight:mini:$kisaIdHex:${beacon.seq}")
                     consecutiveErrorsByKisaId.remove(kisaIdHex)
                     resolvedAtByKisaSeq[resolvedSeqKey] = finishedMs
                     highestResolvedSeqByKisaId[kisaIdHex] = maxOf(highestResolvedSeqByKisaId[kisaIdHex] ?: beacon.seq, beacon.seq)

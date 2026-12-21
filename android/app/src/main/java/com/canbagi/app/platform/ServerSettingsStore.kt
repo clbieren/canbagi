@@ -38,6 +38,9 @@ object ServerSettingsStore {
         return Result.success(trimmed)
     }
 
+    fun hasExplicitUserUrl(context: Context): Boolean =
+        !context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_URL, null).isNullOrBlank()
+
     fun getServerUrl(context: Context): String {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val saved = prefs.getString(KEY_URL, null)?.trim()

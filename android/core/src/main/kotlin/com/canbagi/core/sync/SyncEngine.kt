@@ -168,7 +168,7 @@ class SyncEngine(
             hopCount = 0
         )
         val result = store.upsert(stored, nowMs)
-        if (result == UpsertResult.INSERTED || result == UpsertResult.UPDATED_NEWER_SEQ) {
+        if (result == UpsertResult.INSERTED || result == UpsertResult.UPDATED_NEWER_SEQ || !recordMeta.containsKey(msgIdHex)) {
             recordMeta[msgIdHex] = SyncRecordMeta(
                 messageId = decoded.messageId.copyOf(),
                 sourceDeviceId = decoded.deviceId.copyOf(),
@@ -215,7 +215,7 @@ class SyncEngine(
             uploadedToServer = verifiedServerAcks.containsKey(msgIdHex)
         )
         val result = store.upsert(stored, nowMs)
-        if (result == UpsertResult.INSERTED || result == UpsertResult.UPDATED_NEWER_SEQ) {
+        if (result == UpsertResult.INSERTED || result == UpsertResult.UPDATED_NEWER_SEQ || !recordMeta.containsKey(msgIdHex)) {
             recordMeta[msgIdHex] = SyncRecordMeta(
                 messageId = decoded.messageId.copyOf(),
                 sourceDeviceId = decoded.deviceId.copyOf(),

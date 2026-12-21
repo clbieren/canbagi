@@ -108,18 +108,11 @@ class PowerRuntimeController(
         if (effectiveSos && tierChanged) {
             sessionRecorder?.record(
                 nowMs,
-                SessionEventType.POWER_TIER,
+                SessionEventType.POWER_TIER_CHANGE,
                 "tier" to profile.tier.name,
                 "from" to (prevTier?.name ?: "START"),
                 "to" to profile.tier.name,
                 "duty_cycle" to profile.scanDutyCyclePercent,
-                "charging" to isCharging
-            )
-            sessionRecorder?.record(
-                nowMs,
-                SessionEventType.POWER_TIER_CHANGE,
-                "from" to (prevTier?.name ?: "START"),
-                "to" to profile.tier.name,
                 "battery_pct" to pct,
                 "charging" to isCharging
             )

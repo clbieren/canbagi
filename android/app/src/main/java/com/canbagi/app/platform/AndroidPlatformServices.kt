@@ -95,6 +95,20 @@ class AndroidConnectivityMonitor(
     )
     val isOnlineFlow: StateFlow<Boolean> get() = tracker.isOnline
 
+    init {
+        runCatching {
+            val activeNet = cm?.activeNetwork
+            val caps = activeNet?.let { cm.getNetworkCapabilities(it) }
+            if (activeNet != null && caps != null) {
+                tracker.seedInitialNetwork(
+                    networkId = activeNet.networkHandle,
+                    hasInternet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
+                    isValidated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                )
+            }
+        }
+    }
+
     override fun isInternetAvailable(): Boolean = tracker.isOnlineNow()
 
     override fun observeConnectivity(onChanged: (Boolean) -> Unit): () -> Unit {
@@ -194,6 +208,7 @@ internal class FallbackInMemoryLocalStore : LocalStore {
     override fun allRecords() = delegate.allRecords()
     override fun pruneExpired(nowMs: Long) = delegate.pruneExpired(nowMs)
     override fun markUploaded(key: String) = delegate.markUploaded(key)
+    override fun remove(key: String): Boolean = delegate.remove(key)
     override fun count() = delegate.count()
     override fun totalPayloadBytes() = delegate.totalPayloadBytes()
     override fun saveSighting(sightingId: String, canonicalBytes: ByteArray, createdMs: Long) {
