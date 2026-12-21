@@ -186,7 +186,7 @@ class SessionReportAuditFixesTest {
         bigSummaryHandler.onMtuChanged(peer1, 247)
         val rd = bigSummaryHandler.onCharacteristicRead(peer1, com.canbagi.app.spike.SpikeConfig.SYNC_SUMMARY_CHAR_UUID)
         assertTrue(rd.success)
-        assertEquals("247 MTU korunarak 100B ozet tek parca (header+100B) okunmali", 104, rd.payload.size)
+        assertEquals("247 MTU korunarak 100B ozet tek parca (header+100B) okunmali", RelayTransportChunker.HEADER_BYTES + 100, rd.payload.size)
     }
 
     @Test

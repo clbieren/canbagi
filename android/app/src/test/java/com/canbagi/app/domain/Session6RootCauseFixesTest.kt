@@ -122,10 +122,12 @@ class Session6RootCauseFixesTest {
     @Test
     fun b2_gattServerServiceQueueWaitsForOnServiceAddedBeforeAddingSyncService() {
         val added = mutableListOf<String>()
-        val queue = GattServerServiceQueue<String> { svc ->
-            added.add(svc)
-            true
-        }
+        val queue = GattServerServiceQueue<String>(
+            addServiceAction = { svc ->
+                added.add(svc)
+                true
+            }
+        )
         queue.enqueueAll(listOf("PRIMARY", "SYNC"))
         assertEquals(
             "Ilk addService cagrilarinda yalniz PRIMARY eklenmelidir; SYNC onServiceAdded beklemelidir",

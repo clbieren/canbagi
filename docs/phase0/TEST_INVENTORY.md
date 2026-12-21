@@ -14,10 +14,10 @@
 | `:core` | 10 | **36** | 0 | 0 |
 | `:server` | 9 | **41** | 0 | 0 |
 | `:sim` | 3 | **12** | 0 | 0 |
-| `:app` | 86 | **305** | 0 | 0 |
-| **JVM/Robolectric Toplam** | 116 | **431** | 0 | 0 |
+| `:app` | 89 | **318** | 0 | 0 |
+| **JVM/Robolectric Toplam** | 119 | **444** | 0 | 0 |
 | `/panel` (Vitest) | 1 (`panel.test.tsx`) | **8** | 0 | 0 |
-| **GENEL TOPLAM** | — | **439** | 0 | 0 |
+| **GENEL TOPLAM** | — | **452** | 0 | 0 |
 
 ## Modül: `:protocol` (37 test)
 | Test Sınıfı | Test | Başarısız | Atlanan |
@@ -65,7 +65,7 @@
 | `SimulatorTest` | 2 | 0 | 0 |
 | `SimV2Test` | 8 | 0 | 0 |
 
-## Modül: `:app` (305 test)
+## Modül: `:app` (318 test)
 | Test Sınıfı | Test | Başarısız | Atlanan |
 |---|---:|---:|---:|
 | `AdvertiseExperimentRunnerTest` | 2 | 0 | 0 |
@@ -86,6 +86,7 @@
 | `FakeBleAirwayRelayTest` | 2 | 0 | 0 |
 | `Faz144ReviewHardeningTest` | 9 | 0 | 0 |
 | `Faz145FullAuditFixesTest` | 10 | 0 | 0 |
+| `FieldSessionDeneme1FixesTest` | 3 | 0 | 0 |
 | `FollowSignalBandAndDetailsTest` | 2 | 0 | 0 |
 | `FollowSignalResilienceTest` | 5 | 0 | 0 |
 | `ForegroundScanCoordinatorTest` | 4 | 0 | 0 |
@@ -116,6 +117,7 @@
 | `Session6RootCauseFixesTest` | 6 | 0 | 0 |
 | `SessionPersistenceAndDiagnosticsTest` | 3 | 0 | 0 |
 | `SessionRecorderTest` | 5 | 0 | 0 |
+| `SessionReportAuditFixesTest` | 8 | 0 | 0 |
 | `SingleAdvModeTimerTest` | 1 | 0 | 0 |
 | `SosActiveScanPolicyTest` | 1 | 0 | 0 |
 | `SosLocationAuditTest` | 4 | 0 | 0 |
@@ -127,10 +129,11 @@
 | `UploadSelfDiagnosticsTest` | 1 | 0 | 0 |
 | `UploadTriggerTest` | 4 | 0 | 0 |
 | `AndroidLocationSourceTest` | 7 | 0 | 0 |
-| `HttpUploadApiTest` | 2 | 0 | 0 |
+| `HttpUploadApiTest` | 3 | 0 | 0 |
 | `Phase8WiringAndMutationTest` | 6 | 0 | 0 |
 | `ProtectionModeServicePermissionGuardTest` | 2 | 0 | 0 |
 | `SosScreenPowerAuditTest` | 4 | 0 | 0 |
+| `CanBagiSdkTest` | 1 | 0 | 0 |
 | `BatteryBenchmarkRecorderTest` | 2 | 0 | 0 |
 | `BleCapabilityFormatterTest` | 3 | 0 | 0 |
 | `ExtendedBleHelperTest` | 1 | 0 | 0 |

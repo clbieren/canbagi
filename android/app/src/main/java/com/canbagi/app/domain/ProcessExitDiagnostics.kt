@@ -67,6 +67,7 @@ class CrashEvidenceStore(
 object ActivityDisposePolicy {
     fun shouldStopBleResources(
         isChangingConfigurations: Boolean,
-        volunteerFgsActive: Boolean
-    ): Boolean = !isChangingConfigurations && !volunteerFgsActive
+        volunteerFgsActive: Boolean,
+        sosFgsActive: Boolean = false
+    ): Boolean = !isChangingConfigurations && !volunteerFgsActive && !sosFgsActive
 }

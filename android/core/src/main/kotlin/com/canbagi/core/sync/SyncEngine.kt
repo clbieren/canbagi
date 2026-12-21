@@ -91,13 +91,64 @@ class SyncEngine(
         }
     }
 
+    private fun isRecordFresher(candidate: StoredMessageRecord, incumbent: StoredMessageRecord): Boolean {
+        if (candidate.isTombstone != incumbent.isTombstone) {
+            return candidate.isTombstone
+        }
+        val cmp = SeqWrapHelper.compareFreshness(
+            currentSeq = incumbent.seq,
+            currentAgeMinutes = incumbent.ageMinutes,
+            candidateSeq = candidate.seq,
+            candidateAgeMinutes = candidate.ageMinutes
+        )
+        if (cmp != 0) return cmp > 0
+        val candIsMsg = !candidate.key.startsWith("self:")
+        val incIsMsg = !incumbent.key.startsWith("self:")
+        if (candIsMsg != incIsMsg) return candIsMsg
+        return candidate.lastUpdatedMs > incumbent.lastUpdatedMs
+    }
+
+    private fun freshestRecordsByMessageId(): List<StoredMessageRecord> {
+        val bestByMsgId = LinkedHashMap<String, StoredMessageRecord>()
+        for (rec in store.allRecords()) {
+            val hex = rec.messageIdHex?.takeIf { it.isNotBlank() }?.lowercase() ?: continue
+            val existing = bestByMsgId[hex]
+            if (existing == null || isRecordFresher(rec, existing)) {
+                bestByMsgId[hex] = rec
+            }
+        }
+        return bestByMsgId.values.toList()
+    }
+
+    /**
+     * Yerel cihazin kendi urettigi ve store'da `self:<msgId>:<seq>` olarak sakladigi
+     * FullPacket / tombstone kaydinin SyncEngine ustverisini canli gunceller (`msg:` anahtari yazmaz).
+     */
+    fun registerLocalEmissionMeta(
+        sourcePayload: ByteArray,
+        isTombstone: Boolean,
+        nowMs: Long
+    ) {
+        val decoded = runCatching { FullPacketCodec.decode(sourcePayload) }.getOrNull() ?: return
+        val msgIdHex = decoded.messageId.toHex()
+        recordMeta[msgIdHex] = SyncRecordMeta(
+            messageId = decoded.messageId.copyOf(),
+            sourceDeviceId = decoded.deviceId.copyOf(),
+            lastCarrierDeviceId = localDeviceId.copyOf(),
+            hopCount = 0,
+            seenCarriers = linkedSetOf(localDeviceIdHex)
+        )
+        seenMsgSeqAtMs["$msgIdHex:${decoded.seq}:$isTombstone"] = nowMs
+    }
+
     /**
      * Süreç yeniden başladığında kalıcı MessageStore içindeki msg: kayıtlarının
      * hop ve sourceDeviceId üstverisini geri yükler.
      */
     fun rehydrateFromStore() {
-        for (rec in store.allRecords()) {
-            val hex = rec.messageIdHex ?: continue
+        for (rec in freshestRecordsByMessageId()) {
+            val hex = rec.messageIdHex?.lowercase() ?: continue
+            seenMsgSeqAtMs["$hex:${rec.seq}:${rec.isTombstone}"] = rec.lastUpdatedMs
             if (recordMeta.containsKey(hex)) continue
             val decoded = runCatching { FullPacketCodec.decode(rec.payloadBytes) }.getOrNull() ?: continue
             val seen = LinkedHashSet<String>()
@@ -113,7 +164,6 @@ class SyncEngine(
                 hopCount = rec.hopCount.coerceAtLeast(0),
                 seenCarriers = seen
             )
-            seenMsgSeqAtMs["$hex:${rec.seq}:${rec.isTombstone}"] = rec.lastUpdatedMs
         }
     }
 
@@ -126,8 +176,8 @@ class SyncEngine(
     fun relayableRecordCount(): Int {
         val maxHop = config.effectiveMaxHop()
         val multiHopAllowed = config.multiHopEnabled && canForwardMultiHop()
-        return store.allRecords().count { rec ->
-            val hex = rec.messageIdHex ?: return@count false
+        return freshestRecordsByMessageId().count { rec ->
+            val hex = rec.messageIdHex?.lowercase() ?: return@count false
             val meta = recordMeta[hex] ?: return@count false
             if (rec.uploadedToServer || verifiedServerAcks.containsKey(hex)) return@count false
             if (meta.hopCount == 0) {
@@ -252,9 +302,9 @@ class SyncEngine(
      * Sayfalanmis ozet vektoru uretir (`maxSummaryBytes` siniri icinde).
      */
     fun buildSummaryVectorBytes(pageIndex: Int = 0): ByteArray {
-        val allEntries = store.allRecords()
+        val allEntries = freshestRecordsByMessageId()
             .mapNotNull { rec ->
-                val hex = rec.messageIdHex ?: return@mapNotNull null
+                val hex = rec.messageIdHex?.lowercase() ?: return@mapNotNull null
                 val meta = recordMeta[hex] ?: return@mapNotNull null
                 SummaryEntry(
                     messageId = meta.messageId,
@@ -333,8 +383,8 @@ class SyncEngine(
             val isNewToPeer: Boolean
         )
 
-        val candidates = store.allRecords().mapNotNull { rec ->
-            val hex = rec.messageIdHex ?: return@mapNotNull null
+        val candidates = freshestRecordsByMessageId().mapNotNull { rec ->
+            val hex = rec.messageIdHex?.lowercase() ?: return@mapNotNull null
             val meta = recordMeta[hex] ?: return@mapNotNull null
             // Sunucu ACK'li kayit artik yuk olarak gonderilmez
             if (rec.uploadedToServer || verifiedServerAcks.containsKey(hex) || peerAckSet.contains(hex)) {

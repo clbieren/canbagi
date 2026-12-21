@@ -74,6 +74,9 @@ class VolunteerCapturePipeline(
     private val isTestBuild: Boolean = true,
     private val replayDedupWindowMs: Long = 500L,
     private val gattTimeoutMs: Long = 6_000L,
+    private val weakSignalGattTimeoutMs: Long = gattTimeoutMs,
+    private val weakSignalRssiThresholdDbm: Int = -78,
+    private val earlyRetryRssiGainDb: Int = 8,
     private val gattMinRetryIntervalPerKisaIdMs: Long = 60_000L,
     private val resolvedReuseBlockMs: Long = 600_000L,
     private val expectedDenseIntervalMs: Long = 1_500L,
@@ -165,7 +168,7 @@ class VolunteerCapturePipeline(
 
         val lastAttempt = lastGattAttemptByKisaIdMs[kisaIdHex]
         val prevAttemptRssi = lastGattAttemptRssiByKisaId[kisaIdHex]
-        val strongRssiImprovement = prevAttemptRssi != null && (frame.rssiDbm - prevAttemptRssi) >= 15
+        val strongRssiImprovement = prevAttemptRssi != null && (frame.rssiDbm - prevAttemptRssi) >= earlyRetryRssiGainDb
         val earlyImprovedRetry = strongRssiImprovement && lastAttempt != null && (nowMs - lastAttempt) >= 10_000L
         val errCount = consecutiveErrorsByKisaId[kisaIdHex] ?: 0
         val requiredErrorBackoffMs = if (errCount <= 0) {
@@ -287,7 +290,12 @@ class VolunteerCapturePipeline(
                     val prev = inGattDispatch.get() ?: false
                     inGattDispatch.set(true)
                     try {
-                        gattClient.fetchFullPacket(gattHandle, gattTimeoutMs) { result ->
+                        val effectiveTimeoutMs = if (frame.rssiDbm <= weakSignalRssiThresholdDbm) {
+                            maxOf(gattTimeoutMs, weakSignalGattTimeoutMs)
+                        } else {
+                            gattTimeoutMs
+                        }
+                        gattClient.fetchFullPacket(gattHandle, effectiveTimeoutMs) { result ->
                             if (inGattDispatch.get() == true) {
                                 handleGattResult(result)
                             } else {
