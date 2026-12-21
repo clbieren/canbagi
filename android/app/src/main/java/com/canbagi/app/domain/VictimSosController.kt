@@ -178,7 +178,9 @@ class VictimSosController(
         batteryPercent: Int?,
         isTombstone: Boolean,
         encodedBytes: ByteArray
-    ) -> Unit = { _, _, _, _, _, _, _ -> }
+    ) -> Unit = { _, _, _, _, _, _, _ -> },
+    private val sosTxPowerCodeProvider: () -> String = { "HIGH" },
+    private val carrierTxPowerCodeProvider: () -> String = { "MEDIUM" }
 ) {
     private val random = SecureRandom()
     private val lifecycle = SosLifecycle(
@@ -211,6 +213,7 @@ class VictimSosController(
     private var lastCancelledSeq: Int = 0
     private var lastCancelledMonotonicMs: Long? = null
     private var everStartedInSession: Boolean = false
+    private var advSessionOpen: Boolean = false
     var isCharging: Boolean = false
         private set
     var currentAdvModeDecision: AdvertiseModeDecision = AdvertiseModeDecision(BleAdvPowerMode.LOW_LATENCY, "fast_discovery")
@@ -322,6 +325,9 @@ class VictimSosController(
                 intervalMs = intervalMs,
                 mode = mode
             )
+            if (advStarted) {
+                recordAdvStartIfNeeded(nowMs, intervalMs)
+            }
             if (profile.gattServerEnabled && !gattServer.isRunning()) {
                 gattServer.startServer { latestFullPacketBytes }
             }
@@ -619,10 +625,36 @@ class VictimSosController(
             intervalMs = effectiveIntervalMs,
             mode = mode
         )
+        if (advStarted) {
+            recordAdvStartIfNeeded(clock.monotonicMs(), effectiveIntervalMs)
+        }
         if (profile.gattServerEnabled && !gattServer.isRunning()) {
             gattServer.startServer { latestFullPacketBytes }
         }
         return advStarted
+    }
+
+    private fun recordAdvStartIfNeeded(nowMs: Long, effectiveIntervalMs: Long) {
+        if (!advSessionOpen) {
+            advSessionOpen = true
+            val dec = currentAdvModeDecision
+            sessionRecorder?.record(
+                nowMs,
+                SessionEventType.ADV_START,
+                "adv_mode" to dec.mode.phaseLabel,
+                "tx_power" to sosTxPowerCodeProvider(),
+                "carrier_tx_power" to carrierTxPowerCodeProvider(),
+                "interval_ms" to effectiveIntervalMs,
+                "phase" to dec.phase
+            )
+        }
+    }
+
+    private fun recordAdvStopIfNeeded(nowMs: Long, reason: String) {
+        if (advSessionOpen) {
+            advSessionOpen = false
+            sessionRecorder?.record(nowMs, SessionEventType.ADV_STOP, "reason" to reason)
+        }
     }
 
     /**
@@ -728,6 +760,7 @@ class VictimSosController(
             lastTombstoneBytes = tombstone.encodedBytes
             notifyFullPacketEmitted(tombstone)
             advertiser.stopAdvertising()
+            recordAdvStopIfNeeded(nowMs, "cancel")
             gattServer.stopServer()
             uiState = uiState.copy(
                 sosState = tombstone.state,
@@ -760,6 +793,7 @@ class VictimSosController(
             lastTombstoneBytes = tombstone.encodedBytes
             notifyFullPacketEmitted(tombstone)
             advertiser.stopAdvertising()
+            recordAdvStopIfNeeded(nowMs, "safe")
             gattServer.stopServer()
             uiState = uiState.copy(
                 sosState = tombstone.state,
@@ -793,6 +827,7 @@ class VictimSosController(
     fun stopIfConsentRevoked(): VictimSosUiState {
         if (!consentProvider()) {
             advertiser.stopAdvertising()
+            recordAdvStopIfNeeded(clock.monotonicMs(), "consent_revoked")
             gattServer.stopServer()
             uiState = uiState.copy(
                 sosState = SosState.IDLE,

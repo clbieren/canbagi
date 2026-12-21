@@ -14,10 +14,10 @@
 | `:core` | 10 | **36** | 0 | 0 |
 | `:server` | 9 | **41** | 0 | 0 |
 | `:sim` | 3 | **12** | 0 | 0 |
-| `:app` | 86 | **304** | 0 | 0 |
-| **JVM/Robolectric Toplam** | 116 | **430** | 0 | 0 |
+| `:app` | 86 | **305** | 0 | 0 |
+| **JVM/Robolectric Toplam** | 116 | **431** | 0 | 0 |
 | `/panel` (Vitest) | 1 (`panel.test.tsx`) | **8** | 0 | 0 |
-| **GENEL TOPLAM** | — | **438** | 0 | 0 |
+| **GENEL TOPLAM** | — | **439** | 0 | 0 |
 
 ## Modül: `:protocol` (37 test)
 | Test Sınıfı | Test | Başarısız | Atlanan |
@@ -65,7 +65,7 @@
 | `SimulatorTest` | 2 | 0 | 0 |
 | `SimV2Test` | 8 | 0 | 0 |
 
-## Modül: `:app` (304 test)
+## Modül: `:app` (305 test)
 | Test Sınıfı | Test | Başarısız | Atlanan |
 |---|---:|---:|---:|
 | `AdvertiseExperimentRunnerTest` | 2 | 0 | 0 |
@@ -75,7 +75,7 @@
 | `BatteryAndPowerIntegrationTest` | 2 | 0 | 0 |
 | `BatteryManifestAndUploadReportTest` | 2 | 0 | 0 |
 | `BluetoothStateRecoveryTest` | 4 | 0 | 0 |
-| `BroadcastLivenessAndRestartTest` | 4 | 0 | 0 |
+| `BroadcastLivenessAndRestartTest` | 5 | 0 | 0 |
 | `CallDeduplicationAndFollowRenewalTest` | 3 | 0 | 0 |
 | `CaptureGattIsolationTest` | 1 | 0 | 0 |
 | `CarrierBeaconControllerTest` | 2 | 0 | 0 |

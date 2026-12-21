@@ -332,7 +332,9 @@ private fun CanBagiAppRoot() {
             deviceKeyProvider = { AppCryptoProvider.loadDeviceKey(appCtx) },
             onFullPacketEmitted = { msgIdHex, seq, kisaIdHex, ageMin, batPct, isTombstone, encoded ->
                 onOwnFullPacketEmittedRef(msgIdHex, seq, kisaIdHex, ageMin, batPct, isTombstone, encoded)
-            }
+            },
+            sosTxPowerCodeProvider = { txPowerPolicy.effectiveSosTxPower().reportCode },
+            carrierTxPowerCodeProvider = { txPowerPolicy.effectiveCarrierTxPower().reportCode }
         ).also { ctrl ->
             val snap = batterySource.current()
             ctrl.updateBattery(snap.percent, snap.isCharging)
@@ -1968,16 +1970,6 @@ private fun CanBagiAppRoot() {
                             if (victimUiState.protectionModeActive) {
                                 scanCoordinator.onSosActiveChanged(true)
                                 powerRuntimeController.onSosStarted(victimUiState.batteryPercent, victimUiState.isCharging)
-                                val dec = victimController.currentAdvModeDecision
-                                sessionRecorder.record(
-                                    SystemClock.elapsedRealtime(),
-                                    SessionEventType.ADV_START,
-                                    "adv_mode" to dec.mode.phaseLabel,
-                                    "tx_power" to txPowerPolicy.effectiveSosTxPower().reportCode,
-                                    "carrier_tx_power" to txPowerPolicy.effectiveCarrierTxPower().reportCode,
-                                    "interval_ms" to dec.mode.approxIntervalMs,
-                                    "phase" to dec.phase
-                                )
                             }
                         }
                         VictimSosSection(
@@ -2041,7 +2033,6 @@ private fun CanBagiAppRoot() {
                                 scanCoordinator.onSosActiveChanged(false)
                                 victimUiState = victimController.cancelSosAndStop()
                                 powerRuntimeController.onSosStopped()
-                                sessionRecorder.record(SystemClock.elapsedRealtime(), SessionEventType.ADV_STOP, "reason" to "cancel")
                                 ProtectionDesiredStore.setDesired(context, false)
                                 ProtectionModeService.stop(context)
                                 stoppedFeedbackVisible = true
@@ -2051,7 +2042,6 @@ private fun CanBagiAppRoot() {
                                 scanCoordinator.onSosActiveChanged(false)
                                 victimUiState = victimController.markSafeAndStop()
                                 powerRuntimeController.onSosStopped()
-                                sessionRecorder.record(SystemClock.elapsedRealtime(), SessionEventType.ADV_STOP, "reason" to "safe")
                                 ProtectionDesiredStore.setDesired(context, false)
                                 ProtectionModeService.stop(context)
                                 stoppedFeedbackVisible = true
@@ -2079,12 +2069,18 @@ private fun CanBagiAppRoot() {
                             },
                             criticalHealthWarning = deviceHealth.activeCriticalWarning(),
                             onRestartBroadcast = {
+                                val wasActive = victimUiState.protectionModeActive
                                 ProtectionDesiredStore.setDesired(context, true)
                                 ProtectionModeService.start(context)
                                 victimUiState = victimController.restartBroadcastWithoutTombstone { delayMs, action ->
                                     mainHandler.postDelayed(action, delayMs)
                                 }
-                                powerRuntimeController.onSosBroadcastRestarted()
+                                if (!wasActive && victimUiState.protectionModeActive) {
+                                    scanCoordinator.onSosActiveChanged(true)
+                                    powerRuntimeController.onSosStarted(victimUiState.batteryPercent, victimUiState.isCharging)
+                                } else {
+                                    powerRuntimeController.onSosBroadcastRestarted()
+                                }
                             },
                             liveness = liveness,
                             nowMonotonicMs = nowMonotonicMs,

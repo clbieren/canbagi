@@ -271,4 +271,101 @@ class BroadcastLivenessAndRestartTest {
         assertEquals("Güvendeyim sonrası ertelenen restart yayın başlatmamalı", startsBeforeSafe, adv.starts)
         assertFalse(adv.isAdvertising())
     }
+
+    @Test
+    fun deferredPermissionGrant_recordsAdvStartOnRestartAndComputesExactAdvDuration() {
+        var nowMs = 36_840L
+        var allowAdvertise = false
+        val clock = object : Clock {
+            override fun monotonicMs() = nowMs
+            override fun epochSecondsHint() = 1_770_000_000L
+        }
+        val adv = object : BleAdvertiser {
+            var active = false
+            override fun startAdvertising(
+                miniBeaconBytes: ByteArray,
+                fullPacketBytes: ByteArray?,
+                intervalMs: Long,
+                mode: AdvertisingTransportMode
+            ): Boolean {
+                if (!allowAdvertise) return false
+                active = true
+                return true
+            }
+            override fun stopAdvertising() { active = false }
+            override fun isAdvertising() = active
+            override fun lastSuccessMonotonicMs(): Long? = if (active) nowMs else null
+        }
+        val gattSrv = object : GattServerTransport {
+            var running = false
+            override fun startServer(fullPacketProvider: () -> ByteArray?): Boolean { running = true; return true }
+            override fun stopServer() { running = false }
+            override fun isRunning() = running
+            override fun hasActiveConnections() = false
+        }
+        val signer = JvmEcdsaP256Signer(JvmEcdsaP256Signer.generateKeyPair())
+        val recorder = SessionRecorder(tmp.newFile("deferred_adv_start.jsonl"), enabled = true)
+        val ctrl = VictimSosController(
+            deviceKey = ByteArray(32) { 9 },
+            signerProvider = object : SignerProvider { override fun getSigner(): PacketSigner = signer },
+            advertiser = adv,
+            gattServer = gattSrv,
+            locationSource = object : LocationSource { override fun lastKnownLocation(): LocationSnapshot? = null },
+            clock = clock,
+            emergencyDialer = object : EmergencyDialer { override fun open112Dialer() = true },
+            hardwareProfile = BleHardwareProfile(true, false, false, 31),
+            sessionRecorder = recorder
+        )
+
+        // 1) İzin yokken triggerSos -> SOS aktifleşir, yayın henüz başlamaz, ADV_START yazılmaz
+        ctrl.triggerSos()
+        assertEquals(SosState.ACTIVE, ctrl.uiState.sosState)
+        assertFalse(ctrl.uiState.protectionModeActive)
+        assertFalse(
+            "Yayın başlamadan ADV_START yazılmamalı",
+            recorder.readRawLines().any { it.contains("\"ev\":\"ADV_START\"") }
+        )
+
+        // 2) 4 sn sonra izinler verildi -> restartBroadcastWithoutTombstone yayını başlatır ve ADV_START kaydeder
+        nowMs = 40_903L
+        allowAdvertise = true
+        ctrl.restartBroadcastWithoutTombstone()
+        assertTrue(ctrl.uiState.protectionModeActive)
+        val advStartLine = recorder.readRawLines().firstOrNull { it.contains("\"ev\":\"ADV_START\"") }
+        assertTrue("restartBroadcastWithoutTombstone ADV_START kaydetmeli: $advStartLine", advStartLine != null)
+        assertTrue(advStartLine!!.contains("\"tMs\":40903"))
+        assertTrue(advStartLine.contains("\"adv_mode\":\"LOW_LATENCY\""))
+        assertTrue(advStartLine.contains("\"phase\":\"fast_discovery\""))
+
+        // 3) 35.153 ms sonra Güvendeyim -> ADV_STOP(safe) kaydedilir ve özet yayın süresi tam 35.153 ms olur
+        nowMs = 76_056L
+        ctrl.markSafeAndStop()
+        val advStopLine = recorder.readRawLines().firstOrNull { it.contains("\"ev\":\"ADV_STOP\"") }
+        assertTrue("markSafeAndStop ADV_STOP kaydetmeli", advStopLine != null && advStopLine.contains("\"reason\":\"safe\""))
+        val summary = recorder.computeSummary()
+        assertEquals(35_153L, summary.advDurationMs)
+        assertEquals(listOf("LOW_LATENCY"), summary.advModesObserved)
+
+        // 4) Yayın hiç başlamadan durdurulursa yetim ADV_STOP yazılmamalı
+        val recorderNoStart = SessionRecorder(tmp.newFile("no_adv_start.jsonl"), enabled = true)
+        allowAdvertise = false
+        val ctrlNoStart = VictimSosController(
+            deviceKey = ByteArray(32) { 11 },
+            signerProvider = object : SignerProvider { override fun getSigner(): PacketSigner = signer },
+            advertiser = adv,
+            gattServer = gattSrv,
+            locationSource = object : LocationSource { override fun lastKnownLocation(): LocationSnapshot? = null },
+            clock = clock,
+            emergencyDialer = object : EmergencyDialer { override fun open112Dialer() = true },
+            hardwareProfile = BleHardwareProfile(true, false, false, 31),
+            sessionRecorder = recorderNoStart
+        )
+        ctrlNoStart.triggerSos()
+        assertFalse(ctrlNoStart.uiState.protectionModeActive)
+        ctrlNoStart.markSafeAndStop()
+        assertFalse(
+            "Yayın hiç başlamadıysa yetim ADV_STOP yazılmamalı",
+            recorderNoStart.readRawLines().any { it.contains("\"ev\":\"ADV_STOP\"") }
+        )
+    }
 }
